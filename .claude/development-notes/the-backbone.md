@@ -172,3 +172,13 @@ Z cleared R-022, the section on `POST /v1/chat/completions` of llama.cpp's serve
 3. **How llama.cpp reports an error**, in a stream and outside one. The chat shows an error's `message` where it has one, as for any OpenAI-compatible server (Z's answer on gap 5).
 
 Data could settle the first two: one streamed request with a small output limit, to a llama.cpp server running a model that reasons, shows whether the reply stops at the limit and where the reasoning comes. Z's own servers are llama.cpp; a request to one is Z's to allow, or to run.
+
+## Added 2026-10-13, against `b4680e1`: the gaps after R-022, settled by data
+
+The project is LMconman now (`the-rename.md`). Z set up a new llama.cpp instance with llama-serve, the build R-023 read (`llama-serve.md`), and ran its smoke test against three models, two that do not reason and one that does; Z pasted the reports. Each streamed request asked for a long answer, limited to 8 tokens.
+
+1. **llama.cpp takes `max_completion_tokens`.** Every model stopped at 8 completion tokens with the finish reason `length`, and did the same with `max_tokens`. Answered.
+2. **A streamed chunk carries the reasoning in `choices[].delta.reasoning_content`**, beside `content`. The model that reasons sent reasoning there and no content within the 8 tokens; the two others sent only `content` and `role`. Answered.
+3. **llama.cpp's errors outside a stream** are `{"error": {"code", "message", "type"}}`: a malformed request answered 400 with *"Expected 'messages' to be an array"*, and a request without the key 401 with *"Invalid API Key"* (`llama-serve.md`). How an error comes within a stream is still not seen.
+
+To reproduce it: `smoke_test.py` in llama-serve, against a llama.cpp server, once for a model that reasons.

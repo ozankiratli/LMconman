@@ -137,3 +137,7 @@ Seven copies with a rule broken, each run against the test file that covers its 
 **Not checked:** a real llama.cpp server's count, which the made-up one gives as R-019 describes; the estimate against any real tokenizer; gaps 1 and 2 of R-022; and, still, a browser going away under Uvicorn.
 
 **For Z's database:** the schema changed, so `aicm_db` takes it through `install/build_schema.sh --rebuild`, which dumps it first. That is Z's to run.
+
+## Added 2026-10-13, against `b4680e1`: the chat's two readings of llama.cpp, confirmed
+
+The project is LMconman now (`the-rename.md`). Measured on a real llama.cpp server through llama-serve's smoke test (`the-backbone.md`, 2026-10-13): the output limit sent as `max_completion_tokens` holds, and a stream carries the reasoning in each choice's `delta.reasoning_content`. `lmconman/relay.py` already did both, so nothing changes in it. llama.cpp's errors outside a stream carry `error.message`, which `relay.py` shows. Its errors within a stream are still not seen.

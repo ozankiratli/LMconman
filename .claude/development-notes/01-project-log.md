@@ -134,3 +134,16 @@ Rows `0001` to `0016` were written on 2026-10-11, after the fact, from `git log`
 | 0074 | 2026-10-13 | 16:51 EDT | 50e7558 | Agent: renames the database settings in the scratch configuration; runs every test and ShellCheck against the renamed scratch database | |
 | 0075 | 2026-10-13 | 16:54 EDT | 50e7558 | Z: runs the script that renames the folder to `LMconman`, makes both virtual environments again, and copies the agent's memory | |
 | 0076 | 2026-10-13 | 16:59 EDT | 50e7558 | Agent: checks the folder's rename -- the old folder gone, both environments' packages as before, the scratch storage path, the memory's copy, nothing tracked naming the old path -- and runs every test and ShellCheck from the new folder | |
+| 0077 | 2026-10-13 | 17:05 EDT | b4680e1 | Z: commits the rename ("Project rename") | |
+| 0078 | 2026-10-13 | 17:18 EDT | b4680e1 | Z: rebuilds the schema of `lmcm_db` | |
+| 0079 | 2026-10-13 | 17:19 EDT | b4680e1 | Agent: performs R-023 at `f072b10`, the README's option rows; four rows beyond the entry come through a match on name prefixes, and the read stops before the router section | |
+| 007A | 2026-10-13 | 17:20 EDT | b4680e1 | Agent: starts LMconman on port 8642 with Z's configuration, at Z's request, as process 166219 | |
+| 007B | 2026-10-13 | 18:19 EDT | b4680e1 | Agent: writes llama-serve in `.tmp/llama-serve`: its settings, systemd unit, smoke test and manual; checks the unit with `systemd-analyze verify`, and the smoke test against made-up servers in a thread on 8644 | |
+| 007C | 2026-10-13 | 18:52 EDT | b4680e1 | Z: installs llama-serve on the instance's machine; the service exits with status 1 at start, and restarts | |
+| 007D | 2026-10-13 | 18:57 EDT | b4680e1 | Agent: from the journal Z pasted, gives the service's user its home in `/var/lib/llama-serve` in llama-serve's manual, and starts the server with `--no-ui` in its unit | |
+| 007E | 2026-10-13 | 19:04 EDT | b4680e1 | Z: applies the fix; the instance runs | |
+| 007F | 2026-10-13 | 19:04 EDT | b4680e1 | Agent: at Z's word, asks the instance for its health and its model list, without a key | |
+| 0080 | 2026-10-13 | 19:13 EDT | b4680e1 | Z: runs llama-serve's smoke test against the instance, for each of its two models; every check passes | |
+| 0081 | 2026-10-13 | 19:16 EDT | b4680e1 | Agent: at Z's request, makes `.tmp/models/` and downloads a model that reasons into it, Qwen3-4B-Thinking-2507 as Q4_K_M from Hugging Face, checking it against its published SHA-256 | |
+| 0082 | 2026-10-13 | 20:42 EDT | b4680e1 | Z: runs llama-serve's smoke test against the instance for each of its three models, the one that reasons among them; every check passes | |
+| 0083 | 2026-10-13 | 20:43 EDT | b4680e1 | Agent: records what the reports settle -- llama.cpp takes `max_completion_tokens`, and streams reasoning in `delta.reasoning_content` -- and says in llama-serve's manual how the router names its models | |
