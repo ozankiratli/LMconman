@@ -147,6 +147,12 @@ SELECT pg_temp.ok('a member gets what the backend needs to use a model',
   (SELECT model_name = 'qwen3-4b' AND context = 8192 AND base_url = 'http://pi.example.lan:8080/v1'
           AND protocol = 'openai' AND api_key = '\x6b6579'::bytea
    FROM model_access(pg_temp.t('sam'), :qwen)));
+SELECT pg_temp.ok('  and whether it reads images: the admin''s value over the reported one, NULL when unknown',
+  (SELECT images FROM model_access(pg_temp.t('sam'), :qwen))
+  AND (SELECT images IS NULL FROM model_access(pg_temp.t('sam'), :whisper)));
+SELECT pg_temp.ok('  and whether it transcribes speech, NULL when unknown',
+  (SELECT speech FROM model_access(pg_temp.t('sam'), :whisper))
+  AND (SELECT speech IS NULL FROM model_access(pg_temp.t('sam'), :qwen)));
 SELECT admin_update_connection(pg_temp.t('alex'), :pi, 'pi', 'http://pi.example.lan:8080/v1', 'ollama', 60, 300);
 SELECT pg_temp.ok('a protocol the admin chose wins over the one detected',
   (SELECT protocol FROM model_access(pg_temp.t('sam'), :qwen)) = 'ollama');

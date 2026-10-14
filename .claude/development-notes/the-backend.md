@@ -158,3 +158,72 @@ Z committed llama-serve's work as `97c13c9`, *"llama-serve work complete"*, and:
 **The chat is finished**, apart from what was always another stage's: images in a message, with the files. What it has not seen is how llama.cpp or an OpenAI-compatible server reports an error within a stream; `relay.py` takes one as `server_error`, with the server's words.
 
 To run the check: `LMCONMAN_CONFIG_DIR=.tmp/scratch/config .venv/bin/python -m unittest discover -s tests/backend -p test_chat.py`, with 8644 free.
+
+## Added later on 2026-10-13, against `68a0d39`: speech and files, the plan, and files
+
+Z committed the finished chat as `68a0d39`, *"API work: chat finished"*, and: *"Rest of the backend is next"*. The agent proposed the next stage, speech and files, in three steps, each reviewed before the next: files (uploading, listing, reading and deleting one's own); images in messages; and speech, through the OpenAI transcription endpoint, for the *Transcribe* screen and the microphone in the chat box. It asked two questions and proposed five decisions. Z: *"1. all of them 2. Agreed on not keeping the mic recording. I like your other decisions. Go on/"*. So:
+
+- **Every image on a conversation's path is sent again** with each later message, to a model that reads images.
+- **The *Transcribe* screen keeps the audio and its transcript as files**; a recording made with the microphone in the chat box is transcribed into the input and not kept.
+- **An upload's size is limited** by a setting, `storage.max_upload_mb`, 25 by default.
+- **Images are PNG, JPEG or GIF**, recognized by their bytes; llama.cpp's documentation lists those and not WebP (R-022), and converting or resizing would need an image library not approved, so the browser converts anything else before it uploads.
+- **No thumbnails are made on the server**; the browser scales the image it has.
+- **The context meter leaves images out of its count**, and says so: counting one exactly could make a server run its vision step at every update.
+- **Attaching an image to a model known not to read images is refused**; to one whose reading is unknown, it is sent.
+
+**Step 1, built:** `lmconman/files.py`, the endpoints `GET /api/files`, `POST /api/files`, `GET /api/files/{id}` and `DELETE /api/files/{id}`; `storage.max_upload_mb` in `lmconman/config.py` and the configuration's template; and the statuses of three refusals in `lmconman/app.py`.
+
+**What the agent decided, for Z to keep or change:**
+
+- **An upload is the request's raw body**, with the file's name in the query, not a multipart form. It is written to disk as it arrives, and refused as `file_too_large` (413) the moment it passes the limit, and at once when its declared length already does; a multipart form is parsed whole before an endpoint sees it, so its size could only be judged after the disk had taken it all. The browser sends a file as a body with one call.
+- **Only images are uploaded in this step.** Audio arrives with its transcription, in the third step, which stores it.
+- **The type is the bytes'**: a PNG, JPEG or GIF signature at the start, else `file_type_invalid` (415), an empty body included. The type stored and served is the one found, never the name's or the browser's.
+- **An image is stored at `images/<32 random hex digits>.<extension>`** in the account's folder, written first under `.part` and renamed once whole, then recorded; whatever fails along the way leaves no file behind. The name the person gave is kept for showing and downloading, without its folders or control characters, and `image.<extension>` when nothing is left of it.
+- **The database is asked only before and after the body arrives**, not held open while it does: whether the session may act, then the record.
+- **Reading a file** answers an image to be shown in the page and anything else to be downloaded, under its given name, with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`, so that nothing served from a person's files can act as a page. A record whose file is gone from disk is `file_missing` (404).
+- **Deleting a file** removes its record, which detaches it from its messages, then the file on disk; if the disk refuses, that is logged and the answer says `"removed": false`, as for an account's folder.
+
+**How it was checked.** `tests/backend/test_files.py`, 7 tests against the scratch database and its storage folder, removing the accounts' folders after each: an image uploaded, listed, read with its headers, and deleted from the record and the disk; the type taken from the bytes, a JPEG named `.png` and a GIF with no extension, and an SVG and an empty body refused; a name's folders and control characters dropped; an upload over a limit of 1 MB refused, by its declared length and when streamed without one, leaving nothing on disk, and one at the limit taken; another person refused reading and deleting; a file gone from disk; nothing without a session. `tests/backend/test_config.py` gained two: the limit's default and a value, and a limit below 1 refused. All 105 of the backend's tests pass. Four copies with a rule broken each fail the tests for it, their diffs printed first: no limit while the body streams; any bytes taken as an image; a refused upload's partial file left; and a name's folders kept.
+
+**Not checked:** an upload through a real Uvicorn server and a browser; the tests send it through the application in their own process.
+
+**Added later on 2026-10-13: step 2 waits on one fact.** Z: *"Continue"*. Images in messages need, for the OpenAI-compatible protocol, the fields of a text part beside an image part in one message; what was read records the image part, through llama.cpp's README (R-022), but not the text part (R-006). Under the rule on gaps, step 2 stops there, and R-024 proposes reading it from the OpenAI reference. Everything else of the step is designed above.
+
+## Added later on 2026-10-13, against `68a0d39`: step 2, images in messages
+
+Z cleared R-024, and it was read (`dev/READING-LOG.md`): a text part is `{"type": "text", "text": ...}`; an image part is `{"type": "image_url", "image_url": {"url": ..., "detail": ...}}`, its `url` *"Either a URL of the image or the base64 encoded image data"*, of the format URI; `detail` is optional, `auto`, `low`, `high` or `original`, its default in a guide not read.
+
+**Built:** `model_access` gives whether a model reads images, the admin's value over the reported one (`the-database.md`); sending a message takes `file_ids`, the images attached to it; sending, regenerating and counting carry the images on the path; and the relay sends them in each protocol's shape.
+
+**What the agent decided, for Z to keep or change:**
+
+- **An image goes to an OpenAI-compatible server as the message's parts**: its text first, when it has any, then each image as a `data:<type>;base64,` URL, the form llama.cpp's README gives (R-022) for the URI the reference asks for; `detail` is left out, so the server's default holds. A message without images keeps its text as a plain string, as before. **To Ollama**, a message's images are a list of base64 strings beside its text (R-018).
+- **What the model is sent is made before the person's message is added**: the attachments checked, the path's images read from disk and encoded. So a refusal or an image missing from disk (`file_missing`) leaves nothing half added. A message follows a reply on the path the conversation shows, as the count already asked; a reply on another version of the conversation is `parent_invalid` for a message too now, where before the database would have taken it. Sending and counting make the path the same way.
+- **What may be attached** is one's own images: another person's file is `no_such_file`, one of another kind `file_not_an_image`, and any image to a model known not to read images `model_reads_no_images`, each before anything is added.
+- **A model known not to read images** is sent a conversation's earlier messages without their images; one whose reading is unknown is sent them.
+- **The meter** counts the text alone, sending the server's count no image, and answers `images_left_out`, the number of images on the path and attached to the draft. Its `exact` still says whether the text's count is the server's.
+- **Images are read whole into memory** for each request, as many as the path holds, each up to the upload limit.
+
+**How it was checked.** `tests/backend/test_chat.py` gained seven tests, against the made-up servers, with images uploaded through the files' endpoint: an image sent to llama.cpp as parts, stored with its message, and counted on its file; every image on the path sent again, with a regenerated reply, and a message that is an image alone; Ollama's images as base64; a model known not to read images, refusing a new one and sent the text alone; another person's file and a file of another kind refused; an image gone from disk refused before anything is added; and the meter's count, with two images left out of it and none in the request it counted. The meter's three earlier tests gained `images_left_out`. The schema gained a check of `model_access`'s images. The schema's 271 checks, both install tests and the backend's 112 tests pass. Five copies with a rule broken each fail the tests for it, their diffs printed first: the path's images not sent again; the text part dropped; Ollama's images dropped; no refusal for a model known not to read images; and its images sent to it anyway.
+
+**Not checked:** an image sent to a real server. A model on Z's llama.cpp instance that reads images would show it; its three models read text alone, by the agent's own knowledge of them, which no check has confirmed.
+
+## Added later on 2026-10-13, against `68a0d39`: step 3, speech
+
+Z rebuilt `lmcm_db` for step 2, and: *"db is rebuilt, restart the server. Continue to step 3"*. The agent stopped the server on 8642, the process it had started, and started it again (log rows `008B`, `008C`).
+
+**Built:** `lmconman/speech.py`, with `POST /api/transcriptions`, the *Transcribe* screen's, and `POST /api/dictations`, the microphone's; in `lmconman/relay.py`, the transcription request; in `lmconman/files.py`, audio recognized, and the receiving of an upload shared by both kinds of file; and `model_access` gives whether a model transcribes speech (`the-database.md`).
+
+**What the agent decided, for Z to keep or change:**
+
+- **Two endpoints, one for each way in**: a transcription keeps the audio, at `audio/<random name>.<extension>`, and its transcript, a UTF-8 text file at `transcripts/<random name>.txt` named after the audio, recorded in one transaction, so that both are kept or neither; a dictation gives the text and keeps nothing, the audio on disk only while it is transcribed (Z's answer on recordings).
+- **The audio arrives as an upload does**: the request's raw body, written as it comes, refused as `file_too_large` past `storage.max_upload_mb`. It is recognized by its first bytes as WAV, FLAC, Ogg, WebM, MP4 or MP3, the formats the transcription endpoint lists (R-006); anything else, AAC's own stream among it, is `file_type_invalid`. The signatures are the agent's own knowledge of those formats, not something read for this project. The type found names the file sent to the server, `audio.<extension>`.
+- **The request to the server** is a form of the file, the model, the language when given and `json` as the answer's format, and its answer's `text` is the transcript (R-006). The key and the timeouts are the connection's, as for a chat.
+- **Who is asked:** a model on an Ollama connection, whose protocol has no transcription endpoint (R-002), and a model known not to transcribe are refused as `model_does_not_transcribe` before the audio arrives; a model not known either way, as a plain OpenAI-compatible server's are, is asked. A language is two lowercase letters, an ISO-639-1 code (R-006), or `language_invalid`.
+- **A transcription that fails** is `transcription_failed`, answered 502, with the server's words as its `reason`, written as a failed reply's error is, and keeps nothing.
+
+**How it was checked.** `tests/backend/test_speech.py`, 8 tests against the made-up servers, of which the plain OpenAI-compatible one now transcribes and the crashing one fails every transcription: a transcription keeping both files, the request's fields, the connection's key sent, and both files read back; a dictation keeping nothing, without a language; each format recognized, and AAC, text and an empty body refused; models that do not transcribe refused before the audio, an Ollama one even when the admin marks it as transcribing; a failed transcription keeping nothing; a language that is not a code; audio over the limit, declared and streamed; and no session. The schema gained a check of `model_access`'s speech. The schema's 272 checks, both install tests and the backend's 120 tests pass. Five copies with a rule broken: the dictation's audio kept, the language not sent, a failed transcription's partial file left, and AAC taken for MP3 each fail the tests for them; the Ollama connection not refused passed at first, since an Ollama model is recorded as not transcribing and the speech check refused it anyway. A test of an Ollama model the admin marks as transcribing was added, and with it that copy fails too.
+
+**Not checked:** a transcription by a real server. Z's Hailo gateway serves the endpoint (`the-backbone.md`), and would show it.
+
+**Speech and files is built**, its three steps uncommitted. `lmcm_db` takes `model_access`'s new column through one more rebuild, which is Z's to run, and the server on 8642 runs step 3 only after it is restarted.

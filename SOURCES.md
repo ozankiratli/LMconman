@@ -10,6 +10,7 @@ Each entry says what the source is, its license if it is software, and what was 
 
 - **API reference:** [developers.openai.com/api/reference](https://developers.openai.com/api/reference/overview), read 2026-10-11 under `dev/READING-LOG.md`, R-006. Its old address, platform.openai.com/docs/api-reference, redirects there (R-001). It is OpenAI's description of its own service, whose protocol most self-hosted servers imitate. Read: the overview's *Authentication*, and the sections on listing models, creating a chat completion with its streaming events, and creating a transcription. What was learned: how a key is sent, the fields of the model list, the shape of a chat request, its reply and its stream, and the shape of a transcription request and its reply.
 - **The guide *Error codes*:** [developers.openai.com/api/docs/guides/error-codes](https://developers.openai.com/api/docs/guides/error-codes), read 2026-10-12 under `dev/READING-LOG.md`, R-020. What was learned: the HTTP statuses of errors and their causes, and the names of an error's fields, `message`, `type`, `code` and `param`. Not given: an error's body whole, or an error within a stream.
+- **API reference, again:** the page *Create chat completion*, read 2026-10-13 under `dev/READING-LOG.md`, R-024: the definitions of a user message's `content` as a list, and of its text part and image part. What was learned: the fields of both parts, what an image part's `url` takes, and the values of `detail`.
 
 ## Ollama
 

@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from lmconman import accounts, connections, conversations
+from lmconman import accounts, connections, conversations, files, speech
 from lmconman import config as configuration
 from lmconman.db import Refused, call, connect
 
@@ -28,7 +28,11 @@ STATUS = {
     "password_login_off": 403,
     "origin_refused": 403,
     "no_account": 404,
+    "file_missing": 404,
     "already_linked": 409,
+    "file_too_large": 413,
+    "file_type_invalid": 415,
+    "transcription_failed": 502,
 }
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -77,6 +81,8 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
     app.include_router(accounts.router)
     app.include_router(connections.router)
     app.include_router(conversations.router)
+    app.include_router(files.router)
+    app.include_router(speech.router)
 
     @app.get("/api/health")
     async def health() -> dict:

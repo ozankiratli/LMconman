@@ -1,4 +1,5 @@
-"""Relaying a chat to a model server, and its reply back as it streams.
+"""Relaying a chat to a model server, and its reply back as it streams; and
+asking a server to count a chat's tokens, or to transcribe audio.
 
 The OpenAI-compatible protocol streams a chat completion as server-sent events,
 each a chunk whose choices carry a piece of the reply, and its reasoning as
@@ -60,8 +61,10 @@ async def stream(http: httpx.AsyncClient, access: dict, api_key: str | None, mes
                  output_limit: int | None) -> AsyncIterator[Piece | Usage]:
     """The reply of the model ACCESS describes, a row of model_access, to
     MESSAGES, as pieces and then its usage, sending API_KEY, its connection's
-    key decrypted, as a bearer token when there is one. OUTPUT_LIMIT, when
-    given, limits the reply's length in tokens."""
+    key decrypted, as a bearer token when there is one. Each message has a
+    "role" and "content", and may have "images", each a "mime_type" and its
+    base64 "data". OUTPUT_LIMIT, when given, limits the reply's length in
+    tokens."""
     timeout = servers.timeouts(access["connect_timeout"], access["answer_timeout"])
     base = access["base_url"].rstrip("/")
     if access["protocol"] == "ollama":
@@ -101,6 +104,36 @@ async def count(http: httpx.AsyncClient, access: dict, api_key: str | None, mess
     return tokens
 
 
+async def transcribe(http: httpx.AsyncClient, access: dict, api_key: str | None, audio: bytes, filename: str,
+                     mime_type: str, language: str | None) -> str:
+    """The text the model ACCESS describes, a row of model_access, hears in
+    AUDIO, from the OpenAI-compatible protocol's transcription endpoint: a form
+    of the file, under FILENAME, the model, the LANGUAGE when given, and json
+    as the answer's format. Raises RelayFailed when the server gives no
+    text."""
+    data = {"model": access["model_name"], "response_format": "json"}
+    if language:
+        data["language"] = language
+    try:
+        response = await http.post(f"{access['base_url'].rstrip('/')}/audio/transcriptions", data=data,
+                                   files={"file": (filename, audio, mime_type)}, headers=_headers(api_key),
+                                   timeout=servers.timeouts(access["connect_timeout"], access["answer_timeout"]))
+    except httpx.TimeoutException as e:
+        raise RelayFailed("timed_out") from e
+    except httpx.HTTPError as e:
+        raise RelayFailed("unreachable") from e
+    if response.status_code >= 400:
+        raise RelayFailed(f"http_{response.status_code}", _detail(response.text))
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    text = body.get("text") if isinstance(body, dict) else None
+    if not isinstance(text, str):
+        raise RelayFailed("unexpected_answer")
+    return text
+
+
 def _headers(api_key: str | None) -> dict:
     """API_KEY as a bearer token, when there is one."""
     return {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -108,17 +141,30 @@ def _headers(api_key: str | None) -> dict:
 
 def _openai_body(access: dict, messages: list[dict], output_limit: int | None) -> dict:
     """A streamed chat completion request, asking for usage at the end."""
-    body: dict[str, Any] = {"model": access["model_name"], "messages": messages, "stream": True,
-                            "stream_options": {"include_usage": True}}
+    body: dict[str, Any] = {"model": access["model_name"], "messages": [_openai_message(m) for m in messages],
+                            "stream": True, "stream_options": {"include_usage": True}}
     if output_limit:
         body["max_completion_tokens"] = output_limit
     return body
 
 
+def _openai_message(message: dict) -> dict:
+    """MESSAGE as the OpenAI-compatible protocol takes it. With images, its
+    content is a list of parts: its text, when it has any, then each image
+    as a data URL."""
+    if not message.get("images"):
+        return {"role": message["role"], "content": message["content"]}
+    parts: list[dict] = [{"type": "text", "text": message["content"]}] if message["content"] else []
+    parts += [{"type": "image_url", "image_url": {"url": f"data:{image['mime_type']};base64,{image['data']}"}}
+              for image in message["images"]]
+    return {"role": message["role"], "content": parts}
+
+
 def _ollama_body(access: dict, messages: list[dict], output_limit: int | None) -> dict:
     """A streamed Ollama chat request. The window is sent as num_ctx only when
     the model has one, and the output limit as num_predict."""
-    body: dict[str, Any] = {"model": access["model_name"], "messages": messages, "stream": True}
+    body: dict[str, Any] = {"model": access["model_name"], "messages": [_ollama_message(m) for m in messages],
+                            "stream": True}
     options = {}
     if access["context"]:
         options["num_ctx"] = access["context"]
@@ -127,6 +173,15 @@ def _ollama_body(access: dict, messages: list[dict], output_limit: int | None) -
     if options:
         body["options"] = options
     return body
+
+
+def _ollama_message(message: dict) -> dict:
+    """MESSAGE as Ollama takes it: its images, when it has any, as a list of
+    base64 strings beside its text."""
+    taken = {"role": message["role"], "content": message["content"]}
+    if message.get("images"):
+        taken["images"] = [image["data"] for image in message["images"]]
+    return taken
 
 
 async def _lines(http: httpx.AsyncClient, url: str, body: dict, headers: dict,

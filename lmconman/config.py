@@ -20,6 +20,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# The largest file one may upload, in megabytes, when storage.max_upload_mb is
+# not set.
+MAX_UPLOAD_MB = 25
+
 SECRETS = {
     ("db", "password"): "LMCONMAN_DB_PASSWORD",
     ("db", "adminpw"): "LMCONMAN_DB_ADMINPW",
@@ -113,6 +117,7 @@ class Db:
 @dataclass(frozen=True)
 class Storage:
     root_path: Path
+    max_upload_mb: int
 
 
 @dataclass(frozen=True)
@@ -175,6 +180,9 @@ def load(directory: Path | None = None) -> Config:
     if not password_login and not nextcloud_login:
         password_login = True
     public_url = get("server.public_url", str).rstrip("/")
+    max_upload_mb = get("storage.max_upload_mb", int, MAX_UPLOAD_MB)
+    if max_upload_mb < 1:
+        raise ConfigError(f"{where}: storage.max_upload_mb must be at least 1")
 
     nextcloud = None
     if nextcloud_login:
@@ -204,7 +212,7 @@ def load(directory: Path | None = None) -> Config:
             user=get("db.user", str),
             password=get("db.password", str),
         ),
-        storage=Storage(root_path=Path(get("storage.root_path", str))),
+        storage=Storage(root_path=Path(get("storage.root_path", str)), max_upload_mb=max_upload_mb),
         auth=Auth(
             password_login=password_login,
             nextcloud_login=nextcloud_login,

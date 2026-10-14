@@ -149,3 +149,11 @@ Rows `0001` to `0016` were written on 2026-10-11, after the fact, from `git log`
 | 0083 | 2026-10-13 | 20:43 EDT | b4680e1 | Agent: records what the reports settle -- llama.cpp takes `max_completion_tokens`, and streams reasoning in `delta.reasoning_content` -- and says in llama-serve's manual how the router names its models | |
 | 0084 | 2026-10-13 | 20:51 EDT | 97c13c9 | Z: commits llama-serve's work ("llama-serve work complete") | |
 | 0085 | 2026-10-13 | 20:59 EDT | 97c13c9 | Agent: adds a test of a browser going away under Uvicorn, served on 127.0.0.1:8644 within the test's process; runs it, two copies with the stop path broken, and the backend's tests; passes over the chat stage's comments | |
+| 0086 | 2026-10-13 | 22:15 EDT | 68a0d39 | Z: commits the finished chat ("API work: chat finished") | |
+| 0087 | 2026-10-13 | 22:31 EDT | 68a0d39 | Agent: adds the file endpoints in `lmconman/files.py` and `storage.max_upload_mb`; adds `tests/backend/test_files.py` and two configuration tests; runs every backend test, and four copies with a rule broken | |
+| 0088 | 2026-10-13 | 22:48 EDT | 68a0d39 | Agent: writes R-024, for the parts of an OpenAI-compatible chat message, which step 2 waits on | |
+| 0089 | 2026-10-13 | 22:53 EDT | 68a0d39 | Agent: performs R-024, the definitions of a user message's content and its text and image parts in OpenAI's reference | |
+| 008A | 2026-10-13 | 22:55 EDT | 68a0d39 | Agent: builds images in messages -- `model_access` gives whether a model reads images; a message takes files; every image on the path is sent, as parts or as Ollama's list; the meter counts the images it leaves out -- with tests, every suite run, and five copies with a rule broken | |
+| 008B | 2026-10-13 | 23:09 EDT | 68a0d39 | Z: rebuilds the schema of `lmcm_db` | |
+| 008C | 2026-10-13 | 23:10 EDT | 68a0d39 | Agent: at Z's word, restarts LMconman on 8642: stops process 166219, and starts it again as 238981 | |
+| 008D | 2026-10-13 | 23:12 EDT | 68a0d39 | Agent: builds speech -- `model_access` gives whether a model transcribes; `lmconman/speech.py`, transcriptions kept and dictations not; audio recognized, and an upload received, in `lmconman/files.py`; the relay's transcription -- with `tests/backend/test_speech.py`, every suite run, and five copies with a rule broken, one of which passed until a test was added | |

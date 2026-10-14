@@ -125,6 +125,21 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(config.ConfigError, "auth.cookie_secure must be true or false"):
             config.load(directory)
 
+    def test_the_upload_limit_has_a_default_and_takes_a_value(self):
+        self.assertEqual(config.load(self.folder(COMPLETE, "LMCONMAN_DB_PASSWORD=x\n")).storage.max_upload_mb,
+                         config.MAX_UPLOAD_MB)
+        directory = self.folder(COMPLETE.replace("  root_path: /srv/lmconman\n",
+                                                 "  root_path: /srv/lmconman\n  max_upload_mb: 5\n"),
+                                "LMCONMAN_DB_PASSWORD=x\n")
+        self.assertEqual(config.load(directory).storage.max_upload_mb, 5)
+
+    def test_an_upload_limit_below_one_is_refused(self):
+        directory = self.folder(COMPLETE.replace("  root_path: /srv/lmconman\n",
+                                                 "  root_path: /srv/lmconman\n  max_upload_mb: 0\n"),
+                                "LMCONMAN_DB_PASSWORD=x\n")
+        with self.assertRaisesRegex(config.ConfigError, "storage.max_upload_mb must be at least 1"):
+            config.load(directory)
+
     def test_with_both_ways_of_signing_in_off_password_sign_in_is_on(self):
         directory = self.folder(COMPLETE.replace("password_login: true", "password_login: false"),
                                 "LMCONMAN_DB_PASSWORD=x\n")

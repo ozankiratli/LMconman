@@ -8,6 +8,7 @@ port of the agent's test servers, for as long as it runs.
 """
 
 import asyncio
+import base64
 import json
 import unittest
 from types import SimpleNamespace
@@ -19,13 +20,15 @@ import uvicorn
 
 import scratch
 from lmconman import config as configuration
-from lmconman import conversations, passwords, sessions
+from lmconman import conversations, passwords, sessions, storage
 from lmconman.app import create_app
 from lmconman.db import call, connect
 from fake_servers import KEY, FakeServers
 
 STRONG = "Correct-Horse-42-Battery!"
 SERVER_PORT = 8644
+PNG = b"\x89PNG\r\n\x1a\n" + b"made-up image data" * 10
+PNG_URL = "data:image/png;base64," + base64.b64encode(PNG).decode()
 
 
 def setUpModule():
@@ -77,7 +80,16 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         client = self.browser()
         response = await client.post("/api/auth/sign-up", json={"username": username, "password": STRONG})
         self.assertEqual(response.status_code, 200, response.text)
+        account_id = (await client.get("/api/me")).json()["account_id"]
+        self.addCleanup(storage.remove_account_folder, self.config, account_id)
+        client.account_id = account_id
         return client
+
+    async def image(self, client: httpx.AsyncClient | None = None, content: bytes = PNG) -> int:
+        """The id of an image uploaded into the files of CLIENT, alex by default."""
+        response = await (client or self.alex).post("/api/files", params={"name": "cat.png"}, content=content)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["file_id"]
 
     async def conversation(self, model_id: int | None, title: str = "") -> int:
         response = await self.alex.post("/api/conversations", json={"title": title, "model_id": model_id})
@@ -250,9 +262,10 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
 
     # The context meter ------------------------------------------------------------
 
-    async def count(self, conversation_id: int, content: str, parent_id: int | None = None) -> dict:
+    async def count(self, conversation_id: int, content: str, parent_id: int | None = None,
+                    file_ids: list[int] | None = None) -> dict:
         response = await self.alex.post(f"/api/conversations/{conversation_id}/count",
-                                        json={"content": content, "parent_id": parent_id})
+                                        json={"content": content, "parent_id": parent_id, "file_ids": file_ids or []})
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -263,7 +276,8 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
                             json={"system_prompt": "Answer briefly.", "output_limit": 256})
         reply_id = (await self.send(chat, "One"))[-1][1]["message_id"]
         self.assertEqual(await self.count(chat, "Two", reply_id),
-                         {"tokens": 140, "exact": True, "window": 8192, "window_assumed": False})
+                         {"tokens": 140, "exact": True, "window": 8192, "window_assumed": False,
+                          "images_left_out": 0})
         self.assertEqual(self.fakes.requests[-1].headers["authorization"], f"Bearer {KEY}")
         await self.send(chat, "Two", parent_id=reply_id)
         self.assertEqual(self.fakes.bodies("/v1/chat/completions/input_tokens")[-1],
@@ -293,14 +307,14 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         draft = chr(0xE7) * 3 + "abcdefg"
         self.assertEqual((len(draft), len(draft.encode())), (10, 13))
         self.assertEqual(await self.count(chat, draft),
-                         {"tokens": 4, "exact": False, "window": 4096, "window_assumed": True})
+                         {"tokens": 4, "exact": False, "window": 4096, "window_assumed": True, "images_left_out": 0})
         await self.alex.put(f"/api/admin/models/{self.models['gemma4']}", json={"context": 8192})
         self.assertEqual(await self.count(chat, draft),
-                         {"tokens": 4, "exact": False, "window": 8192, "window_assumed": False})
+                         {"tokens": 4, "exact": False, "window": 8192, "window_assumed": False, "images_left_out": 0})
         plain = await self.conversation(self.models["broken-model"])
         asked = self.fakes.paths("crash")
         self.assertEqual(await self.count(plain, "Hello"),
-                         {"tokens": 2, "exact": False, "window": None, "window_assumed": False})
+                         {"tokens": 2, "exact": False, "window": None, "window_assumed": False, "images_left_out": 0})
         self.assertEqual(self.fakes.paths("crash"), asked)
 
     async def test_the_meter_estimates_when_the_server_gives_no_count(self):
@@ -309,8 +323,94 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
                             json={"name": "pi", "base_url": "http://down.example.lan:8080/v1",
                                   "connect_timeout": 60, "answer_timeout": 300})
         self.assertEqual(await self.count(chat, "Hello"),
-                         {"tokens": 2, "exact": False, "window": 8192, "window_assumed": False})
+                         {"tokens": 2, "exact": False, "window": 8192, "window_assumed": False, "images_left_out": 0})
         self.assertEqual(self.fakes.paths("down"), ["/v1/chat/completions/input_tokens"])
+
+    # Images in messages ------------------------------------------------------------
+
+    async def send_with(self, conversation_id: int, content: str, file_ids: list[int],
+                        parent_id: int | None = None) -> httpx.Response:
+        return await self.alex.post(f"/api/conversations/{conversation_id}/messages",
+                                    json={"content": content, "parent_id": parent_id, "file_ids": file_ids})
+
+    async def test_an_image_goes_to_an_openai_compatible_server_as_parts(self):
+        chat = await self.conversation(self.qwen)
+        file_id = await self.image()
+        sent = await self.send_with(chat, "What is this?", [file_id])
+        self.assertEqual(events(sent)[-1][0], "done", sent.text)
+        self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
+                         [{"role": "user", "content": [{"type": "text", "text": "What is this?"},
+                                                       {"type": "image_url", "image_url": {"url": PNG_URL}}]}])
+        user = (await self.path(chat))[0]
+        self.assertEqual(user["files"], [{"file_id": file_id, "kind": "image", "name": "cat.png",
+                                          "mime_type": "image/png"}])
+        listed = {f["file_id"]: f["messages"] for f in (await self.alex.get("/api/files")).json()}
+        self.assertEqual(listed[file_id], 1)
+
+    async def test_every_image_on_the_path_is_sent_again(self):
+        chat = await self.conversation(self.qwen)
+        first = events(await self.send_with(chat, "What is this?", [await self.image()]))
+        reply_id = first[-1][1]["message_id"]
+        await self.send(chat, "And now?", parent_id=reply_id)
+        image_message = {"role": "user", "content": [{"type": "text", "text": "What is this?"},
+                                                     {"type": "image_url", "image_url": {"url": PNG_URL}}]}
+        self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
+                         [image_message, {"role": "assistant", "content": "Hello"},
+                          {"role": "user", "content": "And now?"}])
+        regenerated = await self.alex.post(f"/api/conversations/{chat}/regenerate",
+                                           json={"parent_id": first[0][1]["message_id"]})
+        self.assertEqual(events(regenerated)[-1][0], "done")
+        self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"], [image_message])
+        alone = await self.conversation(self.qwen)
+        await self.send_with(alone, "", [await self.image()])
+        self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
+                         [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": PNG_URL}}]}])
+
+    async def test_ollama_gets_its_images_as_base64_beside_the_text(self):
+        chat = await self.conversation(self.models["gemma4"])
+        await self.send_with(chat, "Describe it", [await self.image()])
+        self.assertEqual(self.fakes.bodies("/api/chat")[-1]["messages"],
+                         [{"role": "user", "content": "Describe it", "images": [base64.b64encode(PNG).decode()]}])
+
+    async def test_a_model_known_not_to_read_images(self):
+        chat = await self.conversation(self.qwen)
+        first = events(await self.send_with(chat, "What is this?", [await self.image()]))
+        await self.alex.put(f"/api/admin/models/{self.qwen}", json={"images": False})
+        self.assertRefused(await self.send_with(chat, "Another", [await self.image()],
+                                                first[-1][1]["message_id"]), 400, "model_reads_no_images")
+        self.assertEqual(len(await self.path(chat)), 2)
+        await self.send(chat, "Without one", parent_id=first[-1][1]["message_id"])
+        self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
+                         [{"role": "user", "content": "What is this?"}, {"role": "assistant", "content": "Hello"},
+                          {"role": "user", "content": "Without one"}])
+
+    async def test_only_ones_own_images_may_be_attached(self):
+        chat = await self.conversation(self.qwen)
+        self.assertRefused(await self.send_with(chat, "Hi", [await self.image(self.sam)]), 404, "no_such_file")
+        token_hash = sessions.token_hash(self.alex.cookies[self.config.auth.cookie_name])
+        async with connect(self.config.db) as conn:
+            note = (await call(conn, "add_file", token_hash, "transcript", "transcripts/a.txt", "a.txt", 3,
+                               "text/plain"))[0]["add_file"]
+        self.assertRefused(await self.send_with(chat, "Hi", [note]), 400, "file_not_an_image")
+        self.assertEqual(await self.path(chat), [])
+
+    async def test_an_image_gone_from_disk_refuses_before_anything_is_added(self):
+        chat = await self.conversation(self.qwen)
+        file_id = await self.image()
+        folder = storage.account_folder(self.config, self.alex.account_id) / "images"
+        for stored in folder.iterdir():
+            stored.unlink()
+        self.assertRefused(await self.send_with(chat, "What is this?", [file_id]), 404, "file_missing")
+        self.assertEqual(await self.path(chat), [])
+
+    async def test_the_meter_leaves_images_out_and_says_how_many(self):
+        chat = await self.conversation(self.qwen)
+        first = events(await self.send_with(chat, "What is this?", [await self.image()]))
+        counted = await self.count(chat, "And this?", first[-1][1]["message_id"], [await self.image()])
+        self.assertEqual((counted["tokens"], counted["exact"], counted["images_left_out"]), (130, True, 2))
+        self.assertEqual(self.fakes.bodies("/v1/chat/completions/input_tokens")[-1]["messages"],
+                         [{"role": "user", "content": "What is this?"}, {"role": "assistant", "content": "Hello"},
+                          {"role": "user", "content": "And this?"}])
 
 
 class StopTest(ChatTest):

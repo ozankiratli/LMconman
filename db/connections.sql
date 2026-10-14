@@ -99,15 +99,15 @@ $$;
 GRANT EXECUTE ON FUNCTION models(bytea) TO :"app_user";
 
 -- What the backend needs to send a request to a model: its name on the server,
--- its window, as models() gives it, whether its server counts tokens, its
--- connection's base URL, protocol and timeouts, and the connection's key, still
--- encrypted. The protocol is the one the admin chose, or else the one detected.
--- Refuses a model the last check did not find, and one whose protocol is not
--- known yet.
+-- its window and whether it reads images and transcribes speech, as models()
+-- gives them, whether its server counts tokens, its connection's base URL,
+-- protocol and timeouts, and the connection's key, still encrypted. The
+-- protocol is the one the admin chose, or else the one detected. Refuses a
+-- model the last check did not find, and one whose protocol is not known yet.
 CREATE FUNCTION model_access(p_token_hash bytea, p_model_id bigint)
 RETURNS TABLE (
-  model_name text, context integer, counts_tokens boolean, base_url text, protocol text, api_key bytea,
-  connect_timeout integer, answer_timeout integer
+  model_name text, context integer, images boolean, speech boolean, counts_tokens boolean, base_url text,
+  protocol text, api_key bytea, connect_timeout integer, answer_timeout integer
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -127,7 +127,9 @@ BEGIN
     PERFORM _refuse('protocol_unknown');
   END IF;
   RETURN QUERY
-    SELECT v_model.name, coalesce(v_model.set_context, v_model.reported_context), v_model.counts_tokens,
+    SELECT v_model.name, coalesce(v_model.set_context, v_model.reported_context),
+           coalesce(v_model.set_images, v_model.reported_images),
+           coalesce(v_model.set_speech, v_model.reported_speech), v_model.counts_tokens,
            v_connection.base_url,
            coalesce(v_connection.protocol, v_connection.detected_protocol), v_connection.api_key,
            v_connection.connect_timeout, v_connection.answer_timeout;

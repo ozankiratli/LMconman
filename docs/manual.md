@@ -148,13 +148,15 @@ The admin adds the model servers LMconman uses. A connection has a name, a base 
 
 **A model's reasoning** is kept with its reply and shown apart from the answer when the server sends it apart: Ollama's `thinking`, and llama.cpp's `reasoning_content`. LMconman sends no reasoning options, so the server's own settings decide.
 
+**Speech** is transcribed by a model on a server with the OpenAI-compatible transcription endpoint, `/audio/transcriptions` under its base URL; Ollama and llama.cpp have none. A plain OpenAI-compatible server does not say which of its models transcribe, so the admin marks them. A model marked as not transcribing, or on an Ollama connection, is not asked. Audio up to `storage.max_upload_mb` is taken as WAV, FLAC, Ogg, WebM, MP4 or MP3. A file transcribed on the *Transcribe* screen is kept with its transcript among the person's files; a recording made with the microphone in the chat box is transcribed into the message and not kept.
+
 ## Configuration
 
 `config/config.yml` explains each setting where it is set. In short:
 
 - **server:** the address and port the backend listens on, behind your reverse proxy (8642 by default); and `public_url`, the address people type to reach LMconman. It must be exactly the address in the browser's bar, scheme, host and port: LMconman refuses a change sent from a page at any other address.
 - **db:** where PostgreSQL is, the database's name (`dbname`), the app role (`user`, `password`), and the owner (`adminuser`, `adminpw`). The owner is the database's owner, not an LMconman admin account.
-- **storage:** `root_path`, the folder where people's files are kept: attached images, recordings, transcripts and exports. Each account gets a folder inside it, named by the account's id, and the dumps `install/build_schema.sh` makes go into `db/backups/` inside it. The folder must exist, and the user LMconman runs as must be able to write to it.
+- **storage:** `root_path`, the folder where people's files are kept: attached images, audio files sent to be transcribed, transcripts and exports. Each account gets a folder inside it, named by the account's id, and the dumps `install/build_schema.sh` makes go into `db/backups/` inside it. The folder must exist, and the user LMconman runs as must be able to write to it. `max_upload_mb` is the largest file one may upload, in megabytes, 25 when it is not set; a larger one is refused as it arrives. Images are taken as PNG, JPEG or GIF, recognized by their content rather than their names.
 - **auth:**
   - `password_login` and `nextcloud_login` turn each way of signing in on or off. If both are off, password sign-in is turned on anyway, so that nobody is locked out. With Nextcloud sign-in on, password sign-in may be turned off.
   - `allow_auto_signup` is whether people may create their own accounts. It is only the starting value: once LMconman runs, the admin changes it in Administration.

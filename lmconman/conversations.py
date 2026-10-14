@@ -7,6 +7,11 @@ A reply is stored when it ends: complete, failed with its error, or stopped,
 with what had arrived, when the browser goes away before it ends, as it does
 when the person presses Stop.
 
+A person's message may have images attached, from their own files. Every
+image on the conversation's path is sent with each message, read from disk,
+to a model that reads images or is not known not to; a model known not to is
+sent the text alone, and refuses new images.
+
 The events a reply streams are "user", with the id of the person's message it
 answers, when the request added one; "delta" for each piece, with its
 "content" and "reasoning"; and at the end "done", with the reply's id, its
@@ -15,6 +20,7 @@ a refusal's key, if the reply could not be stored.
 """
 
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator
 
@@ -23,7 +29,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from lmconman import keys, meter, relay, servers, sessions
+from lmconman import files, keys, meter, relay, servers, sessions
 from lmconman.accounts import db
 from lmconman.db import Refused, call, connect
 
@@ -44,13 +50,71 @@ def title_from(content: str) -> str:
 
 def chat_messages(system_prompt: str, path: list[dict]) -> list[dict]:
     """The messages sent to the model: the system prompt, when there is one,
-    then the conversation's path, leaving out failed replies."""
+    then the conversation's path, leaving out failed replies. A message with
+    images attached carries their ids as "image_ids"."""
     messages = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     for message in path:
         if message["role"] == "assistant" and message["state"] == "failed":
             continue
-        messages.append({"role": message["role"], "content": message["content"]})
+        entry = {"role": message["role"], "content": message["content"]}
+        image_ids = [f["file_id"] for f in message.get("files") or [] if f["kind"] == "image"]
+        if image_ids:
+            entry["image_ids"] = image_ids
+        messages.append(entry)
     return messages
+
+
+async def history(conn, token_hash: bytes, conversation_id: int, parent_id: int | None) -> list[dict]:
+    """The path a message sent after PARENT_ID follows: the path the
+    conversation shows, up to PARENT_ID, a reply on it, or none of it when
+    PARENT_ID is null; refuses any other parent as parent_invalid."""
+    if parent_id is None:
+        return []
+    shown = await call(conn, "messages", token_hash, conversation_id)
+    place = next((i for i, m in enumerate(shown) if m["message_id"] == parent_id and m["role"] == "assistant"),
+                 None)
+    if place is None:
+        raise Refused("parent_invalid")
+    return shown[:place + 1]
+
+
+async def attachable(conn, token_hash: bytes, file_ids: list[int], access: dict) -> None:
+    """Refuses FILE_IDS unless each is one of one's own images, as
+    no_such_file or file_not_an_image, and unless the model ACCESS describes
+    is not known to read no images, as model_reads_no_images."""
+    if not file_ids:
+        return
+    kinds = {f["file_id"]: f["kind"] for f in await call(conn, "files", token_hash)}
+    for file_id in file_ids:
+        if file_id not in kinds:
+            raise Refused("no_such_file")
+        if kinds[file_id] != "image":
+            raise Refused("file_not_an_image")
+    if access["images"] is False:
+        raise Refused("model_reads_no_images")
+
+
+async def with_images(request: Request, conn, token_hash: bytes, messages: list[dict],
+                      access: dict) -> list[dict]:
+    """MESSAGES with their image_ids replaced by "images", each its file's
+    "mime_type" and its bytes in base64 as "data"; for a model known not to
+    read images, without them. Refuses an image whose file is gone from disk
+    as file_missing."""
+    taken = []
+    for message in messages:
+        image_ids = message.get("image_ids")
+        message = {k: v for k, v in message.items() if k != "image_ids"}
+        if image_ids and access["images"] is not False:
+            message["images"] = []
+            for file_id in image_ids:
+                found = (await call(conn, "file_access", token_hash, file_id))[0]
+                path = files.file_path(request, found["account_id"], found["path"])
+                if not path.is_file():
+                    raise Refused("file_missing")
+                message["images"].append({"mime_type": found["mime_type"],
+                                          "data": base64.b64encode(path.read_bytes()).decode()})
+        taken.append(message)
+    return taken
 
 
 def event(name: str, data: dict) -> str:
@@ -207,6 +271,7 @@ async def delete_conversation(conversation_id: int, token_hash: bytes = Depends(
 class Send(BaseModel):
     content: str
     parent_id: int | None = None
+    file_ids: list[int] = []
 
 
 class Regenerate(BaseModel):
@@ -232,19 +297,24 @@ async def choose_version(message_id: int, token_hash: bytes = Depends(sessions.c
 @router.post("/conversations/{conversation_id}/messages")
 async def send(conversation_id: int, body: Send, request: Request, token_hash: bytes = Depends(sessions.current),
                conn=Depends(db)) -> StreamingResponse:
-    """Adds the person's message after PARENT_ID, the reply it follows, or
-    opening the conversation when it is null, and streams the model's reply.
+    """Adds the person's message, with FILE_IDS, their images, attached,
+    after PARENT_ID, a reply on the path the conversation shows, or opening
+    the conversation when it is null, and streams the model's reply. What the
+    model is sent is made, its images read, before the message is added.
     Editing a message is sending another after the same reply. The first
     message of an untitled conversation gives it its title."""
     conversation, access = await ready_model(conn, token_hash, conversation_id)
+    await attachable(conn, token_hash, body.file_ids, access)
+    outgoing = chat_messages(conversation["system_prompt"],
+                             await history(conn, token_hash, conversation_id, body.parent_id))
+    outgoing.append({"role": "user", "content": body.content, "image_ids": body.file_ids})
+    outgoing = await with_images(request, conn, token_hash, outgoing, access)
     user_id = (await call(conn, "add_user_message", token_hash, conversation_id, body.parent_id, body.content,
-                          None))[0]["add_user_message"]
+                          body.file_ids or None))[0]["add_user_message"]
     if body.parent_id is None and not conversation["title"] and title_from(body.content):
         await call(conn, "rename_conversation", token_hash, conversation_id, title_from(body.content))
-    path = await call(conn, "messages", token_hash, conversation_id)
     return streamed(reply(request, token_hash, conversation_id, user_id, conversation["model_id"], access,
-                          chat_messages(conversation["system_prompt"], path), conversation["output_limit"],
-                          user_id))
+                          outgoing, conversation["output_limit"], user_id))
 
 
 @router.post("/conversations/{conversation_id}/regenerate")
@@ -259,9 +329,10 @@ async def regenerate(conversation_id: int, body: Regenerate, request: Request,
                  None)
     if place is None:
         raise Refused("parent_invalid")
+    outgoing = await with_images(request, conn, token_hash,
+                                 chat_messages(conversation["system_prompt"], path[:place + 1]), access)
     return streamed(reply(request, token_hash, conversation_id, body.parent_id, conversation["model_id"], access,
-                          chat_messages(conversation["system_prompt"], path[:place + 1]),
-                          conversation["output_limit"], None))
+                          outgoing, conversation["output_limit"], None))
 
 
 @router.post("/conversations/{conversation_id}/count")
@@ -271,19 +342,17 @@ async def count(conversation_id: int, body: Send, request: Request, token_hash: 
     CONTENT, the draft, sent after PARENT_ID as POST .../messages would send
     it: the system prompt and the path to PARENT_ID, a reply on the path the
     conversation shows, or no path when PARENT_ID is null, then the draft,
-    when it has text. Gives what meter.measure gives."""
+    when it has text. Images are left out of the count. Gives what
+    meter.measure gives, and "images_left_out", the number of images on the
+    path and in FILE_IDS."""
     conversation, access = await ready_model(conn, token_hash, conversation_id)
-    path = []
-    if body.parent_id is not None:
-        shown = await call(conn, "messages", token_hash, conversation_id)
-        place = next((i for i, m in enumerate(shown) if m["message_id"] == body.parent_id
-                      and m["role"] == "assistant"), None)
-        if place is None:
-            raise Refused("parent_invalid")
-        path = shown[:place + 1]
-    messages = chat_messages(conversation["system_prompt"], path)
+    messages = chat_messages(conversation["system_prompt"],
+                             await history(conn, token_hash, conversation_id, body.parent_id))
     if body.content:
         messages.append({"role": "user", "content": body.content})
+    images = sum(len(m.get("image_ids", [])) for m in messages) + len(body.file_ids)
+    counted = [{"role": m["role"], "content": m["content"]} for m in messages]
     async with servers.client(getattr(request.app.state, "server_transport", None)) as http:
-        return await meter.measure(http, access, request.app.state.config.encryption_key, messages,
-                                   conversation["output_limit"])
+        measured = await meter.measure(http, access, request.app.state.config.encryption_key, counted,
+                                       conversation["output_limit"])
+    return {**measured, "images_left_out": images}

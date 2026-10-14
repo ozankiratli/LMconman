@@ -140,11 +140,12 @@ class FakeServers:
                                                                  "finish_reason": "stop"}]}))
         return httpx.Response(404, text="File Not Found")
 
-    # An OpenAI-compatible server whose one model fails every chat.
+    # An OpenAI-compatible server whose one model fails every chat and every
+    # transcription.
     def crash(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [{"id": "broken-model", "object": "model"}]})
-        if request.url.path == "/v1/chat/completions":
+        if request.url.path in ("/v1/chat/completions", "/v1/audio/transcriptions"):
             return httpx.Response(500, json={"error": {"message": "model crashed", "type": "server_error"}})
         return httpx.Response(404)
 
@@ -167,13 +168,16 @@ class FakeServers:
             return httpx.Response(200, json={"default_generation_settings": {"n_ctx": 4096}})
         return httpx.Response(404)
 
-    # A plain OpenAI-compatible server, saying nothing of what its models do.
+    # A plain OpenAI-compatible server, saying nothing of what its models do,
+    # that transcribes (R-006).
     def openai(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [
                 {"id": "whisper-1", "object": "model", "owned_by": "gateway"},
                 {"id": "qwen3-4b", "object": "model", "owned_by": "gateway"},
             ]})
+        if request.url.path == "/v1/audio/transcriptions" and request.method == "POST":
+            return httpx.Response(200, json={"text": "A made-up transcript."})
         return httpx.Response(404, json={"error": {"message": "not found", "type": "invalid_request_error"}})
 
     # An OpenAI-compatible server that answers only with the bearer token KEY.

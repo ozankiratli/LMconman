@@ -35,6 +35,8 @@ db:
 storage:
   # Where all files are kept.
   root_path: /var/lib/lmconman/storage
+  # The largest file one may upload, in megabytes; 25 when not set.
+  # max_upload_mb: 25
 
 auth:
   # The ways people can sign in. 

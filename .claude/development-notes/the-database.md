@@ -245,3 +245,7 @@ At Z's word, during the backend's connections (`the-backend.md`, 2026-10-12): ea
 For the context meter (`the-backend.md`, 2026-10-12): `models.counts_tokens`, true when the last successful check found the model's server counting a chat request's tokens before it is sent, false by default. It is kept only as reported: the admin cannot make a server count, so it has no `set_` twin. A check's models carry it as `"counts"`, false when absent; `_record_check` writes it on every successful check, and a failed check leaves it as it was, like the other reported values. `model_access` gives it. Checked by five schema checks, and by a copy of the schema whose check did not update it, which failed the check written for it (`tests/db/connections.sql`):
 
     AICONMAN_CONFIG_DIR=.tmp/scratch/config tests/db/run.sh
+
+**Added 2026-10-13, against `68a0d39`:** the project is LMconman now (`the-rename.md`), and the variable is `LMCONMAN_CONFIG_DIR`. For images in messages (`the-backend.md`, 2026-10-13), `model_access` also gives `images`, whether the model reads images: the admin's value where set, the server's otherwise, NULL when neither is known, as `models()` gives it. One schema check covers it. `lmcm_db` takes it through a rebuild, which is Z's to run.
+
+**Added later on 2026-10-13:** for speech (`the-backend.md`, 2026-10-13), `model_access` also gives `speech`, whether the model transcribes, the admin's value where set, the server's otherwise, NULL when neither is known. One schema check covers it, and `lmcm_db` takes it through another rebuild.
