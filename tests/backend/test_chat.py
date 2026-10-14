@@ -1,7 +1,8 @@
 """Tests of the conversations and their replies, against the database the
 configuration in LMCONMAN_CONFIG_DIR names, rebuilt before each test, and the
 made-up model servers of fake_servers.py, in the test's own process; no request
-leaves it.
+leaves it. One test serves the application with Uvicorn on 127.0.0.1:8644, the
+port of the agent's test servers, for as long as it runs.
 
     LMCONMAN_CONFIG_DIR=.tmp/scratch/config .venv/bin/python -m unittest discover -s tests/backend -p 'test_chat.py'
 """
@@ -14,6 +15,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 import httpx
+import uvicorn
 
 import scratch
 from lmconman import config as configuration
@@ -23,6 +25,7 @@ from lmconman.db import call, connect
 from fake_servers import KEY, FakeServers
 
 STRONG = "Correct-Horse-42-Battery!"
+SERVER_PORT = 8644
 
 
 def setUpModule():
@@ -352,6 +355,36 @@ class StopTest(ChatTest):
         stopped = (await self.path(chat))[-1]
         self.assertEqual((stopped["state"], stopped["content"]), ("stopped", "Half"))
 
+    async def test_a_browser_going_away_under_uvicorn_stops_the_reply(self):
+        """The application served by Uvicorn on 127.0.0.1:8644, in this
+        process: a browser reads the reply's first piece over a real
+        connection and closes it, and the reply is stored as stopped."""
+        chat = await self.conversation(self.models["slow-model"])
+        server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=SERVER_PORT, log_level="warning"))
+        serving = asyncio.create_task(server.serve())
+
+        async def stop_serving():
+            server.should_exit = True
+            await serving
+
+        self.addAsyncCleanup(stop_serving)
+        async with asyncio.timeout(5):
+            while not server.started:
+                await asyncio.sleep(0.01)
+        cookie = self.config.auth.cookie_name
+        headers = {"Origin": self.origin, "Cookie": f"{cookie}={self.alex.cookies[cookie]}"}
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{SERVER_PORT}", headers=headers) as browser:
+            async with browser.stream("POST", f"/api/conversations/{chat}/messages",
+                                      json={"content": "Hello"}) as response:
+                self.assertEqual(response.status_code, 200)
+                async for line in response.aiter_lines():
+                    if line.startswith("event: delta"):
+                        break
+        async with asyncio.timeout(5):
+            while (path := await self.path(chat))[-1]["role"] != "assistant":
+                await asyncio.sleep(0.05)
+        self.assertEqual((path[-1]["state"], path[-1]["content"]), ("stopped", "Half"))
+
 
 def load_tests(loader, tests, pattern):
     """ChatTest's tests, and StopTest's own, which would otherwise run
@@ -359,7 +392,8 @@ def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(ChatTest))
     for name in ("test_a_reply_stopped_while_streaming_is_kept_as_stopped",
-                 "test_a_reply_closed_after_its_first_piece_is_kept_as_stopped"):
+                 "test_a_reply_closed_after_its_first_piece_is_kept_as_stopped",
+                 "test_a_browser_going_away_under_uvicorn_stops_the_reply"):
         suite.addTest(StopTest(name))
     return suite
 

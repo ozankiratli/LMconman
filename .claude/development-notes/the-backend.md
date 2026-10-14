@@ -141,3 +141,20 @@ Seven copies with a rule broken, each run against the test file that covers its 
 ## Added 2026-10-13, against `b4680e1`: the chat's two readings of llama.cpp, confirmed
 
 The project is LMconman now (`the-rename.md`). Measured on a real llama.cpp server through llama-serve's smoke test (`the-backbone.md`, 2026-10-13): the output limit sent as `max_completion_tokens` holds, and a stream carries the reasoning in each choice's `delta.reasoning_content`. `lmconman/relay.py` already did both, so nothing changes in it. llama.cpp's errors outside a stream carry `error.message`, which `relay.py` shows. Its errors within a stream are still not seen.
+
+## Added later on 2026-10-13, against `97c13c9`: a browser going away under Uvicorn, and the chat finished
+
+Z committed llama-serve's work as `97c13c9`, *"llama-serve work complete"*, and: *"You can continue with disconnect check. Also we can finish the chat work."*
+
+**The check.** A new test in `tests/backend/test_chat.py` serves the application with Uvicorn on 127.0.0.1:8644, the port of the agent's test servers, inside the test's own process and only while it runs; the made-up model server sends one piece of a reply and then waits. A browser, an HTTPX client over a real connection with the person's cookie, sends a message, reads up to the first piece, and closes the connection. The reply is stored as `stopped`, with the piece that had arrived. This is the path the two earlier stop tests could not reach: there Starlette notices the browser has gone, and cancels the reply through its own task group. The test passes; the whole backend suite, 96 tests, passes; nothing listens on 8644 before or after.
+
+**Two copies with the stop path broken**, each run against the chat tests, each differing from the code in exactly the two lines shown by `diff`:
+
+- **The store on stop without `anyio`'s shield:** the new test fails, the reply never stored within five seconds; the two earlier stop tests still pass. So under Uvicorn and Starlette the shield is what lets a stopped reply be stored, as the chat's decision assumed, and only the new test shows it.
+- **No store on stop at all:** all three stop tests fail.
+
+**The end of the stage.** The pass over the comments the chat and the meter added, by the search `CLAUDE.md` gives, found no clause to move to the notes: of its three hits, two are in the schema of the database's stage, saying what a reply keeps its model's name for and what the backend does with a returned path, and one says why `load_tests` lists the stop tests.
+
+**The chat is finished**, apart from what was always another stage's: images in a message, with the files. What it has not seen is how llama.cpp or an OpenAI-compatible server reports an error within a stream; `relay.py` takes one as `server_error`, with the server's words.
+
+To run the check: `LMCONMAN_CONFIG_DIR=.tmp/scratch/config .venv/bin/python -m unittest discover -s tests/backend -p test_chat.py`, with 8644 free.

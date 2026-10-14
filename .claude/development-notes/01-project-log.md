@@ -147,3 +147,5 @@ Rows `0001` to `0016` were written on 2026-10-11, after the fact, from `git log`
 | 0081 | 2026-10-13 | 19:16 EDT | b4680e1 | Agent: at Z's request, makes `.tmp/models/` and downloads a model that reasons into it, Qwen3-4B-Thinking-2507 as Q4_K_M from Hugging Face, checking it against its published SHA-256 | |
 | 0082 | 2026-10-13 | 20:42 EDT | b4680e1 | Z: runs llama-serve's smoke test against the instance for each of its three models, the one that reasons among them; every check passes | |
 | 0083 | 2026-10-13 | 20:43 EDT | b4680e1 | Agent: records what the reports settle -- llama.cpp takes `max_completion_tokens`, and streams reasoning in `delta.reasoning_content` -- and says in llama-serve's manual how the router names its models | |
+| 0084 | 2026-10-13 | 20:51 EDT | 97c13c9 | Z: commits llama-serve's work ("llama-serve work complete") | |
+| 0085 | 2026-10-13 | 20:59 EDT | 97c13c9 | Agent: adds a test of a browser going away under Uvicorn, served on 127.0.0.1:8644 within the test's process; runs it, two copies with the stop path broken, and the backend's tests; passes over the chat stage's comments | |
