@@ -1,0 +1,9 @@
+// The page's address after the #: the view it names. Anything else is the
+// chat, which the page replaces with signing in while no one is signed in.
+
+export const VIEWS = ["sign-in", "sign-up", "chat"];
+
+export function route(hash) {
+  const name = (hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
+  return VIEWS.includes(name) ? name : "chat";
+}

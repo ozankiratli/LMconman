@@ -391,3 +391,43 @@ These four entries share a task and a method, given once here; each entry names 
     - **An image part** is an object with `image_url`, an object of `url` and `detail`, and `type`, `"image_url"`; and an optional `prompt_cache_breakpoint`. `url` is a string, *"Either a URL of the image or the base64 encoded image data."*, of the format `uri`. `detail` is optional, one of `"auto"`, `"low"`, `"high"` and `"original"`, *"Specifies the detail level of the image. Learn more in the Vision guide."*
   - **Left open:** `detail`'s default, which is in the Vision guide, not read; and the form base64 data takes in `url` beyond its being a URI, which llama.cpp's README gives as a `data:image/...;base64,` URI (R-022).
   - **Where it went:** `.claude/development-notes/the-backend.md` and `SOURCES.md`.
+
+## R-025: Tabler Icons, carried into the repository
+
+- **Named:** 2026-10-13
+- **Task:** the frontend (`.claude/development-notes/the-frontend.md`): Tabler Icons, approved by Z by name, enters the repository unmodified, under its MIT license and credited.
+- **Source:** github.com/tabler/tabler-icons at commit `a4ce1404bc6d24d3c365afe7b258d6bf6f48d62d`, the one R-010 and R-013 read, so that the icons are those the design was drawn with: `LICENSE`, and for each of the 36 names R-010 and R-013 used, `icons/outline/<name>.svg`, with `icons/filled/<name>.svg` where those reads found one. If Z decides that the library is carried whole, the source is instead `LICENSE` and the whole `icons/` folder at that commit.
+- **Facts sought:** none beyond what R-010 and R-013 found; the files are fetched to be carried as they are, and their names, sizes and hashes are recorded.
+- **Not read:** anything else in the repository.
+- **Cleared:** 2026-10-14
+- **Done:** 2026-10-14. Z decided the library is not carried whole: *"We should only ship what we're using it will be lighter."*
+  - **What was fetched:** at the commit named, raw: `LICENSE`, the 36 outline icons, and the 26 filled ones that exist, 63 files and 32,742 bytes in all, into the agent's scratchpad; each stage of the frontend carries into the repository the icons it uses, unmodified. Their SHA-256 hashes are recorded beside the scratchpad's copy, and each file carried is checked against them.
+  - **What was found:** what R-010 and R-013 found: the license is MIT, and every outline icon draws in `currentColor`.
+
+## R-026: Source Serif Pro, the font file
+
+- **Named:** 2026-10-13
+- **Task:** the frontend's title, set in Source Serif Pro Bold Italic, approved by Z by name and shipped unmodified (`the-palette.md`). Its license was read from the copy installed on Z's machine, version 1.007, which no package installed; the file the repository carries needs a source of its own.
+- **Source:** github.com/adobe-fonts/source-serif: the list of its releases, by name, version and file names only; then, from the newest release that still names the family Source Serif Pro, the release's archive, of which only the Bold Italic file in the first of WOFF2, WOFF and TTF that it holds, and the license file it carries, are kept.
+- **Facts sought:** which release is the newest of Source Serif Pro; the file's format, version and size; and the license the release carries, against what the installed copy said (the SIL Open Font License 1.1, with "Source" as a Reserved Font Name).
+- **Not read:** the repository's sources, and the rest of the archive.
+- **Cleared:** 2026-10-14
+- **Done:** 2026-10-14.
+  - **What was read:** the releases' list, through GitHub's API, printed as each release's tag, name, date and file names; the archive of release `3.001R`, `source-serif-pro-3.001R.zip`, 8,654,426 bytes, its member names listed by a filter on "boldit" and "license", which also matched the names of the Semibold Italic files; and from it, `WOFF2/TTF/SourceSerifPro-BoldIt.ttf.woff2` and `LICENSE.md`, kept, the rest of the archive left unread.
+  - **What was found:**
+    - **The newest release of Source Serif Pro is 3.001**, published 2019-10-11. Adobe's releases from 4.004 on name the family Source Serif 4.
+    - **The release holds the Bold Italic in WOFF2 twice**, with TrueType outlines (61,484 bytes) and with PostScript outlines (82,724 bytes). The agent took the first, `SourceSerifPro-BoldIt.ttf.woff2`: smaller, and of the TrueType outlines the palette's renders used. Its family is Source Serif Pro, its version 3.001; its SHA-256 is `67a0a3074c30b89fd192c3e73d44fae4e96cea589a1b305df20a490d5e276ff8`.
+    - **The license**, `LICENSE.md`, SHA-256 `80c6ab285b3ee07cfd7ee0c4d682a79d250240925ebe6af74bb929736cab0b87`: *"Copyright 2014-2019 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'."*, under the SIL Open Font License 1.1, as the installed copy said. Each copy, bundled with software, must carry the copyright notice and the license; a modified version may not use the reserved name.
+  - **Where it went:** `.claude/development-notes/the-frontend.md` and `SOURCES.md`.
+
+## R-027: Font Awesome's Nextcloud icon, carried into the repository
+
+- **Named:** 2026-10-13
+- **Task:** the frontend's *Sign in with Nextcloud* button, which shows Font Awesome's Nextcloud mark, cropped to the mark by its frame, as Z decided (`the-interface.md`).
+- **Source:** github.com/FortAwesome/Font-Awesome at commit `14c65a3747d0f3b751f15831fc719236aea8729d`, the one R-015 read: `svgs/brands/nextcloud.svg` and `LICENSE.txt`, fetched to be carried, the SVG's `viewBox` cropped to the mark with every path and its attribution comment left as they are, and the change said beside the attribution and in `SOURCES.md`.
+- **Facts sought:** none beyond what R-015 found.
+- **Not read:** anything else in the repository.
+- **Cleared:** 2026-10-14
+- **Done:** 2026-10-14.
+  - **What was fetched:** at the commit named, raw: `svgs/brands/nextcloud.svg`, 3,504 bytes, SHA-256 `de9249a05912e4cadac8e70365430f5a441c5ffae8e1bd8e9c6cc6bbae06be9f`, and `LICENSE.txt`, 7,427 bytes, SHA-256 `20c6f40715a567c97b80f6944beb8bb325835cab47ea7dcab89ee3b8e077eced`. The SVG opens with Font Awesome Free 7.3.1's attribution comment, and has a `viewBox` of `0 0 640 512`.
+  - **What was found:** rendered and measured, the mark's ink lies from y 46.25 to 337.75 across the whole width, and the word's from 381.5 to 465.8, as R-015's render found. Cropped with 4 units around the mark, the `viewBox` becomes `-4 42 648 300`.

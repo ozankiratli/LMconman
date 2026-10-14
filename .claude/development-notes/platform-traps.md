@@ -27,3 +27,11 @@ To fail on a condition in SQL, make the error depend on a row, or decide in the 
 *Found 2026-10-12*, showing that the schema's tests can fail. Each test is run against a copy of the schema with one rule broken by `sed`, and is expected to fail. For one copy the `sed` pattern, a regular expression with escaped slashes and dots, matched nothing: the copy was the schema unchanged, its tests passed, and the pass looked like a check that could not catch the rule. It was caught only because the run printed how many lines differed, and that count was 0.
 
 Print the `diff` between the copy and the original before reading the test's result, and treat an empty diff as a failed setup, not a result. Prefer the simplest pattern that matches the line, such as `sed '/AND path !~/d'`. To see the trap: `sed 's/no such text/x/' file | diff -q file - && echo "identical: this copy tests nothing"`. To see the trap, in any `psql` session: `SELECT 'x'::int WHERE false;` fails with *invalid input syntax for type integer*. The agent has not run this; if it returns no rows instead, the explanation above is wrong and this entry is to be corrected.
+
+## The agent's file tools write a `\u` escape as its character
+
+*Found 2026-10-12, and again 2026-10-14*, in test files whose literals were written with escapes such as `\u00e9`. The tools that write and edit files wrote each escape as the character itself, so the files held non-ASCII text the house style rules out, and a test of a decomposed letter would have tested nothing had the characters been normalized on the way. After writing a file with an escape in it, search it for what is not ASCII, `grep -n -P "[^\x00-\x7F]" FILE`, and write the escapes back by an announced mechanical replacement. To see the trap: write a line holding `"\u00e9"` with the tool, and the search finds it.
+
+## `psql -c` does not fill in variables
+
+*Found 2026-10-14*, in `dev/render/shots.py`. A command given with `-c` goes to the server as written, so `:'name'` reaches it unfilled and is a syntax error; psql fills in variables only in what it reads as a script. Give the statement on standard input with `-f -`. To see the trap, in a database: `psql -v x=1 -c "SELECT :'x'"` fails with *syntax error at or near ":"*, and `echo "SELECT :'x';" | psql -v x=1 -f -` prints 1.

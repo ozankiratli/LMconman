@@ -75,7 +75,12 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
     async def test_the_options_say_what_is_on(self):
         response = await self.browser().get("/api/auth/options")
         self.assertEqual(response.json(), {"password_login": True, "nextcloud_login": False,
-                                           "sign_up_open": True})
+                                           "sign_up_open": True,
+                                           "password_rules": {"length": passwords.MIN_LENGTH,
+                                                              "uppercase": passwords.MIN_EACH,
+                                                              "lowercase": passwords.MIN_EACH,
+                                                              "digits": passwords.MIN_EACH,
+                                                              "symbols": passwords.MIN_EACH}})
 
     async def test_a_weak_password_is_refused_with_the_rules_it_misses(self):
         response = await self.browser().post("/api/auth/sign-up", json={"username": "alex", "password": "short"})

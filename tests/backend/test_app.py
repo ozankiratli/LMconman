@@ -43,6 +43,8 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             raise Refused(key)
 
         self.app.add_api_route("/test/refuse/{key}", refuse)
+        # Ahead of the interface's files, mounted at / last, which would otherwise answer it.
+        self.app.router.routes.insert(0, self.app.router.routes.pop())
         for key, status in cases.items():
             response = await self.client.get(f"/test/refuse/{key}")
             self.assertEqual((response.status_code, response.json()), (status, {"error": key}), key)

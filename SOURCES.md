@@ -27,17 +27,20 @@ Each entry says what the source is, its license if it is software, and what was 
 
 ## Tabler Icons
 
-- **The icon library:** [github.com/tabler/tabler-icons](https://github.com/tabler/tabler-icons), MIT license, read at commit `a4ce1404bc6d24d3c365afe7b258d6bf6f48d62d` (2026-10-05) under `dev/READING-LOG.md`, R-010 and R-013: its license, and the outline and filled SVG files of the icons LMconman's chat and account screens need. What was learned: which of those icons exist and which have filled versions, and how they are drawn. Approved by Z on 2026-10-11 for the interface; not yet in use.
+- **The icon library:** [github.com/tabler/tabler-icons](https://github.com/tabler/tabler-icons), MIT license, read at commit `a4ce1404bc6d24d3c365afe7b258d6bf6f48d62d` (2026-10-05) under `dev/READING-LOG.md`, R-010 and R-013: its license, and the outline and filled SVG files of the icons LMconman's chat and account screens need. What was learned: which of those icons exist and which have filled versions, and how they are drawn. Approved by Z on 2026-10-11 for the interface.
+- **The icons carried:** fetched at the same commit under R-025 (2026-10-14), and carried in `lmconman/web/vendor/tabler-icons/` with the license, unmodified, only those the interface uses (Z, 2026-10-14: *"We should only ship what we're using it will be lighter."*); their hashes are in `lmconman/web/vendor/SHA256SUMS`.
 
 ## Fonts
 
 - **Targa MS Hand**, by Studio Kmzero (2002): the end-user license stored in the font file itself, read 2026-10-11 from the copy installed on Z's machine. What was learned: the font is licensed for personal, non-commercial use only, and copies of it may not be distributed, alone or as part of another product. So LMconman cannot bundle or serve it.
-- **Source Serif Pro**, by Adobe: the license stored in the font file itself, read 2026-10-11 from the Bold Italic copy installed on Z's machine. What was learned: it is licensed under the SIL Open Font License 1.1, with "Source" as a Reserved Font Name. Approved by Z on 2026-10-11 for the title; not yet in use.
+- **Source Serif Pro**, by Adobe: the license stored in the font file itself, read 2026-10-11 from the Bold Italic copy installed on Z's machine. What was learned: it is licensed under the SIL Open Font License 1.1, with "Source" as a Reserved Font Name. Approved by Z on 2026-10-11 for the title.
+- **Source Serif Pro, the file carried:** [github.com/adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif), release `3.001R`, the newest of Source Serif Pro, read 2026-10-14 under R-026: from its archive, `SourceSerifPro-BoldIt.ttf.woff2` and `LICENSE.md`, carried unmodified in `lmconman/web/vendor/source-serif-pro/`. What was learned: the release's file and version, and that its license is the SIL Open Font License 1.1, copyright Adobe 2014-2019, with "Source" as a Reserved Font Name, as the installed copy said.
 
 ## Nextcloud's marks
 
 - **Nextcloud's brand and trademark pages:** [nextcloud.com/brand](https://nextcloud.com/brand/) and [nextcloud.com/trademarks](https://nextcloud.com/trademarks/), and the two logo files the brand page links, read 2026-10-11 under `dev/READING-LOG.md`, R-014. What was learned: the logo's files, colors, clear space and smallest size, that it may not be altered, that fair use is acknowledged, and that identifying a project as compatible with Nextcloud is allowed for non-commercial purposes.
 - **Font Awesome's Nextcloud icon:** [github.com/FortAwesome/Font-Awesome](https://github.com/FortAwesome/Font-Awesome), Font Awesome Free (icons CC BY 4.0, fonts SIL OFL 1.1, code MIT), read at commit `14c65a3747d0f3b751f15831fc719236aea8729d` (2026-07-15) under R-015: its license file and `svgs/brands/nextcloud.svg`. What was learned: the licenses and their attribution, Font Awesome's terms for brand icons, and that its Nextcloud icon is the full logo with the word.
+- **Font Awesome's Nextcloud icon, carried:** fetched at the same commit under R-027 (2026-10-14), with `LICENSE.txt`, and carried in `lmconman/web/vendor/font-awesome/`, **changed**: its `viewBox` is cropped from `0 0 640 512` to `-4 42 648 300`, the mark without the word, as CC BY 4.0 allows with the change said; every path and Font Awesome's attribution comment are as they were, and a comment beside the attribution says what was changed.
 
 ## Nextcloud's sign-in
 

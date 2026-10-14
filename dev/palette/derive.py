@@ -2,6 +2,10 @@
 """Derive LMconman's four color themes from Z's colors, and measure them.
 
     python3 dev/palette/derive.py dev/palette/out/themes.json
+    python3 dev/palette/derive.py --css lmconman/web/themes.css
+
+The second form writes the themes as the interface's CSS, which is never
+edited by hand.
 
 Each theme has three backgrounds -- the page, the panels, and the user's own
 messages -- and a set of roles. A role starts from one of Z's colors. If that color
@@ -186,7 +190,58 @@ THEMES = {
     "light-hc": theme(False, True),
 }
 
+# The CSS selectors of each theme: the dark one also when no theme is chosen
+# and when the page follows the device; the light one also, in CSS_DEVICE_LIGHT,
+# when it follows a device that prefers light.
+CSS_SELECTORS = {
+    "dark": ':root, :root[data-theme="dark"], :root[data-theme="device"]',
+    "light": ':root[data-theme="light"]',
+    "dark-hc": ':root[data-theme="dark-hc"]',
+    "light-hc": ':root[data-theme="light-hc"]',
+}
+CSS_DEVICE_LIGHT = '@media (prefers-color-scheme: light) {\n  :root[data-theme="device"] {\n'
+
+
+def css_properties(name, t):
+    """The custom properties of the theme NAME, T: each role as --<role>, and
+    the depth of raised and pressed elements, made from the theme's shadows
+    and fill, or flat with the strong border."""
+    o, b = DEPTH["offset_px"], DEPTH["blur_px"]
+    props = {f"--{k.replace('_', '-')}": v for k, v in t.items() if k != "flat"}
+    if t["flat"]:
+        props.update({"--raised-shadow": "none", "--pressed-shadow": "none",
+                      "--raised-fill": "var(--surface)", "--pressed-fill": "var(--surface2)",
+                      "--raised-border": "var(--border-strong)"})
+    else:
+        props.update({
+            "--raised-shadow": f"-{o}px -{o}px {b}px var(--shadow-light), {o}px {o}px {b}px var(--shadow-dark)",
+            "--pressed-shadow": (f"inset {o}px {o}px {b}px var(--shadow-dark), "
+                                 f"inset -{o}px -{o}px {b}px var(--shadow-light)"),
+            "--raised-fill": "linear-gradient(145deg, var(--fill-hi), var(--fill-lo))",
+            "--pressed-fill": "linear-gradient(145deg, var(--fill-lo), var(--fill-hi))",
+            "--raised-border": "transparent"})
+    props["color-scheme"] = "dark" if name.startswith("dark") else "light"
+    return props
+
+
+def css():
+    """The four themes as the interface's CSS."""
+    lines = ["/* The four themes, written by dev/palette/derive.py --css. */", ""]
+    for name, t in THEMES.items():
+        lines.append(f"{CSS_SELECTORS[name]} {{")
+        lines += [f"  {k}: {v};" for k, v in css_properties(name, t).items()]
+        lines += ["}", ""]
+    lines.append(CSS_DEVICE_LIGHT.rstrip("\n"))
+    lines += [f"    {k}: {v};" for k, v in css_properties("light", THEMES["light"]).items()]
+    lines += ["  }", "}", ""]
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--css":
+        with open(sys.argv[2], "w") as f:
+            f.write(css())
+        raise SystemExit(0)
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
     with open(sys.argv[1], "w") as f:

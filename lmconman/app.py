@@ -5,11 +5,13 @@ Run with Uvicorn, which calls create_app:
     .venv/bin/uvicorn --factory lmconman.app:create_app --host 127.0.0.1 --port 8642
 """
 
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from lmconman import accounts, connections, conversations, files, speech
 from lmconman import config as configuration
@@ -37,6 +39,21 @@ STATUS = {
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
+# The interface's files, served at /.
+WEB = Path(__file__).resolve().parent / "web"
+
+# Headers every answer carries unless it sets its own: the page may load
+# scripts, styles, fonts and images only from its own origin, and runs no
+# inline script or style.
+PAGE_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
+        "font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
 
 def status_for(key: str) -> int:
     """The HTTP status that answers the refusal KEY."""
@@ -62,12 +79,16 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
         """Refuses a request that changes something when its Origin header
-        names another site than server.public_url. A request without one
-        passes."""
+        names another site than server.public_url; a request without one
+        passes. Adds PAGE_HEADERS to every answer that does not set them."""
         origin = request.headers.get("origin")
         if request.method not in SAFE_METHODS and origin is not None and origin != own_origin:
-            return JSONResponse({"error": "origin_refused"}, status_code=403)
-        return await call_next(request)
+            response = JSONResponse({"error": "origin_refused"}, status_code=403)
+        else:
+            response = await call_next(request)
+        for name, value in PAGE_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
 
     @app.exception_handler(Refused)
     async def refused(request: Request, exc: Refused) -> JSONResponse:
@@ -92,4 +113,5 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
             await call(conn, "sign_up_open")
         return {"status": "ok"}
 
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app

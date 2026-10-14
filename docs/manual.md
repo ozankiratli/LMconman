@@ -129,6 +129,16 @@ LMconman checks every connection every 30 minutes, to keep each server's list of
 
 It prints nothing when all goes well. A server that does not answer is not an error of the refresh: it is recorded as that connection's last check, for the admin to see.
 
+### 7. Starting LMconman
+
+From LMconman's folder, with the address and port of `server.host` and `server.port`:
+
+```
+.venv/bin/uvicorn --factory lmconman.app:create_app --host 127.0.0.1 --port 8642
+```
+
+Then open the address in `server.public_url` in a browser. The page asks for an account; the first account made is the administrator's. Open LMconman at that address and no other: the backend refuses a change sent from a page at any other address, so a page opened at the bare port, while `public_url` names your reverse proxy's address, shows the sign-in card but cannot sign in.
+
 ## Connections
 
 The admin adds the model servers LMconman uses. A connection has a name, a base URL, a key if the server takes one, and a protocol, which LMconman detects when it is left empty.

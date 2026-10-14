@@ -27,6 +27,13 @@ def normalized(password: str) -> str:
     return unicodedata.normalize("NFC", password).strip()
 
 
+def rules() -> dict:
+    """The thresholds of the rules rules_unmet checks, by name, for the
+    interface's checklist; "spaces" has none."""
+    return {"length": MIN_LENGTH, "uppercase": MIN_EACH, "lowercase": MIN_EACH, "digits": MIN_EACH,
+            "symbols": MIN_EACH}
+
+
 def rules_unmet(password: str) -> list[str]:
     """The rules PASSWORD, normalized, does not meet, by name: at least 16
     characters ("length"); no whitespace ("spaces"); and at least two each of

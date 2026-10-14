@@ -84,11 +84,12 @@ class SignIn(BaseModel):
 
 @router.get("/auth/options")
 async def options(request: Request, conn=Depends(db)) -> dict:
-    """Which ways of signing in are on, and whether people may sign up."""
+    """Which ways of signing in are on, whether people may sign up, and the
+    thresholds of the password rules."""
     auth = request.app.state.config.auth
     open_ = (await call(conn, "sign_up_open"))[0]["sign_up_open"]
     return {"password_login": auth.password_login, "nextcloud_login": auth.nextcloud_login,
-            "sign_up_open": open_}
+            "sign_up_open": open_, "password_rules": passwords.rules()}
 
 
 @router.post("/auth/sign-up", dependencies=[Depends(password_login_on)])

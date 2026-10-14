@@ -1,0 +1,33 @@
+/* The icons the interface uses, each a file of vendor/, drawn as a mask in the
+   color of the text around it. */
+
+.icon {
+  display: inline-block;
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.25em;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.icon-alert-triangle { --icon: url("vendor/tabler-icons/outline/alert-triangle.svg"); }
+.icon-circle-check { --icon: url("vendor/tabler-icons/outline/circle-check.svg"); }
+.icon-circle-x { --icon: url("vendor/tabler-icons/outline/circle-x.svg"); }
+.icon-eye { --icon: url("vendor/tabler-icons/outline/eye.svg"); }
+.icon-eye-off { --icon: url("vendor/tabler-icons/outline/eye-off.svg"); }
+.icon-lock { --icon: url("vendor/tabler-icons/outline/lock.svg"); }
+.icon-login-2 { --icon: url("vendor/tabler-icons/outline/login-2.svg"); }
+.icon-logout { --icon: url("vendor/tabler-icons/outline/logout.svg"); }
+.icon-menu-2 { --icon: url("vendor/tabler-icons/outline/menu-2.svg"); }
+.icon-plug { --icon: url("vendor/tabler-icons/outline/plug.svg"); }
+.icon-user-plus { --icon: url("vendor/tabler-icons/outline/user-plus.svg"); }
+
+/* Nextcloud's mark, wider than it is tall, white on the dark themes and
+   Nextcloud's blue on the light ones. */
+.icon-nextcloud {
+  --icon: url("vendor/font-awesome/nextcloud.svg");
+  width: 2.16em;
+  background-color: light-dark(#0082c9, #ffffff);
+}
