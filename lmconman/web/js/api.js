@@ -1,6 +1,8 @@
 // Calls to the backend's API, at api/ relative to the page, so that the
 // interface works under whatever path a reverse proxy serves it at.
 
+import { eventReader } from "./events.js";
+
 // A refusal: its HTTP status, its key, such as wrong_credentials, and the
 // answer's other fields, such as the rules a weak password misses. A request
 // that got no answer has status 0 and the key "unreachable".
@@ -14,27 +16,62 @@ export class ApiError extends Error {
   }
 }
 
+function request(method, body, signal) {
+  return {
+    method,
+    credentials: "same-origin",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  };
+}
+
+async function answerOf(response) {
+  const text = await response.text();
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
 // The answer to METHOD api/PATH, with BODY sent as JSON when given, as JSON;
 // throws ApiError for a refusal or no answer.
 export async function api(method, path, body) {
   let response;
   try {
-    response = await fetch(new URL(`api/${path}`, document.baseURI), {
-      method,
-      credentials: "same-origin",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    response = await fetch(new URL(`api/${path}`, document.baseURI), request(method, body));
   } catch {
     throw new ApiError(0, null);
   }
-  const text = await response.text();
-  let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
-  }
+  const data = await answerOf(response);
   if (!response.ok) throw new ApiError(response.status, data);
   return data;
+}
+
+// Posts BODY to api/PATH and passes each event of the reply it streams to
+// ON_EVENT as it arrives. Throws ApiError for a refusal, or for an answer that
+// stops coming, and the AbortError of SIGNAL when the person stops it.
+export async function stream(path, body, signal, onEvent) {
+  let response;
+  try {
+    response = await fetch(new URL(`api/${path}`, document.baseURI), request("POST", body, signal));
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new ApiError(0, null);
+  }
+  if (!response.ok) throw new ApiError(response.status, await answerOf(response));
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const events = eventReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const event of events.push(decoder.decode(value, { stream: true }))) onEvent(event);
+    }
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new ApiError(0, null);
+  }
 }

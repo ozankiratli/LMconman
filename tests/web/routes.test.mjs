@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { route } from "../../lmconman/web/js/routes.js";
+import { conversationOf, route } from "../../lmconman/web/js/routes.js";
 
 test("each view is named after the #", () => {
   assert.equal(route("#/sign-in"), "sign-in");
@@ -19,4 +19,13 @@ test("no address, or one naming no view, is the chat", () => {
   assert.equal(route(""), "chat");
   assert.equal(route("#/"), "chat");
   assert.equal(route("#/somewhere"), "chat");
+});
+
+test("a conversation is opened by its number after #/chat/", () => {
+  assert.equal(route("#/chat/12"), "chat");
+  assert.equal(conversationOf("#/chat/12"), 12);
+  assert.equal(conversationOf("#chat/3"), 3);
+  for (const hash of ["", "#/chat", "#/chat/", "#/chat/x", "#/chat/1/2", "#/sign-in"]) {
+    assert.equal(conversationOf(hash), null, hash);
+  }
 });

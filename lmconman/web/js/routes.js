@@ -7,3 +7,9 @@ export function route(hash) {
   const name = (hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
   return VIEWS.includes(name) ? name : "chat";
 }
+
+// The conversation the address opens, #/chat/ID, or null for a new one.
+export function conversationOf(hash) {
+  const match = /^#\/?chat\/(\d+)$/.exec(hash || "");
+  return match ? Number(match[1]) : null;
+}

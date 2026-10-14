@@ -13,16 +13,27 @@
 }
 
 .icon-alert-triangle { --icon: url("vendor/tabler-icons/outline/alert-triangle.svg"); }
+.icon-check { --icon: url("vendor/tabler-icons/outline/check.svg"); }
+.icon-chevron-down { --icon: url("vendor/tabler-icons/outline/chevron-down.svg"); }
 .icon-circle-check { --icon: url("vendor/tabler-icons/outline/circle-check.svg"); }
 .icon-circle-x { --icon: url("vendor/tabler-icons/outline/circle-x.svg"); }
+.icon-copy { --icon: url("vendor/tabler-icons/outline/copy.svg"); }
 .icon-eye { --icon: url("vendor/tabler-icons/outline/eye.svg"); }
 .icon-eye-off { --icon: url("vendor/tabler-icons/outline/eye-off.svg"); }
 .icon-lock { --icon: url("vendor/tabler-icons/outline/lock.svg"); }
 .icon-login-2 { --icon: url("vendor/tabler-icons/outline/login-2.svg"); }
 .icon-logout { --icon: url("vendor/tabler-icons/outline/logout.svg"); }
 .icon-menu-2 { --icon: url("vendor/tabler-icons/outline/menu-2.svg"); }
+.icon-pencil { --icon: url("vendor/tabler-icons/outline/pencil.svg"); }
+.icon-player-stop { --icon: url("vendor/tabler-icons/outline/player-stop.svg"); }
 .icon-plug { --icon: url("vendor/tabler-icons/outline/plug.svg"); }
+.icon-plus { --icon: url("vendor/tabler-icons/outline/plus.svg"); }
+.icon-refresh { --icon: url("vendor/tabler-icons/outline/refresh.svg"); }
+.icon-send { --icon: url("vendor/tabler-icons/outline/send.svg"); }
+.icon-settings { --icon: url("vendor/tabler-icons/outline/settings.svg"); }
+.icon-trash { --icon: url("vendor/tabler-icons/outline/trash.svg"); }
 .icon-user-plus { --icon: url("vendor/tabler-icons/outline/user-plus.svg"); }
+.icon-x { --icon: url("vendor/tabler-icons/outline/x.svg"); }
 
 /* Nextcloud's mark, wider than it is tall, white on the dark themes and
    Nextcloud's blue on the light ones. */

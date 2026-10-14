@@ -5,20 +5,25 @@
     LMCONMAN_CONFIG_DIR=.tmp/scratch/config .venv/bin/python dev/render/shots.py --flows OUT_DIR
 
 With --flows, it takes no screenshots, and goes through signing in, out and
-up, and a first password, by the page's own forms, printing each step that
-passed and stopping at the first that fails.
+up, a first password, and the chat: sending, regenerating, editing, stopping,
+retrying, the settings, renaming and deleting, by the page's own controls,
+printing each step that passed and stopping at the first that fails.
 
-It rebuilds the scratch database the configuration names, serves the
-application with Uvicorn on 127.0.0.1:8644 within this process, makes two
-accounts through the API, and drives the Chromium installed on the machine,
-headless, with a profile of its own under OUT_DIR, through its DevTools
-protocol over a pipe rather than a port. It writes one PNG per screen, theme
-and width into OUT_DIR, and stops the Chromium it started, by its process.
+It rebuilds the scratch database the configuration names, and serves the
+application with Uvicorn on 127.0.0.1:8644 within this process, its model
+servers the made-up ones of tests/backend/fake_servers.py and four of its
+own, answering in this process, so that no request leaves it. It makes two
+accounts, and the connections and conversations the screens show, through
+the API, and drives the Chromium installed on the machine, headless, with a
+profile of its own under OUT_DIR, through its DevTools protocol over a pipe
+rather than a port. It writes one PNG per screen, theme and width into
+OUT_DIR, and stops the Chromium it started, by its process.
 
 The screens are what each stage of the frontend adds; the device asks for
 reduced motion, so that each shot is the screen at rest.
 """
 
+import asyncio
 import base64
 import json
 import os
@@ -29,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -40,6 +46,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "backend"))
 
 import scratch  # noqa: E402
+from fake_servers import FakeServers  # noqa: E402
 from lmconman import config as configuration  # noqa: E402
 from lmconman.app import create_app  # noqa: E402
 
@@ -48,6 +55,95 @@ BASE = f"http://127.0.0.1:{PORT}"
 PASSWORD = "Correct-Horse-42-Battery!"
 THEMES = ["dark", "light", "dark-hc", "light-hc"]
 SIZES = {"desktop": (1280, 800, False), "phone": (390, 844, True)}
+
+# The replies of the made-up servers below: one with every element a reply can
+# be formatted with, and its reasoning; and one of markup and a script's
+# address, which must reach the page as text.
+REASONING = "The person wants a short trip.\nThree days fits a long weekend.\nKeep the distances gentle."
+SHOWCASE = """Here is a plan for **three days** on the coast, with *time to rest* each afternoon.
+
+## Day by day
+
+1. Walk the old harbor, and take the ferry at `10:15`.
+2. Rent bikes for the cliff road:
+   - bring water
+   - start before noon
+3. Spend the last morning at the [maritime museum](https://museum.example.lan).
+
+| Day | Distance | Pace |
+|:----|---------:|:----:|
+| 1 | 6 km | easy |
+| 2 | 24 km | steady |
+| 3 | 2 km | slow |
+
+A packing check, in Python:
+
+```python
+items = ["map", "water", "jacket"]
+for item in items:
+    print(f"packed {item}")
+```
+"""
+HOSTILE = ('<img src=x onerror="document.title = \'img\'"> <script>document.title = "script"</script> '
+           "[a link](javascript:document.title='link') **bold**")
+
+
+def chunks(reasoning: str, content: str, size: int = 24) -> list[bytes]:
+    """REASONING and then CONTENT as llama.cpp streams them, SIZE characters a
+    piece, ending as it ends a reply."""
+    pieces = [{"choices": [{"index": 0, "delta": {"reasoning_content": reasoning[i:i + size]}}]}
+              for i in range(0, len(reasoning), size)]
+    pieces += [{"choices": [{"index": 0, "delta": {"content": content[i:i + size]}}]}
+               for i in range(0, len(content), size)]
+    pieces.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+    return [f"data: {json.dumps(piece)}\n\n".encode() for piece in pieces] + [b"data: [DONE]\n\n"]
+
+
+class Held(httpx.AsyncByteStream):
+    """CHUNKS sent a moment apart; when HOLD_AT is given, the chunk at that
+    place waits until GATE, a threading.Event, is set."""
+
+    def __init__(self, chunks: list[bytes], hold_at: int | None = None, gate: threading.Event | None = None):
+        self.chunks, self.hold_at, self.gate = chunks, hold_at, gate
+
+    async def __aiter__(self):
+        for n, chunk in enumerate(self.chunks):
+            while n == self.hold_at and not self.gate.is_set():
+                await asyncio.sleep(0.05)
+            yield chunk
+            await asyncio.sleep(0.01)
+
+
+class ShotServers(FakeServers):
+    """The tests' made-up servers, and four more, each llama.cpp with one model:
+    on the workstation, planner-8b writes SHOWCASE after its reasoning; on the
+    laptop, drafter-4b stops a third of the way until RELEASE is set; in the
+    garage, slow-starter-1b waits for RELEASE before its first word; and on
+    odd, odd-model answers with HOSTILE."""
+
+    def __init__(self):
+        super().__init__()
+        self.release = threading.Event()
+
+    def _one_model(self, request: httpx.Request, model: str, stream: Held) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [{"id": model, "object": "model", "owned_by": "llamacpp"}]})
+        if request.url.path == "/v1/chat/completions" and request.method == "POST":
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
+        return self.llama(request)
+
+    def workstation(self, request: httpx.Request) -> httpx.Response:
+        return self._one_model(request, "planner-8b", Held(chunks(REASONING, SHOWCASE)))
+
+    def laptop(self, request: httpx.Request) -> httpx.Response:
+        pieces = chunks("", SHOWCASE)
+        return self._one_model(request, "drafter-4b", Held(pieces, len(pieces) // 3, self.release))
+
+    def garage(self, request: httpx.Request) -> httpx.Response:
+        return self._one_model(request, "slow-starter-1b", Held(chunks("", "Here it is."), 0, self.release))
+
+    def odd(self, request: httpx.Request) -> httpx.Response:
+        return self._one_model(request, "odd-model", Held(chunks("", HOSTILE)))
 
 
 class Chromium:
@@ -167,9 +263,12 @@ class Page:
         path.write_bytes(base64.b64decode(self.send("Page.captureScreenshot", {"format": "png"})["data"]))
 
 
-def serve(config) -> uvicorn.Server:
-    """The application, on PORT, in a thread of its own."""
-    server = uvicorn.Server(uvicorn.Config(create_app(config), host="127.0.0.1", port=PORT, log_level="warning"))
+def serve(config, transport: httpx.MockTransport) -> uvicorn.Server:
+    """The application, on PORT, in a thread of its own, its requests to model
+    servers answered through TRANSPORT."""
+    app = create_app(config)
+    app.state.server_transport = transport
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.05)
@@ -254,6 +353,220 @@ def flows(page: Page) -> list[str]:
     return passed
 
 
+# The chat ---------------------------------------------------------------------------
+
+def conversation(client: httpx.Client, model_id: int, message: str) -> int:
+    """A new conversation of CLIENT's with MODEL_ID, MESSAGE sent in it and the
+    reply read to its end; its id."""
+    made = client.post("/api/conversations", json={"model_id": model_id}).json()["conversation_id"]
+    with client.stream("POST", f"/api/conversations/{made}/messages", json={"content": message}) as response:
+        response.raise_for_status()
+        response.read()
+    return made
+
+
+def setup_chat(alex: httpx.Client, odd: bool = False) -> dict:
+    """ALEX's connections to the made-up servers, checked, and the
+    conversations the screens show: "coast", with a formatted reply and its
+    reasoning; "failed", whose reply failed; and three titled ones changed on
+    earlier days. "models" holds the models' ids by name. With ODD, a
+    connection to the server that answers with markup too."""
+    hosts = {"workstation": "http://workstation.example.lan:8080/v1", "laptop": "http://laptop.example.lan:8080/v1",
+             "garage": "http://garage.example.lan:8080/v1", "pi": "http://llama.example.lan:8080/v1",
+             "box": "http://ollama.example.lan:11434", "crash": "http://crash.example.lan/v1"}
+    if odd:
+        hosts["odd"] = "http://odd.example.lan/v1"
+    for name, base_url in hosts.items():
+        alex.post("/api/admin/connections", json={"name": name, "base_url": base_url}).raise_for_status()
+    alex.post("/api/admin/connections/check-all").raise_for_status()
+    models = {m["name"]: m["model_id"] for m in alex.get("/api/models").json()}
+    for title, days in (("Book list for winter", 9), ("Fix the router config", 2), ("Recipe for lentil soup", 1)):
+        made = alex.post("/api/conversations", json={"title": title, "model_id": models["planner-8b"]}).json()
+        scratch.owner_query("UPDATE conversations SET updated_at = now() - %s::interval WHERE conversation_id = %s"
+                            " RETURNING conversation_id", f"{days} days", made["conversation_id"])
+    failed = conversation(alex, models["broken-model"], "Summarize the meeting notes from Tuesday.")
+    coast = conversation(alex, models["planner-8b"], "Plan three days on the coast for me, gently paced.")
+    return {"models": models, "coast": coast, "failed": failed}
+
+
+# Scripts run in the page: choosing a model by its name; writing a message and
+# sending it with Enter, or with the Send button; emptying the line the page
+# announces each reply's end on, and that line.
+CHOOSE = ('(name) => { document.querySelector(".picker-button").click();'
+          ' [...document.querySelectorAll(".picker-option")]'
+          '.find((o) => o.querySelector(".picker-option-name").textContent === name).click(); }')
+ENTER = ('(text) => { const input = document.querySelector(".composer-input"); input.value = text;'
+         ' input.dispatchEvent(new Event("input"));'
+         ' input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }')
+CLICK_SEND = ('(text) => { const input = document.querySelector(".composer-input"); input.value = text;'
+              ' input.dispatchEvent(new Event("input")); document.querySelector(".composer-send").click(); }')
+QUIET = 'document.querySelector(".main > [role=status]").textContent = ""'
+SAID = 'document.querySelector(".main > [role=status]").textContent'
+
+
+def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict, name, mobile: bool) -> None:
+    """The chat's screens, each a PNG at NAME(screen): a conversation, with its
+    reasoning unfolded, and with its last message being edited, and the list
+    as a drawer on a phone; the model picker open; the settings; deleting; a
+    failed reply; a new conversation; and a reply waiting for its first word,
+    and halfway."""
+    page.open(f"#/chat/{ids['coast']}")
+    page.wait_for('!document.querySelector(".meter").hidden')
+    page.shot(name("chat-thread"))
+    page.evaluate('document.querySelector(".reasoning summary").click();'
+                  ' document.querySelector(".reasoning").scrollIntoView()')
+    page.shot(name("chat-reasoning"))
+    page.evaluate('[...document.querySelectorAll(".person button")].find((b) => b.textContent === "Edit").click()')
+    page.wait_for('!document.querySelector(".edit-bar").hidden')
+    page.shot(name("chat-editing"))
+    page.evaluate('document.querySelector("[aria-label=\'Stop editing\']").click()')
+    if mobile:
+        page.evaluate('document.querySelector(".menu").click()')
+        page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
+        page.shot(name("chat-list"))
+        page.evaluate('document.querySelector(".scrim").click()')
+    page.evaluate('document.querySelector(".picker-button").click()')
+    page.wait_for('!document.querySelector(".picker-panel").hidden')
+    page.shot(name("chat-picker"))
+    page.evaluate('document.querySelector(".picker-button").click()')
+    page.evaluate('document.querySelector("[aria-label=\'Conversation settings\']").click()')
+    page.wait_for('document.querySelector("dialog[open]") !== null')
+    page.shot(name("chat-settings"))
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
+    page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')
+    page.shot(name("chat-delete"))
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    page.open(f"#/chat/{ids['failed']}")
+    page.shot(name("chat-failed"))
+    page.open("#/chat")
+    page.shot(name("chat-new"))
+    for model, screen, shown in (("slow-starter-1b", "chat-writing", ".live .writing"),
+                                 ("drafter-4b", "chat-streaming", ".live .md")):
+        servers.release.clear()
+        page.open("#/chat")
+        page.evaluate(f"({CHOOSE})({json.dumps(model)})")
+        page.evaluate(QUIET)
+        page.evaluate(f'({CLICK_SEND})("Write me a short note for the neighbors.")')
+        page.wait_for(f'document.querySelector("{shown}") !== null')
+        page.shot(name(screen))
+        servers.release.set()
+        page.wait_for(SAID + ' !== ""')
+        newest = alex.get("/api/conversations").json()[0]["conversation_id"]
+        alex.delete(f"/api/conversations/{newest}").raise_for_status()
+
+
+def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers) -> Iterator[str]:
+    """Goes through the chat by the page's own controls, as a person would,
+    checking each step against what the backend stored, and gives each step
+    as it passes. A step that fails raises."""
+    qwen = "../models/qwen3-4b-Q4_K_M.gguf"
+
+    def reply(script: str) -> str:
+        page.evaluate(QUIET)
+        page.evaluate(script)
+        page.wait_for(SAID + ' !== ""', timeout=15)
+        return page.evaluate(SAID)
+
+    def path() -> list[dict]:
+        opened = page.evaluate("location.hash").rsplit("/", 1)[1]
+        return alex.get(f"/api/conversations/{opened}/messages").json()
+
+    page.size(1280, 800, False)
+    page.prefer("dark")
+    page.open("#/chat")
+    page.evaluate(f"({CHOOSE})({json.dumps(qwen)})")
+    assert reply(f'({ENTER})("Hello there\\nSecond line")') == "Reply finished."
+    shown = page.evaluate('[location.hash, document.querySelector(".bubble").textContent,'
+                          ' document.querySelector(".reply .model-name").textContent,'
+                          ' document.querySelector(".reply .md").textContent,'
+                          ' document.querySelector(".entry.open").textContent,'
+                          ' document.querySelector(".day-label").textContent]')
+    assert shown[0].startswith("#/chat/") and shown[1:] == ["Hello there\nSecond line", qwen, "Hello", "Hello there", "Today"], shown
+    yield "a message sent with Enter streams its reply under the model's name, and the conversation opens in the list"
+
+    assert reply('document.querySelector("[aria-label=Regenerate]").click()') == "Reply finished."
+    assert path()[-1]["versions"] == 2, path()
+    yield "Regenerate gives another reply, and keeps the earlier one"
+
+    page.evaluate('[...document.querySelectorAll(".person button")].find((b) => b.textContent === "Edit").click()')
+    page.wait_for('!document.querySelector(".edit-bar").hidden'
+                  ' && document.querySelector(".composer-input").value === "Hello there\\nSecond line"')
+    assert reply(f'({ENTER})("Hello again")') == "Reply finished."
+    stored = path()
+    assert [m["content"] for m in stored] == ["Hello again", "Hello"] and stored[0]["versions"] == 2, stored
+    yield "Edit sends the last message again in its place, as another version"
+
+    page.wait_for('!document.querySelector(".meter").hidden')
+    meter = page.evaluate('[document.querySelector(".meter-text").textContent, document.querySelector(".meter").title]')
+    assert meter[0].endswith("/ 8.2k") and "of 8,192 tokens" in meter[1], meter
+    yield "the meter counts the conversation against the model's window"
+
+    servers.release.clear()
+    page.evaluate(f'({CHOOSE})("drafter-4b")')
+    page.evaluate(QUIET)
+    page.evaluate(f'({ENTER})("Write the long version.")')
+    page.wait_for('document.querySelector(".live .md") !== null')
+    assert reply('document.querySelector(".composer-send").click()') == "Reply stopped."
+    stored = path()
+    assert stored[-1]["state"] == "stopped" and stored[-1]["content"] and page.evaluate(
+        'document.querySelector(".stopped") !== null'), stored[-1]
+    yield "Stop keeps what had arrived, marked as stopped"
+
+    page.evaluate(f'({CHOOSE})("broken-model")')
+    assert reply(f'({ENTER})("Try this one.")') == "The reply failed."
+    assert page.evaluate('document.querySelector(".band-action").textContent').startswith(
+        "The model's server answered with an error (HTTP 500). It said: model crashed")
+    page.evaluate(f"({CHOOSE})({json.dumps(qwen)})")
+    assert reply('document.querySelector(".band-action button").click()') == "Reply finished."
+    assert path()[-1]["content"] == "Hello" and page.evaluate('document.querySelector(".band-action") === null')
+    yield "a failed reply is a band with Retry, and Retry with another model answers"
+
+    page.evaluate('document.querySelector("[aria-label=\'Conversation settings\']").click()')
+    page.wait_for('document.querySelector("dialog[open]") !== null')
+    page.evaluate('{ const d = document.querySelector("dialog[open]"); d.querySelector("textarea").value = "Answer briefly.";'
+                  ' d.querySelector("input").value = "0"; d.querySelector(".button-main").click(); }')
+    assert page.evaluate('document.querySelector("dialog[open] .problem").textContent') != ""
+    page.evaluate('{ const d = document.querySelector("dialog[open]"); d.querySelector("input").value = "256";'
+                  ' d.querySelector(".button-main").click(); }')
+    page.wait_for('document.querySelector("dialog[open]") === null')
+    opened = page.evaluate("location.hash").rsplit("/", 1)[1]
+    deadline = time.monotonic() + 5
+    while True:
+        settings = alex.get(f"/api/conversations/{opened}").json()
+        if (settings["system_prompt"], settings["output_limit"]) == ("Answer briefly.", 256):
+            break
+        assert time.monotonic() < deadline, settings
+        time.sleep(0.05)
+    yield "the settings refuse an output limit of 0, and keep the prompt and a limit of 256"
+
+    page.evaluate(f'({CHOOSE})("odd-model")')
+    assert reply(f'({ENTER})("Say something odd.")') == "Reply finished."
+    found = page.evaluate('[document.querySelectorAll(".md img, .md script, .md iframe").length,'
+                          ' document.querySelectorAll(".md a").length, document.title,'
+                          ' [...document.querySelectorAll(".md")].pop().textContent]')
+    assert found[:3] == [0, 0, "LMconman"] and found[3].startswith('<img src=x onerror="document.title'), found
+    yield "markup and a script's address in a reply stay text"
+
+    page.evaluate('document.querySelector(".entry.open [aria-label^=Rename]").click()')
+    page.evaluate('{ const f = document.querySelector(".entry-input"); f.value = "Greetings";'
+                  ' f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }')
+    page.wait_for('document.querySelector(".entry.open") !== null'
+                  ' && document.querySelector(".entry.open").textContent === "Greetings"')
+    assert alex.get(f"/api/conversations/{opened}").json()["title"] == "Greetings"
+    yield "Rename in the list changes the title"
+
+    page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
+    page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')
+    focused = page.evaluate('document.activeElement.textContent')
+    assert focused == "Cancel", focused
+    page.evaluate('document.querySelector("dialog[open] .button-danger").click()')
+    page.wait_for('location.hash === "#/chat" && document.querySelector(".entry.open") === null')
+    gone = alex.get(f"/api/conversations/{opened}")
+    assert gone.status_code >= 400 and gone.json()["error"] == "no_such_conversation", gone.text
+    yield "Delete asks first, with Cancel holding the focus, and the conversation goes"
+
+
 def main(out: Path, only_flows: bool = False) -> None:
     out.mkdir(parents=True, exist_ok=True)
     scratch.require()
@@ -262,7 +575,8 @@ def main(out: Path, only_flows: bool = False) -> None:
     config = replace(config, server=replace(config.server, public_url=BASE),
                      auth=replace(config.auth, cookie_secure=False))
     cookie = config.auth.cookie_name
-    server = serve(config)
+    servers = ShotServers()
+    server = serve(config, servers.transport())
     chromium = Chromium(out / "chromium-profile")
     print(f"serving on {BASE}; chromium is process {chromium.process.pid}")
     try:
@@ -271,6 +585,10 @@ def main(out: Path, only_flows: bool = False) -> None:
         page = Page(chromium)
         if only_flows:
             for step in flows(page):
+                print("passed:", step)
+            setup_chat(alex, odd=True)
+            page.cookie(cookie, alex.cookies[cookie])
+            for step in chat_flows(page, alex, servers):
                 print("passed:", step)
             return
         for size, (width, height, mobile) in SIZES.items():
@@ -307,6 +625,14 @@ def main(out: Path, only_flows: bool = False) -> None:
                     page.evaluate('document.querySelector(".menu").click()')
                     page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
                     page.shot(name("chat-drawer"))
+        ids = setup_chat(alex)
+        page.cookie(cookie, alex.cookies[cookie])
+        for size, (width, height, mobile) in SIZES.items():
+            page.size(width, height, mobile)
+            for theme in THEMES:
+                page.prefer("light" if theme.startswith("light") else "dark")
+                alex.put("/api/me/theme", json={"theme": theme}).raise_for_status()
+                chat_screens(page, alex, servers, ids, lambda screen: out / f"{screen}-{theme}-{size}.png", mobile)
         print(f"wrote {len(list(out.glob('*.png')))} screenshots into {out}")
     finally:
         chromium.stop()

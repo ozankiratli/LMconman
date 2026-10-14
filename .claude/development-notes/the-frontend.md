@@ -103,3 +103,60 @@ Z asked to see the three moving, and the agent made a page of them in its scratc
 - **The press is kept** for another use, not yet found.
 
 **How it was checked.** A script in the agent's scratchpad, reusing `dev/render/shots.py`, served the application on 8644 with the scratch database and drew the real `loader()` in headless Chromium: eight copies paused across its 1.6 s cycle and one running, in the four themes, with motion and with less. With motion, the spark leaves the LM dot, the con dot swells as it arrives, and the spark comes back in the con color; with less, the eight are alike, the two dots and the line. `node --test tests/web/` (8) and `tests/backend/test_web.py` (7) pass. Not checked: a browser other than Chromium.
+
+## Added 2026-10-14, against `c2d04f0`: stage 2, the chat, started
+
+Z committed the first stage and the loader, and: *"Frontend stage 2."* The stage is the chat as `the-interface.md` draws it, with the line being written holding a reply's place. Its checklist, as the agent set it at the start:
+
+1. Carry the icons the chat uses from R-025's fetch, each checked against its recorded hash.
+2. Format replies with the agreed subset of Markdown, by a parser of LMconman's own whose output holds nothing but the subset's elements, with tests of what it must not let through.
+3. Read the reply's events as they stream, with tests.
+4. The chat: the conversations by day, with new, rename and delete behind a confirmation; the model picker; the context meter; the conversation's settings; the messages, with the reasoning collapsed, the model's name, copy, regenerate, the failed band with *Retry*, and editing the last message; and the composer, whose *Send* becomes *Stop*.
+5. Render every new screen in the four themes at a desktop's and a phone's width, and go through sending, stopping, regenerating, retrying, editing, renaming and deleting by the page's own controls, against made-up model servers.
+6. A pass over every comment the stage added.
+7. The records: the log, this note, `planned.md`, `SOURCES.md` and the reading log.
+
+## Added 2026-10-14, against `c2d04f0`: stage 2 built
+
+**Built:** the chat in `lmconman/web/js/views/chat.js`, with the messages in `thread.js`, the model picker in `picker.js` and the conversation's settings in `settings.js`; the formatting of replies, the parser in `markdown.js` and the elements in `format.js`; the reading of a streamed reply's events in `events.js`, which `api.js`'s `stream()` uses; the day groups in `days.js` and the meter's words in `meter.js`; the dialogs' one form, copying, and the line being written in `ui.js`; `#/chat/ID` in `routes.js`; and in `app.js`, the chat following its own address without the page being drawn again. The eleven icons the chat uses were carried from R-025's fetch, each checked against its recorded hash; `SOURCES.md` names none by name, so it needed no change.
+
+**What the agent decided, for Z to keep or change:**
+
+- **A new conversation is made when its first message is sent**, so that opening *New chat* and leaving makes nothing; its model and settings wait in the page until then.
+- **The picker lists the models known to chat, and those not known either way unless they are known to transcribe**, so that a model whose server says nothing about it can still be tried, and its failure shows in the band.
+- **Opening another conversation while a reply streams stops that reply**, which is kept as stopped, with what had arrived.
+- **A line break within a reply's paragraph is kept**, where Markdown would join the lines.
+- **Links are formatted besides the agreed subset**, as the design's chat shows one; a link leads only to an http, https or mailto address and opens in a new tab, and any other keeps its text alone. **A pipe splits a table's cell even inside backticks**, unless escaped.
+- **A reply's headings are h3 to h6**, below the page's own.
+- **Enter sends, as designed, except on a device with a coarse pointer**, where Enter starts a new line and the Send button sends.
+- **Copy uses the clipboard on a secure page, and a selected text area otherwise**, since a page served over plain HTTP on the local network has no clipboard API.
+- **Edit is on the last message alone, and Regenerate on the last reply alone**, the accepted defaults; *Retry* on a failed reply regenerates it. A message left with no reply, as when Stop is pressed before the first word, shows a band with *Retry*, and the composer waits until it is answered or edited.
+- **The meter** is counted again 0.4 s after typing stops, and is hidden for a new conversation, which has nothing stored to count against.
+- **A model's name is shown as its server gives it**, a file path included.
+- **Not built yet:** a reply's export, which waits for the backend's export, and the picker's line saying speech models are under *Transcribe*, which waits for the third stage.
+
+**How it was checked.**
+
+- `node --test tests/web/`: 28 tests, 20 of them new: the formatting (10), with what must not get through; a stream's events cut at every size from 1 to 40 characters (3); the day groups (2); the meter's words (4); and a conversation's address (1).
+- Eight copies of the frontend, each with one rule broken, each fail the Node tests: links to any address; emphasis opened before a space, or closed after one; an `_` opened inside a word; a stream's pieces not joined; the estimate's mark; yesterday; and a conversation's address taking more than digits.
+- `dev/render/shots.py` serves the application with made-up model servers of its own besides the tests', so that no request leaves its process, and rendered 128 screens: the conversation, its reasoning unfolded, its last message being edited, the list as a drawer on a phone, the picker open, the settings, deleting, a failed reply, a new conversation, a reply waiting for its first word, and one halfway, in the four themes at a desktop's width and a phone's. The agent looked at each sheet of four.
+- `--flows` goes through 16 steps, the six of the first stage and ten of the chat, each checked against what the backend stored: sending with Enter, Regenerate, Edit, the meter, Stop, a failed reply's *Retry* with another model, the settings, a reply of markup and a script's address, Rename, and Delete with *Cancel* holding the focus.
+- A copy of the interface whose formatter writes markup fails the flows at the step for markup: the reply held an `img` and a `script` element. The page's title did not change, since the content security policy kept even that copy from running anything.
+- All 127 backend tests pass, the agreement test now covering the eleven icons. The schema's and the install tests were not run: nothing in this stage touches them.
+
+**Found by rendering, and fixed:**
+
+- A conversation opened at its top: it was scrolled to its end before it was on the page. It is now scrolled once it is drawn.
+- Long titles in the list ran past the sidebar and hid their buttons: the list's grid column grew to the longest title. The column can now shrink, and a title ends in an ellipsis.
+- The failed band's icon took half its width: a rule meant for the band's text matched the icon too, which is also a span. The text has a class of its own now, and so has the edit bar's, which had the same rule.
+
+**Slips and corrections on the way:**
+
+- The file tools turned one of the tests' escapes, `\u202e`, into its character, as `platform-traps.md` warns; the ASCII check found it, and a script announced first wrote it back. The same happened once more in this bullet, the character being a right-to-left override, which can turn the rest of a line around; it was found and written back the same way.
+- The table test first expected a pipe inside backticks to stay in its cell; the parser splits there, and the test was rewritten to say so.
+- The emphasis tests could not first tell whether each side's check mattered, since either check alone kept their inputs as text; four inputs that depend on one check each were added before the broken copies were run.
+- The first run of the broken copies counted only added lines, so the copy that deletes one showed no change while its test failed; the count now takes both.
+- Two scripts of the flows declared the same constant in the page's global scope, which stopped the first run at the settings step; they are now in blocks.
+- A search of the notes for the names of Z's other projects first printed the status of the command after its pipe rather than the search's, the trap `platform-traps.md` records; run again with the search's own status, it found none.
+
+**Not checked:** a browser other than Chromium, a real phone, a screen reader; Copy, which was rendered and never pressed; the picker's keys; the meter at its high and over levels; reasoning arriving live; and Z's server on 8642, which serves the new files as they are, without a restart.

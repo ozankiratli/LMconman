@@ -104,3 +104,100 @@ export function loader(label = "Loading") {
   return h("div", { class: "loader", role: "status", "aria-label": label },
     h("span", { class: "lm" }), h("span", { class: "con" }), h("span", { class: "spark" }));
 }
+
+// A line being written: three words growing behind a caret, holding a
+// reply's place until its first word.
+export function writing(label = "Writing") {
+  return h("div", { class: "writing", role: "status", "aria-label": label },
+    h("span", { class: "word" }), h("span", { class: "word" }), h("span", { class: "word" }), h("span", { class: "caret" }));
+}
+
+// Copies TEXT; true when it was copied. A page served over plain HTTP has no
+// clipboard API, and copies through a selected text area instead.
+export async function copyText(text) {
+  try {
+    if (window.isSecureContext && navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Falls through to the text area.
+  }
+  const area = h("textarea", { class: "offscreen", readonly: true, "aria-hidden": "true" });
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  return copied;
+}
+
+// A button that copies what TEXT() gives, and shows for a moment whether it did.
+export function copyButton(text, label = "Copy") {
+  const button = h("button", {
+    type: "button", class: "button button-icon button-quiet", "aria-label": label, title: label,
+    onclick: async () => {
+      const copied = await copyText(text());
+      button.replaceChildren(icon(copied ? "check" : "x"));
+      button.setAttribute("aria-label", copied ? "Copied" : "Could not copy");
+      setTimeout(() => {
+        button.replaceChildren(icon("copy"));
+        button.setAttribute("aria-label", label);
+      }, 1500);
+    },
+  }, icon("copy"));
+  return button;
+}
+
+let dialogs = 0;
+
+// A dialog over the dimmed page, in the form every dialog shares: its title
+// beside ICON, a close button, CONTENT, and ACTIONS as buttons at the foot,
+// Cancel first. Each action is { label, kind: "main" or "danger", press },
+// where press() gives the dialog's result, or undefined to keep it open.
+// Resolves to that result, or null when the dialog is cancelled or closed.
+// The element FOCUS takes the focus, or else Cancel.
+export function dialog({ title, icon: iconName, content, actions, focus }) {
+  return new Promise((resolve) => {
+    const id = `dialog-${++dialogs}`;
+    let result = null;
+    const box = h("dialog", { class: "dialog card", "aria-labelledby": id });
+    const close = (value) => {
+      result = value;
+      box.close();
+    };
+    const cancel = h("button", { type: "button", class: "button", onclick: () => close(null) }, "Cancel");
+    box.append(
+      h("header", { class: "dialog-head" }, icon(iconName), h("h2", { id }, title),
+        h("button", { type: "button", class: "button button-icon button-quiet", "aria-label": "Close", onclick: () => close(null) },
+          icon("x"))),
+      h("div", { class: "dialog-body" }, content),
+      h("footer", { class: "dialog-foot" }, cancel, actions.map((action) => h("button", {
+        type: "button", class: `button button-${action.kind}`,
+        onclick: () => {
+          const value = action.press();
+          if (value !== undefined) close(value);
+        },
+      }, action.label))));
+    box.addEventListener("close", () => {
+      box.remove();
+      resolve(result);
+    });
+    document.body.append(box);
+    box.showModal();
+    (focus || cancel).focus();
+  });
+}
+
+// Asks before an action that cannot be undone: LINES say what it touches, and
+// a band says it cannot be undone. True when the person confirms with ACTION.
+export async function confirmDialog({ title, icon: iconName, lines, action }) {
+  const content = [...lines.filter(Boolean).map((line) => h("p", {}, line)),
+    h("p", { class: "band" }, icon("alert-triangle"), h("span", {}, "This cannot be undone."))];
+  return Boolean(await dialog({ title, icon: iconName, content, actions: [{ label: action, kind: "danger", press: () => true }] }));
+}
