@@ -2,7 +2,9 @@
 process through HTTPX's MockTransport; no request leaves it. Each answers as
 the reads in dev/READING-LOG.md describe its kind: Ollama (R-002, R-018,
 R-021), llama.cpp (R-003, R-019, R-022), and a plain OpenAI-compatible server
-(R-006).
+(R-006). A made-up Nextcloud answers the token and profile requests of signing
+in, as the Nextcloud sign-in of Z's other project expects them answered
+(.claude/development-notes/the-backend.md, 2026-10-14).
 
 A server is chosen by the first part of the request's host name, such as
 ollama in http://ollama.example.lan:11434.
@@ -10,10 +12,13 @@ ollama in http://ollama.example.lan:11434.
 
 import asyncio
 import json
+from urllib.parse import parse_qs
 
 import httpx
 
 KEY = "made-up-server-key"
+NEXTCLOUD_CLIENT_ID = "made-up-client"
+NEXTCLOUD_CLIENT_SECRET = "made-up-client-secret"
 
 
 def sse(*chunks: dict) -> bytes:
@@ -45,6 +50,7 @@ class FakeServers:
     def __init__(self):
         self.requests: list[httpx.Request] = []
         self.gate = asyncio.Event()
+        self.nextcloud_codes: dict[str, str] = {}
 
     def bodies(self, path: str) -> list[dict]:
         """The JSON bodies of the requests to PATH, in order."""
@@ -196,6 +202,34 @@ class FakeServers:
     def web(self, request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text="<html><body>It works</body></html>",
                               headers={"content-type": "text/html"})
+
+    def nextcloud_code(self, user: str) -> str:
+        """A code for the Nextcloud user USER, as Nextcloud's authorize page
+        gives one on its way back; it can be exchanged once."""
+        code = f"code-{len(self.nextcloud_codes)}-{user}"
+        self.nextcloud_codes[code] = user
+        return code
+
+    # Nextcloud: a code exchanged once for a token, given only to the made-up
+    # client; and the token's user, given only with OCS-APIRequest: true,
+    # without which it answers with a page and 401.
+    def nextcloud(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/apps/oauth2/api/v1/token" and request.method == "POST":
+            form = parse_qs(request.content.decode())
+            given = {name: values[0] for name, values in form.items()}
+            user = self.nextcloud_codes.pop(given.get("code", ""), None)
+            if (user is None or given.get("grant_type") != "authorization_code" or not given.get("redirect_uri")
+                    or given.get("client_id") != NEXTCLOUD_CLIENT_ID
+                    or given.get("client_secret") != NEXTCLOUD_CLIENT_SECRET):
+                return httpx.Response(400)
+            return httpx.Response(200, json={"access_token": f"token-{user}", "token_type": "Bearer"})
+        if request.url.path == "/ocs/v2.php/cloud/user" and request.method == "GET":
+            bearer = request.headers.get("authorization", "")
+            if request.headers.get("ocs-apirequest") != "true" or not bearer.startswith("Bearer token-"):
+                return httpx.Response(401, text="<html><body>Unauthorized</body></html>",
+                                      headers={"content-type": "text/html"})
+            return httpx.Response(200, json={"ocs": {"data": {"id": bearer.removeprefix("Bearer token-")}}})
+        return httpx.Response(404)
 
     # A server whose model list has an entry with no id.
     def broken(self, request: httpx.Request) -> httpx.Response:

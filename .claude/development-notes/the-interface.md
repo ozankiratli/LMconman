@@ -276,3 +276,10 @@ The frontend's fourth stage, in `the-frontend.md`, builds profile settings and t
 - **What a model can do** is, for each of chat, images and speech, a choice of what the server reported (*Yes, reported*, *No, reported* or *Not reported*), *Yes* or *No*; the window's placeholder is the window reported.
 - **The top bar has a light and dark button**, which the design did not draw. Z: *"We also need a light dark theme button at the top."* On a phone, the top bars of the screens beside the list have their title in the middle and the button at the right edge. Z: *"align the theme button to right and display the Text "Administration" etc centered."*, and *"Only the phone screens were a problem I think"*.
 - **The dialog that deletes one's own account** has the line the agent proposed above, under its field, with the account's username: *Type alex to enable.* Its button is gray while disabled and red once enabled, in every theme. Z: *"Type alex to enable is a good idea. How about "delete profile" gray when disabled and red when enabled."* The gray is in `the-palette.md`.
+
+## Added 2026-10-14, against `79e11a0`: Nextcloud sign-in, as built
+
+Nextcloud sign-in, built in `the-backend.md`, follows the screens drawn above, with these differences:
+
+- **Profile settings' *Nextcloud* section** says *Connected to Nextcloud as* and the Nextcloud user's id, with *Disconnect*, or offers *Connect to Nextcloud*, where the design drew *Link Nextcloud*, the account linked to, and *Unlink*. Z: *"Nextcloud user id can be shown in profile settings "Connected to Nextcloud as: userid" or something."* The section shows while Nextcloud sign-in is on, or while the account is connected.
+- **Coming back from Nextcloud** is a card of its own, at `#/nextcloud`. For a new Nextcloud user it says *You signed in to Nextcloud as* the user's id, asks for a username, and says that a password can be added in profile settings; a refusal is a red band, with *Try again* where going to Nextcloud again can mend it.

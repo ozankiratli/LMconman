@@ -1,6 +1,6 @@
 """The account endpoints: signing up and in with a password, one's own account,
-and the admin's accounts and settings. Signing in through Nextcloud is not
-here yet.
+and the admin's accounts and settings. Signing in through Nextcloud is in
+nextcloud.py.
 
 Every endpoint that acts for a person passes the hash of the session token in
 the request's cookie to the database, which decides whether it may.

@@ -51,6 +51,16 @@ const WORDS = {
   context_invalid: "A window is a whole number of tokens above 0.",
   no_such_connection: "That connection is not there any more.",
   api_key_invalid: "That key is not one LMconman can keep.",
+  nextcloud_login_off: "Signing in with Nextcloud is turned off here.",
+  nextcloud_state: "Signing in with Nextcloud took too long, or began in another window. Try again.",
+  nextcloud_expired: "Signing in with Nextcloud took too long, or did not finish. Try again.",
+  nextcloud_denied: "Nextcloud did not sign you in.",
+  nextcloud_failed: "Nextcloud could not be reached, or did not answer as LMconman expects. Try again, or ask your administrator.",
+  nextcloud_no_account: "No account here is connected to that Nextcloud account, and sign-up is closed. Ask your administrator for an account.",
+  identity_taken: "That Nextcloud account is connected to another account here.",
+  already_linked: "This account is connected to another Nextcloud account. Disconnect it first.",
+  last_sign_in: "Nextcloud is this account's only way in. Set a password first.",
+  not_linked: "This account is not connected to Nextcloud.",
 };
 
 export function refusal(key) {

@@ -6,14 +6,18 @@
 
 With --flows, it takes no screenshots, and goes through signing in, out and
 up, a first password, and the chat: sending, regenerating, editing, stopping,
-retrying, the settings, renaming and deleting, images and speech; then the
-light and dark button, profile settings and administration, by the page's own
-controls, printing each step that passed and stopping at the first that fails.
+retrying, the settings, renaming and deleting, images and speech; then
+signing in through Nextcloud, the light and dark button, profile settings and
+administration, by the page's own controls, printing each step that passed
+and stopping at the first that fails.
 
 It rebuilds the scratch database the configuration names, and serves the
-application with Uvicorn on 127.0.0.1:8644 within this process, its model
-servers the made-up ones of tests/backend/fake_servers.py and four of its
-own, answering in this process, so that no request leaves it. It makes two
+application with Uvicorn on 127.0.0.1:8644 within this process, with
+Nextcloud sign-in on, its model servers and Nextcloud the made-up ones of
+tests/backend/fake_servers.py and four of its own, answering in this process,
+so that no request leaves it; Nextcloud's authorize page is served beside the
+application, and reached as localhost, another site than 127.0.0.1 to the
+browser, as a real Nextcloud is. It makes two
 accounts, and the connections and conversations the screens show, through
 the API, and drives the Chromium installed on the machine, headless, with a
 profile of its own under OUT_DIR, through its DevTools protocol over a pipe
@@ -29,6 +33,7 @@ import base64
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import struct
@@ -41,16 +46,20 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from html import escape, unescape
+from urllib.parse import urlencode
 
 import httpx
 import uvicorn
+from starlette.responses import HTMLResponse
+from starlette.routing import Route
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "backend"))
 
 import scratch  # noqa: E402
-from fake_servers import KEY, FakeServers  # noqa: E402
+from fake_servers import KEY, NEXTCLOUD_CLIENT_ID, NEXTCLOUD_CLIENT_SECRET, FakeServers  # noqa: E402
 from lmconman import config as configuration  # noqa: E402
 from lmconman.app import create_app  # noqa: E402
 
@@ -148,11 +157,15 @@ class ShotServers(FakeServers):
     that reads text alone: on the workstation, planner-8b writes SHOWCASE after
     its reasoning; on the laptop, drafter-4b stops a third of the way until
     RELEASE is set; in the garage, slow-starter-1b waits for RELEASE before its
-    first word; and on odd, odd-model answers with HOSTILE."""
+    first word; and on odd, odd-model answers with HOSTILE. Nextcloud's
+    authorize page signs in NEXTCLOUD_USER, or refuses while NEXTCLOUD_DENIES
+    is set."""
 
     def __init__(self):
         super().__init__()
         self.release = threading.Event()
+        self.nextcloud_user = "nc-alex"
+        self.nextcloud_denies = False
 
     def _one_model(self, request: httpx.Request, model: str, stream: Held) -> httpx.Response:
         if request.url.path == "/v1/models":
@@ -315,11 +328,28 @@ class Page:
             self.send("Page.removeScriptToEvaluateOnNewDocument", {"identifier": self.insecure_script})
 
 
-def serve(config, transport: httpx.MockTransport) -> uvicorn.Server:
+def serve(config, servers: ShotServers) -> uvicorn.Server:
     """The application, on PORT, in a thread of its own, its requests to model
-    servers answered through TRANSPORT."""
+    servers and to Nextcloud answered by SERVERS, and Nextcloud's authorize
+    page served beside it, at /made-up-nextcloud/authorize: a page of its own,
+    which sends the browser on to the redirect address at once, with the
+    state and a code for SERVERS.nextcloud_user, or with error=access_denied
+    while SERVERS.nextcloud_denies is set. The browser leaves from that page,
+    as it leaves from a real Nextcloud's."""
     app = create_app(config)
-    app.state.server_transport = transport
+    app.state.server_transport = servers.transport()
+
+    async def authorize(request):
+        back = {"state": request.query_params["state"]}
+        if servers.nextcloud_denies:
+            back["error"] = "access_denied"
+        else:
+            back["code"] = servers.nextcloud_code(servers.nextcloud_user)
+        target = escape(f"{request.query_params['redirect_uri']}?{urlencode(back)}")
+        return HTMLResponse('<!doctype html><meta charset="utf-8"><title>Made-up Nextcloud</title>'
+                            f'<meta http-equiv="refresh" content="0; url={target}">')
+
+    app.router.routes.insert(0, Route("/made-up-nextcloud/authorize", authorize))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
@@ -356,6 +386,25 @@ def signed_in(username: str, password: str) -> httpx.Client:
     client = httpx.Client(base_url=BASE, headers={"Origin": BASE})
     client.post("/api/auth/sign-in", json={"username": username, "password": password}).raise_for_status()
     return client
+
+
+def eventually(check, what: str, seconds: float = 5) -> None:
+    """Waits until CHECK() is true, raising with WHAT after SECONDS."""
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.05)
+
+
+def connect_nextcloud(client: httpx.Client, servers: ShotServers, user: str) -> None:
+    """Connects CLIENT's account to the Nextcloud user USER, by the trip to the
+    made-up Nextcloud and back that a browser makes: the start, the made-up
+    authorize page, the address its refresh names, and the connection."""
+    servers.nextcloud_user = user
+    start = client.get("/auth/nextcloud", params={"link": "1"})
+    page = client.get(start.headers["location"]).text
+    client.get(unescape(re.search(r'url=([^"]+)"', page).group(1)))
+    client.post("/api/me/nextcloud").raise_for_status()
 
 
 def flows(page: Page) -> list[str]:
@@ -570,12 +619,6 @@ def settings_flows(page: Page, cookie: str) -> Iterator[str]:
     note = '[...document.querySelectorAll(".note")].map((n) => n.textContent).join(" ")'
     bands = '[...document.querySelectorAll(".band")].map((b) => b.textContent).join(" ")'
     dialog = 'document.querySelector("dialog[open]")'
-
-    def eventually(check, what: str):
-        deadline = time.monotonic() + 5
-        while not check():
-            assert time.monotonic() < deadline, what
-            time.sleep(0.05)
 
     page.open("#/chat")
     toggle = 'document.querySelector("[aria-label^=\'Switch to the\']")'
@@ -841,6 +884,126 @@ def settings_screens(page: Page, name) -> None:
     page.evaluate(close)
 
 
+def through_nextcloud(page: Page, link_text: str, expression: str) -> None:
+    """Clicks the link LINK_TEXT, which goes to the made-up Nextcloud, and
+    waits until the page loaded on the way back says EXPRESSION; the page
+    before it is marked, so that it is not taken for the one after."""
+    page.evaluate('window.lmShotsBefore = true')
+    page.evaluate(f'[...document.querySelectorAll("a")].find((a) => a.textContent.trim() === {json.dumps(link_text)}).click()')
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            if page.evaluate('window.lmShotsBefore === undefined && document.body !== null'
+                             f' && document.body.dataset.ready === "true" && ({expression})'):
+                return
+        except RuntimeError:
+            pass
+        if time.monotonic() > deadline:
+            raise TimeoutError(expression)
+        time.sleep(0.05)
+
+
+def nextcloud_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[str]:
+    """Goes through Nextcloud sign-in by the page's own controls, against the
+    made-up Nextcloud: connecting alex's account, signing in with it, signing
+    up as a new Nextcloud user, and what is refused; checking each step
+    against what the backend stored, and gives each step as it passes. Leaves
+    sign-up open and alex disconnected. A step that fails raises."""
+    alex = signed_in("alex", PASSWORD)
+    band = 'document.querySelector(".band") ? document.querySelector(".band").textContent : ""'
+    sign_in_with = "Sign in with Nextcloud"
+
+    page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
+    servers.nextcloud_user = "nc-alex"
+    page.open("#/profile")
+    through_nextcloud(page, "Connect to Nextcloud", 'document.querySelector(".connected") !== null')
+    assert page.evaluate('[location.hash, document.querySelector(".connected").textContent]') == [
+        "#/profile", "Connected to Nextcloud as nc-alex"]
+    assert alex.get("/api/me").json()["identities"] == {"nextcloud": "nc-alex"}
+    yield "Connect to Nextcloud goes to Nextcloud and back, and profile settings show the Nextcloud user"
+
+    page.cookie(cookie, None)
+    page.open("#/sign-in")
+    through_nextcloud(page, sign_in_with, 'document.querySelector(".shell") !== null')
+    assert page.evaluate('document.querySelector(".who-name").textContent') == "alex"
+    yield "Sign in with Nextcloud signs in the account connected to the Nextcloud user"
+
+    page.cookie(cookie, None)
+    servers.nextcloud_user = "nc-lou"
+    page.open("#/sign-in")
+    through_nextcloud(page, sign_in_with, 'document.querySelector("input[autocomplete=username]") !== null')
+    assert page.evaluate('document.querySelector(".lead").textContent') == (
+        "You signed in to Nextcloud as nc-lou. Choose a username to create your account here.")
+    page.evaluate('{ const i = document.querySelector("input[autocomplete=username]"); i.value = "Lou";'
+                  ' i.dispatchEvent(new Event("input")); document.querySelector("form").requestSubmit(); }')
+    page.wait_for('document.querySelector(".shell") !== null')
+    lou = next(a for a in alex.get("/api/admin/accounts").json() if a["username"] == "lou")
+    assert (lou["has_password"], lou["identities"]) == (False, {"nextcloud": "nc-lou"}), lou
+    yield "a new Nextcloud user chooses a username, typed in capitals and kept in lowercase, for an account with no password"
+
+    page.open("#/profile")
+    page.evaluate('[...document.querySelectorAll("button")].find((b) => b.textContent === "Disconnect").click()')
+    page.wait_for(f'({band}) === "Nextcloud is this account\'s only way in. Set a password first."')
+    yield "Disconnect is refused while Nextcloud is the account's only way in"
+
+    alex.put("/api/admin/settings/allow_auto_signup", json={"value": False}).raise_for_status()
+    page.cookie(cookie, None)
+    servers.nextcloud_user = "nc-lee"
+    page.open("#/sign-in")
+    through_nextcloud(page, sign_in_with, f'({band}) !== ""')
+    assert page.evaluate(band) == ("No account here is connected to that Nextcloud account, and sign-up is closed."
+                                   " Ask your administrator for an account."), page.evaluate(band)
+    assert "lee" not in {a["username"] for a in alex.get("/api/admin/accounts").json()}
+    alex.put("/api/admin/settings/allow_auto_signup", json={"value": True}).raise_for_status()
+    yield "with sign-up closed, a Nextcloud user with no account is told to ask the administrator"
+
+    servers.nextcloud_denies = True
+    page.open("#/sign-in")
+    through_nextcloud(page, sign_in_with, f'({band}) !== ""')
+    shown = page.evaluate(f'[{band}, [...document.querySelectorAll(".card a")].map((a) => a.textContent.trim())]')
+    assert shown == ["Nextcloud did not sign you in.", ["Try again", "Back to signing in"]], shown
+    servers.nextcloud_denies = False
+    yield "a refusal at Nextcloud is said, with Try again and the way back"
+
+    page.cookie(cookie, signed_in("sam", "Another-Horse-77-Battery?").cookies[cookie])
+    servers.nextcloud_user = "nc-alex"
+    page.open("#/profile")
+    through_nextcloud(page, "Connect to Nextcloud", f'({band}) !== ""')
+    assert page.evaluate(band) == "That Nextcloud account is connected to another account here.", page.evaluate(band)
+    yield "a Nextcloud user connected to another account is refused"
+
+    page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
+    page.open("#/profile")
+    page.evaluate('[...document.querySelectorAll("button")].find((b) => b.textContent === "Disconnect").click()')
+    page.wait_for('[...document.querySelectorAll("a")].some((a) => a.textContent.trim() === "Connect to Nextcloud")'
+                  ' && [...document.querySelectorAll(".note")].some((n) => n.textContent === "Disconnected from Nextcloud.")')
+    assert alex.get("/api/me").json()["identities"] == {}
+    yield "Disconnect removes the connection, and profile settings offer to connect again"
+
+
+def nextcloud_screens(page: Page, servers: ShotServers, cookie: str, back_as: str, name, n: int) -> None:
+    """Nextcloud sign-in's screens, each a PNG at NAME(screen): profile
+    settings at the Nextcloud section; choosing a username as the new
+    Nextcloud user number N; and a refusal at Nextcloud. Signs out for the
+    last two, and back in with the session cookie BACK_AS."""
+    page.open("#/profile")
+    page.evaluate('[...document.querySelectorAll(".settings-section h2")].find((t) => t.textContent === "Nextcloud")'
+                  '.parentElement.scrollIntoView()')
+    page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    page.shot(name("profile-nextcloud"))
+    page.cookie(cookie, None)
+    servers.nextcloud_user = f"nc-new-{n}"
+    page.open("#/sign-in")
+    through_nextcloud(page, "Sign in with Nextcloud", 'document.querySelector("input[autocomplete=username]") !== null')
+    page.shot(name("nextcloud-sign-up"))
+    servers.nextcloud_denies = True
+    page.open("#/sign-in")
+    through_nextcloud(page, "Sign in with Nextcloud", 'document.querySelector(".band") !== null')
+    page.shot(name("nextcloud-denied"))
+    servers.nextcloud_denies = False
+    page.cookie(cookie, back_as)
+
+
 def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict) -> Iterator[str]:
     """Goes through the chat by the page's own controls, as a person would,
     with FILES to choose, checking each step against what the backend stored,
@@ -1040,11 +1203,19 @@ def main(out: Path, only_flows: bool = False) -> None:
     scratch.require()
     scratch.rebuild()
     config = configuration.load()
-    config = replace(config, server=replace(config.server, public_url=BASE),
-                     auth=replace(config.auth, cookie_secure=False))
+    config = replace(
+        config, server=replace(config.server, public_url=BASE),
+        auth=replace(config.auth, cookie_secure=False, nextcloud_login=True, state_secret="made-up-state-secret"),
+        nextcloud=configuration.Nextcloud(
+            instance_address="http://nextcloud.example.lan",
+            authorize_url=f"http://localhost:{PORT}/made-up-nextcloud/authorize",
+            token_url="http://nextcloud.example.lan/apps/oauth2/api/v1/token",
+            profile_url="http://nextcloud.example.lan/ocs/v2.php/cloud/user?format=json",
+            client_id=NEXTCLOUD_CLIENT_ID, client_secret=NEXTCLOUD_CLIENT_SECRET,
+            redirect_uri=f"{BASE}/auth/nextcloud/callback"))
     cookie = config.auth.cookie_name
     servers = ShotServers()
-    server = serve(config, servers.transport())
+    server = serve(config, servers)
     chromium = Chromium(out / "chromium-profile")
     print(f"serving on {BASE}; chromium is process {chromium.process.pid}")
     try:
@@ -1058,6 +1229,8 @@ def main(out: Path, only_flows: bool = False) -> None:
             setup_chat(alex, odd=True)
             page.cookie(cookie, alex.cookies[cookie])
             for step in chat_flows(page, alex, servers, files):
+                print("passed:", step)
+            for step in nextcloud_flows(page, cookie, servers):
                 print("passed:", step)
             for step in settings_flows(page, cookie):
                 print("passed:", step)
@@ -1097,7 +1270,9 @@ def main(out: Path, only_flows: bool = False) -> None:
                     page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
                     page.shot(name("chat-drawer"))
         ids = setup_chat(alex)
+        connect_nextcloud(alex, servers, "nc-alex")
         page.cookie(cookie, alex.cookies[cookie])
+        newcomers = 0
         for size, (width, height, mobile) in SIZES.items():
             page.size(width, height, mobile)
             for theme in THEMES:
@@ -1105,6 +1280,9 @@ def main(out: Path, only_flows: bool = False) -> None:
                 alex.put("/api/me/theme", json={"theme": theme}).raise_for_status()
                 chat_screens(page, alex, servers, ids, files, lambda screen: out / f"{screen}-{theme}-{size}.png", mobile)
                 settings_screens(page, lambda screen: out / f"{screen}-{theme}-{size}.png")
+                newcomers += 1
+                nextcloud_screens(page, servers, cookie, alex.cookies[cookie],
+                                  lambda screen: out / f"{screen}-{theme}-{size}.png", newcomers)
         print(f"wrote {len(list(out.glob('*.png')))} screenshots into {out}")
     finally:
         chromium.stop()

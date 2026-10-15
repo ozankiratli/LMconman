@@ -52,10 +52,10 @@ auth:
   cookie_name: lmconman_session
   # true when LMconman is served over HTTPS, which it should be.
   cookie_secure: true
-  # A session ends after this many minutes without use (43200 is 30 days)...
-  idle_minutes: 43200
-  # ...and after this many hours in any case (2160 is 90 days).
-  absolute_hours: 2160
+  # A session ends after this many minutes without use (259200 is 180 days)...
+  idle_minutes: 259200
+  # ...and after this many hours in any case (4320 is 180 days).
+  absolute_hours: 4320
 
 nextcloud:
   # Your Nextcloud's address, as people's browsers reach it.

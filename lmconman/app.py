@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lmconman import accounts, connections, conversations, files, speech
+from lmconman import accounts, connections, conversations, files, nextcloud, speech
 from lmconman import config as configuration
 from lmconman.db import Refused, call, connect
 
@@ -28,6 +28,7 @@ STATUS = {
     "deactivated": 403,
     "sign_up_closed": 403,
     "password_login_off": 403,
+    "nextcloud_login_off": 403,
     "origin_refused": 403,
     "no_account": 404,
     "file_missing": 404,
@@ -100,6 +101,8 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
         return JSONResponse({"error": "request_invalid", "fields": fields}, status_code=400)
 
     app.include_router(accounts.router)
+    app.include_router(nextcloud.pages)
+    app.include_router(nextcloud.router)
     app.include_router(connections.router)
     app.include_router(conversations.router)
     app.include_router(files.router)

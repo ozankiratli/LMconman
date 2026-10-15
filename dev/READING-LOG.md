@@ -431,3 +431,22 @@ These four entries share a task and a method, given once here; each entry names 
 - **Done:** 2026-10-14.
   - **What was fetched:** at the commit named, raw: `svgs/brands/nextcloud.svg`, 3,504 bytes, SHA-256 `de9249a05912e4cadac8e70365430f5a441c5ffae8e1bd8e9c6cc6bbae06be9f`, and `LICENSE.txt`, 7,427 bytes, SHA-256 `20c6f40715a567c97b80f6944beb8bb325835cab47ea7dcab89ee3b8e077eced`. The SVG opens with Font Awesome Free 7.3.1's attribution comment, and has a `viewBox` of `0 0 640 512`.
   - **What was found:** rendered and measured, the mark's ink lies from y 46.25 to 337.75 across the whole width, and the word's from 381.5 to 465.8, as R-015's render found. Cropped with 4 units around the mark, the `viewBox` becomes `-4 42 648 300`.
+
+## R-028: OAuth 2.0 and Nextcloud's documentation, for Nextcloud sign-in
+
+- **Named:** 2026-10-14
+- **Task:** Nextcloud sign-in in the backend (`planned.md`): what LMconman sends to Nextcloud and gets back, from the browser's trip to Nextcloud's authorize address to knowing who signed in; and, for the manual, how LMconman is registered in Nextcloud. R-017 settled the authorize and token addresses and left the profile address out.
+- **Source:**
+  - RFC 6749, *The OAuth 2.0 Authorization Framework*, https://www.rfc-editor.org/rfc/rfc6749: sections 4.1, the authorization code grant; 2.3.1, a client's password; and 10.12, cross-site request forgery and `state`.
+  - Nextcloud's developer manual, as it reads on the day of the read: its page on the OCS API, https://docs.nextcloud.com/server/latest/developer_manual/client_apis/OCS/ocs-api-overview.html, only where it covers the signed-in user's own profile (`/ocs/v2.php/cloud/user`), the headers an OCS request needs, and its JSON format.
+  - Nextcloud's administration manual, the OAuth2 page R-017 read, https://docs.nextcloud.com/server/latest/admin_manual/configuration_server/oauth2.html, again: how a client is registered, and anything it says about the token request or its answer.
+  - The addresses are checked by asking for their headers alone, as R-017 did. If one has moved, or the developer manual does not cover the signed-in user's profile, that is reported to Z before anything else is read.
+- **Facts sought:**
+  - the authorization request's parameters, and what the redirect back carries, on success and on an error;
+  - the token request: its method, its content type and parameters, and how a confidential client gives its id and secret; the token answer's fields, and whether Nextcloud adds the user's id to it;
+  - the signed-in user's profile: its address, the headers it needs, the shape of its answer, which field is the user's unchanging id, and which is the name to show;
+  - how `state` guards the flow;
+  - the steps an administrator takes to register a client in Nextcloud, and what Nextcloud gives back.
+- **Not read:** the rest of the RFC and of both manuals; PKCE (RFC 7636); OpenID Connect; Nextcloud's source code.
+- **Cleared:** Not cleared, not needed.
+- **Not done:** 2026-10-14. The facts sought came from the Nextcloud sign-in of Z's other project, Z's own work, read at Z's go-ahead (`.claude/development-notes/the-backend.md`, 2026-10-14), all but a name to show, and Z chose to show the Nextcloud user id instead: *"Nextcloud user id can be shown in profile settings "Connected to Nextcloud as: userid" or something."*

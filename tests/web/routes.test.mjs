@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { conversationOf, panelOf, route } from "../../lmconman/web/js/routes.js";
+import { conversationOf, failedOf, panelOf, route } from "../../lmconman/web/js/routes.js";
 
 test("each view is named after the #", () => {
   assert.equal(route("#/sign-in"), "sign-in");
@@ -39,5 +39,17 @@ test("Transcribe, profile and administration are screens within the chat's view"
   assert.deepEqual(panelOf("#/admin/connections"), { name: "admin", tab: "connections" });
   for (const hash of ["", "#/chat", "#/chat/1", "#/transcribe/1", "#/transcriber", "#/profile/users", "#/admin/other"]) {
     assert.equal(panelOf(hash), null, hash);
+  }
+});
+
+test("coming back from Nextcloud is a view of its own, with the failure after failed=", () => {
+  assert.equal(route("#/nextcloud"), "nextcloud");
+  assert.equal(route("#/nextcloud?failed=nextcloud_state"), "nextcloud");
+  assert.equal(failedOf("#/nextcloud?failed=nextcloud_state"), "nextcloud_state");
+  assert.equal(failedOf("#nextcloud?x=1&failed=nextcloud_denied"), "nextcloud_denied");
+  assert.equal(failedOf("#/nextcloud?failed=nextcloud_failed&x=1"), "nextcloud_failed");
+  for (const hash of ["", "#/nextcloud", "#/nextcloud?failed=", "#/nextcloud?unfailed=x", "#/sign-in?failed=nextcloud_state",
+    "#/nextcloud?failed=Nextcloud", "#/nextcloud?failed=a.b"]) {
+    assert.equal(failedOf(hash), null, hash);
   }
 });

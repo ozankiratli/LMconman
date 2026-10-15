@@ -11,6 +11,7 @@ import { applyTheme } from "./theme.js";
 import { bandSlot, brand, cardPage, loader } from "./ui.js";
 import { chat } from "./views/chat.js";
 import { firstPassword } from "./views/first-password.js";
+import { nextcloud } from "./views/nextcloud.js";
 import { signIn } from "./views/sign-in.js";
 import { signUp } from "./views/sign-up.js";
 
@@ -57,6 +58,10 @@ async function view() {
   app.options = app.options || await api("GET", "auth/options");
   app.me = await signedIn();
   const name = route(location.hash);
+  if (name === "nextcloud") {
+    if (app.me) applyTheme(app.me.theme);
+    return { name, el: nextcloud(app) };
+  }
   if (!app.me) {
     const signingUp = name === "sign-up" && app.options.password_login && app.options.sign_up_open;
     return signingUp ? { name: "sign-up", el: signUp(app) } : { name: "sign-in", el: signIn(app) };

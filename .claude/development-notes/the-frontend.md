@@ -283,3 +283,7 @@ Z: *"Type alex to enable is a good idea. How about "delete profile" gray when di
 **How it was checked:** the web tests, among them the one that holds `themes.css` to what the palette script writes, pass. `dev/render/shots.py` renders the dialog before and after the username is typed, now 256 screens; the agent looked at both in the four themes at both widths: the line under the field, the button gray in each theme, red once the name is typed. `--flows` checks that the field's description is the line with the account's username, and goes through all 37 steps; a copy of the view without the line fails at that step.
 
 **Deferred by Z to the end of development:** the failure at *Stop* recorded above, not reproduced and not explained.
+
+## Added 2026-10-14, against `79e11a0`: Nextcloud sign-in's screens
+
+The page that finishes signing in through Nextcloud, at `#/nextcloud`, and the *Nextcloud* section of profile settings were built with Nextcloud sign-in, and are recorded with it in `the-backend.md`, 2026-10-14.

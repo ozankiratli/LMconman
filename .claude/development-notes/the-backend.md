@@ -227,3 +227,103 @@ Z rebuilt `lmcm_db` for step 2, and: *"db is rebuilt, restart the server. Contin
 **Not checked:** a transcription by a real server. Z's Hailo gateway serves the endpoint (`the-backbone.md`), and would show it.
 
 **Speech and files is built**, its three steps uncommitted. `lmcm_db` takes `model_access`'s new column through one more rebuild, which is Z's to run, and the server on 8642 runs step 3 only after it is restarted.
+
+## Added 2026-10-14, against `79e11a0`: Nextcloud sign-in, proposed
+
+Z committed the frontend's fourth stage, and: *"Nextcloud login next."*
+
+**What exists already.** The database signs up, signs in, links and unlinks an identity (`db/accounts.sql`), refusing an identity linked to another account, a second Nextcloud for one account, a deactivated account, sign-up while it is closed, and removing an account's last way in. The configuration makes Nextcloud's three addresses and the callback's address, `server.public_url` followed by `/auth/nextcloud/callback` (`the-database.md`, 2026-10-12). The sign-in card's *Sign in with Nextcloud* leads to `/auth/nextcloud` while `auth.nextcloud_login` is on (`the-frontend.md`).
+
+**What the stage would build:**
+
+1. **The flow:** `/auth/nextcloud` sends the browser to Nextcloud's authorize address; Nextcloud sends it back to the callback, which exchanges the code for a token, asks Nextcloud who signed in, and then signs that account in, or opens sign-up, or says why not.
+2. **Signing up through Nextcloud:** a Nextcloud user with no account chooses a username, while sign-up is open; with it closed, a red band says to ask the administrator for an account (`the-interface.md`, 2026-10-11).
+3. **Linking and unlinking** Nextcloud in profile settings, the section the fourth stage left out.
+4. **The manual's step** for registering LMconman in Nextcloud.
+5. **Checks** against a made-up Nextcloud: its answers to the backend come from the test's own process, as the made-up model servers' do, and the page a browser is sent to is served by the test's application on 8644, so no other port is needed. The check against a real Nextcloud is Z's, with a client Z registers and secrets the agent never sees.
+
+**What the agent would decide, unless Z says otherwise:**
+
+- **Nextcloud's token is used once**, to ask who signed in, and never stored, since R-017 found that it gives full access to the person's Nextcloud files.
+- **The identity is Nextcloud's unchanging id for the user**, and its name to show is kept as the label profile settings and administration show. An account made through Nextcloud takes that name as its display name.
+- **The flow's `state` is random**, kept in a cookie of its own for a few minutes, signed with `auth.state_secret` and sent back only to LMconman, and checked against the `state` Nextcloud returns. The cookie is `SameSite=Lax`, since the session cookie's `Strict` keeps a cookie off the request that comes back from Nextcloud. Whether a browser keeps the session cookie set on that request is checked by the flows, not assumed.
+- **Sign-up through Nextcloud waits ten minutes** for the username, as in Z's other project, in a second signed cookie holding who Nextcloud verified.
+
+**The facts it needs.** R-028 is written in `dev/READING-LOG.md` for Z to clear: OAuth 2.0's authorization code grant from RFC 6749, and Nextcloud's documentation on the signed-in user's profile and on registering a client. Z's other project signs in through Nextcloud already, and the plan since 2026-10-11 has been to reuse its sign-in here (`product-brief.md`); reading its provider code waits for Z.
+
+## Added 2026-10-14, against `79e11a0`: the Nextcloud sign-in of Z's other project
+
+Z: *"You can read my other project's Nextcloud sign-in. I think that would be the easiest deployment, as I already developed it once. Check the other project and let me know if we still need R-028."*
+
+**What was read**, from 21:37 to 21:38: that project's tracked files, listed by name; its authentication module's outline, its top, where its settings and cookies are defined, the handler that starts the flow, the callback, and the function that writes its session cookie, after a search of those lines for a secret written into the code found only setting names and the names of its signers' salts; and its README's lines on Nextcloud's OAuth client. Not its environment file, and nothing else.
+
+**What it does:**
+
+- **Starting:** a random `state` of 24 bytes, URL-safe; the browser sent to the authorize address with `client_id`, `response_type=code`, `redirect_uri` and `state`; and the `state` kept in a cookie signed with `auth.state_secret`, for 600 seconds, hidden from scripts, `SameSite=Lax`, and HTTPS-only when the configuration says so.
+- **The callback** refuses a missing or expired cookie, a `state` different from the cookie's, and a missing `code`. It posts a form to the token address with `grant_type=authorization_code`, the `code`, `redirect_uri`, `client_id` and `client_secret`, and takes `access_token` from the answer. It then asks the profile address once, with `Authorization: Bearer` and the token, `OCS-APIRequest: true`, which its comment says Nextcloud requires or answers with HTML or a 401, and `Accept: application/json`. The user's id is `ocs.data.id`; it also takes `ocs.data.email`. The token is never stored or logged.
+- **Then:** an account that may not sign in, deactivated, is told so. An identity with no account, while sign-up is open, gets a second signed cookie holding who Nextcloud verified, for 600 seconds, and the page that asks for a username; with sign-up closed, it is told to ask an admin. A known account gets a session, whose cookie is `SameSite=Lax`, and is sent to `/`.
+- **Its errors** are plain text with a status, not pages.
+- **Registering:** its README says the client is registered in Nextcloud's Security settings, and that the redirect address must match the registered one byte for byte.
+- **It signs its cookies with itsdangerous**, a library not on LMconman's approved list.
+- **It reads no name to show** from the profile.
+
+**What follows for LMconman, as the agent proposes it:**
+
+- **R-028 is not needed.** What it sought is in the code above, as it works against Z's Nextcloud, apart from a name to show. Without one, an identity's label is the Nextcloud user's id, and an account made through Nextcloud takes its chosen username as its display name until the person changes it, as the database already does when the display name is empty. A name from Nextcloud's profile would need R-028's part on the OCS API.
+- **The callback does not sign anyone in.** LMconman's session cookie is `SameSite=Strict`, where that project's is `Lax`, and the request back from Nextcloud comes from another site. The callback checks `state`, asks Nextcloud who it is, and hands that to the page in a signed cookie for ten minutes; the page then signs in, signs up with a username, or links, by a request of LMconman's own, whose answer sets the session cookie. A refusal comes back as a red band through the refusals the API already has, and nothing depends on how a browser treats a `Strict` cookie set on a request from another site.
+- **Linking from profile settings** goes the same way: the page asks the backend to link the identity Nextcloud verified to the account signed in.
+- **The cookies are signed with Python's own `hmac`**, SHA-256 over the value and the time it was made, rather than adding itsdangerous, unless Z approves itsdangerous.
+
+## Added 2026-10-14, against `79e11a0`: sessions of 180 days, and Nextcloud only for accounts that exist
+
+Z: *"One thing about NC login, make sure the login cookie lasts a long time. This is local so logging in 6 months is OK."* The template's session lengths are now 180 days without use and 180 days in any case, `idle_minutes: 259200` and `absolute_hours: 4320`, where they were 30 and 90 days, and the manual says so. They apply to every session, however it began. A `config/config.yml` made earlier keeps its own values until they are changed there.
+
+Z: *"Nextcloud user id can be shown in profile settings "Connected to Nextcloud as: userid" or something. We won't use it as username or anything here."* So an identity's label is the Nextcloud user id, shown in profile settings, and used for nothing else.
+
+Z: *"One thing we might want to do different here might be to setup the account with password first then connecting account to Nextcloud and be able to login anytime. But not sign up with it."* So nobody signs up through Nextcloud. An account is made with a password, by its owner or by the admin, connects Nextcloud in profile settings, and from then on can sign in with Nextcloud as well. A Nextcloud user with no account connected is told to sign in with a password and connect Nextcloud in profile settings. This replaces *Sign up with Nextcloud* in `the-interface.md` (2026-10-11), and the sign-up card proposed above is not built.
+
+**What follows:**
+
+- The database's `sign_up_identity` is no longer called.
+- Every account has a password, so unlinking Nextcloud is never refused as the account's last way in.
+- With no sign-up through Nextcloud, password sign-in turned off would leave new accounts, and accounts not yet connected, no way in. Raised with Z.
+
+## Added 2026-10-14, against `79e11a0`: signing up through Nextcloud, allowed again
+
+Z, answering the point on password sign-in: *"You're right. I think my decisionin the last round was wrong. If the user does not want to set up passwords it should be allowed. My bad. Nextcloud sign up should be allowed."*
+
+So signing up through Nextcloud is back as `the-interface.md` drew it on 2026-10-11: a Nextcloud user with no account chooses a username while sign-up is open, and with it closed is told to ask the administrator for an account. An account made that way has no password until its owner sets one in profile settings. What the section above says follows from no sign-up through Nextcloud no longer holds: `sign_up_identity` is used; unlinking Nextcloud is refused while it is an account's only way in; and password sign-in can still be turned off, as the configuration allows. The sessions of 180 days, and the Nextcloud user id shown in profile settings, stand.
+
+## Added 2026-10-14, against `79e11a0`: Nextcloud sign-in built
+
+Z, on signing the cookies: *"hmac vs itsdangerous. hmac is fine."*
+
+**Built:**
+
+- **`lmconman/signed.py`:** a value and the time it was signed, as JSON in URL-safe base64, with an HMAC-SHA256 of both and the value's purpose, made with `auth.state_secret`; a value signed for one purpose, changed, or older than its age is refused.
+- **`lmconman/nextcloud.py`:** `/auth/nextcloud` sends the browser to Nextcloud's authorize address with a random `state`, kept with what the trip is for, signing in or connecting, in a signed cookie for ten minutes. `/auth/nextcloud/callback` checks the `state`, exchanges the code at the token address, asks the profile address once, with `OCS-APIRequest: true`, who the token's user is, and drops the token; it hands the Nextcloud user's id to the page at `#/nextcloud` in a second signed cookie, for ten minutes. A failure on the way back sends the browser to `#/nextcloud?failed=` with its key: the state wrong or too old, Nextcloud refusing, or Nextcloud failing or unreachable. The page then asks the API: `GET /api/auth/nextcloud/verified`; `POST /api/auth/nextcloud/sign-in`; `POST /api/auth/nextcloud/sign-up` with a username; `POST /api/me/nextcloud` to connect the account signed in, and `DELETE` to disconnect it. Both cookies are named after `auth.cookie_name`, `SameSite=Lax`, hidden from scripts, and HTTPS-only when the session cookie is.
+- **The interface:** the page at `#/nextcloud`, which finishes the trip: it signs in, asks a new Nextcloud user for a username while sign-up is open, connects and opens profile settings, or says why not, offering *Try again* where going to Nextcloud again can mend it; and a *Nextcloud* section in profile settings, *Connected to Nextcloud as* the user's id with *Disconnect*, or *Connect to Nextcloud*, shown while Nextcloud sign-in is on or the account is connected. The refusals have words of their own.
+- **The manual:** *Signing in with Nextcloud*, on registering LMconman in Nextcloud, configuring it, Apache and the `Authorization` header, how people use it, and what LMconman keeps, from Z's other project's README and from R-017.
+
+**What the agent decided, for Z to keep or change:**
+
+- **Nextcloud is asked for nothing but who signed in**, and its token is dropped once that is known.
+- **The cookies' names are made from `auth.cookie_name`**, so that two LMconman on one host, whose cookies a browser shares across ports, keep them apart.
+- **A request to Nextcloud may take 15 seconds**, as in Z's other project.
+- **Profile settings show the *Nextcloud* section while Nextcloud sign-in is on, or the account is connected**, so that an account can disconnect after the administrator turns Nextcloud sign-in off.
+- **The account's "Signs in with" line says *Nextcloud*** without the user's id, which the *Nextcloud* section shows.
+
+**How it was checked.**
+
+- `tests/backend/test_signed.py`, 6 tests needing no database: a value back, another secret or purpose, a changed value or signature, an age passed, a time too far ahead, and anything else, garbage included.
+- `tests/backend/test_nextcloud.py`, 14 tests against the scratch database, with a made-up Nextcloud in `tests/backend/fake_servers.py` that exchanges each code once, for the made-up client only, and gives the profile only with `OCS-APIRequest: true`: the start and its cookie; a `state` wrong, from another browser, or too old; a refusal at Nextcloud told apart from a Nextcloud that fails or is unreachable; signing up with a username and no password, and the first account the admin; signing in, with the session cookie; sign-up closed; a username taken or invalid, the hand-off kept; a deactivated account; the hand-off's ten minutes; connecting and disconnecting; connecting without a session; one Nextcloud user to one account and one account to one Nextcloud user; Nextcloud kept while it is the only way in; and Nextcloud sign-in off.
+- Nine copies of the backend, each with one rule broken, fail those tests: the header dropped, any `state` taken, the cookies never cleared, the state cookie `Strict`, the client's secret not sent, the hand-off lasting for ever, connecting taken for signing in, the signature not checked, and the purpose left out of it.
+- `node --test tests/web/`: 41 tests, one of them new, on `#/nextcloud` and its `failed=`.
+- `dev/render/shots.py` turns Nextcloud sign-in on, with the made-up Nextcloud, and an authorize page of its own served beside the application; `--flows` goes through 45 steps, 8 of them new: connecting alex's account, signing in with it, a new Nextcloud user signing up, *Disconnect* refused as the only way in, sign-up closed, a refusal at Nextcloud, a Nextcloud user connected to another account, and disconnecting. Two copies of the interface, each with one rule broken, fail at their step: the username card shown with sign-up closed, and profile settings not redrawn after *Disconnect*. It renders 280 screens; the new ones are the username card, a refusal at Nextcloud, and profile settings at the *Nextcloud* section, and the sign-in card now has *Sign in with Nextcloud*. The agent looked at each in the four themes at both widths.
+- All 147 backend tests pass.
+
+**Found while checking, and fixed: a check that could not fail.** The flows first sent the browser to a made-up authorize page at LMconman's own address, which sent it straight back. A copy whose state cookie was `SameSite=Strict` passed them, so they could not tell whether the cookies survive the trip back from another site. Serving the page at `localhost:8644`, another site than `127.0.0.1:8644` to the browser, was not enough either: while the page redirected at once, the browser still counted the trip as begun on LMconman's page, and the `Strict` copy passed again. With the made-up page a page of its own, which sends the browser on by itself as a real Nextcloud's page does, the `Strict` copy fails at the first Nextcloud step, and the code as it is passes. The runner for that copy is in the agent's scratchpad.
+
+**Slips:** the Write tool turned the `\u00e9` escapes of a test into the character itself, as it had before (`the-frontend.md`); they were written back by an announced `sed` on that one line. The Edit tool then did the same to the escape in this very line as it was written; the ASCII check before handing over found it, and it was written back the same way.
+
+**Not checked:** a real Nextcloud, whose check is Z's, with a client Z registers and secrets the agent never sees; a Nextcloud behind Apache; and browsers other than Chromium. Z's server on 8642 has had the code since it reloaded with it, and shows *Sign in with Nextcloud* once `auth.nextcloud_login` is on in Z's configuration and the server is restarted.

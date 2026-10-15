@@ -1,7 +1,8 @@
 // Profile settings: one's own account, with its username, display name, role
-// and ways in; the password, with the checklist; the theme; signing out here
-// or everywhere else; giving up admin; and deleting the account, which its
-// username typed again enables. APP holds the account signed in; ON_CHANGE is
+// and ways in; the password, with the checklist; Nextcloud, connected or not,
+// while Nextcloud sign-in is on or the account is connected; the theme;
+// signing out here or everywhere else; giving up admin; and deleting the
+// account, which its username typed again enables. APP holds the account signed in; ON_CHANGE is
 // given the account as the backend gives it after a change.
 
 import { api } from "../api.js";
@@ -55,7 +56,7 @@ function account(app, onChange) {
   }, "Save");
   const ways = waysIn(app.me).map((way) => (way === "password"
     ? h("span", { class: "way" }, icon("key"), "Password")
-    : h("span", { class: "way" }, icon("nextcloud"), `Nextcloud, ${app.me.identities[way]}`)));
+    : h("span", { class: "way" }, icon("nextcloud"), "Nextcloud")));
   return section("Account", username.el, display.el,
     h("dl", { class: "facts" },
       h("dt", {}, "Role"), h("dd", {}, app.me.role === "admin" ? "Administrator" : "Member"),
@@ -90,6 +91,37 @@ function password(app, onChange) {
     }),
   }, has ? "Change password" : "Set a password");
   return section("Password", current?.el, fresh.el, rules.el, again.el, band.el, actions(go, note.el));
+}
+
+// Nextcloud: the Nextcloud user the account is connected to, with Disconnect;
+// or Connect to Nextcloud, which goes to Nextcloud and back.
+function nextcloudSection(app, onChange) {
+  const band = bandSlot();
+  const note = noteSlot();
+  const inner = h("div", { class: "stack" });
+  const disconnect = h("button", {
+    type: "button", class: "button",
+    onclick: () => busy(disconnect, async () => {
+      band.clear();
+      try {
+        onChange(await api("DELETE", "me/nextcloud"));
+        draw();
+        note.show("Disconnected from Nextcloud.");
+      } catch (error) {
+        band.show(refusal(error.key));
+      }
+    }),
+  }, "Disconnect");
+  function draw() {
+    const user = app.me.identities?.nextcloud;
+    inner.replaceChildren(...(user
+      ? [h("p", { class: "connected" }, icon("nextcloud"), h("span", {}, "Connected to Nextcloud as ", h("strong", {}, user))),
+        actions(disconnect)]
+      : [h("p", { class: "hint" }, "Connect this account to your Nextcloud account to sign in with Nextcloud as well."),
+        actions(h("a", { class: "button", href: "auth/nextcloud?link=1" }, icon("nextcloud"), h("span", {}, "Connect to Nextcloud")))]));
+  }
+  draw();
+  return section("Nextcloud", inner, band.el, note.el);
 }
 
 let themes = 0;
@@ -205,6 +237,8 @@ function deletion(app) {
 
 export function profilePanel(app, onChange) {
   return h("div", { class: "settings" }, h("div", { class: "settings-inner" },
-    account(app, onChange), password(app, onChange), theme(app, onChange), sessions(app),
+    account(app, onChange), password(app, onChange),
+    app.options.nextcloud_login || app.me.identities?.nextcloud ? nextcloudSection(app, onChange) : null,
+    theme(app, onChange), sessions(app),
     app.me.role === "admin" ? administrator(onChange) : null, deletion(app)));
 }

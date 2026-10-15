@@ -1,11 +1,18 @@
 // The page's address after the #: the view it names. Anything else is the
 // chat, which the page replaces with signing in while no one is signed in.
 
-export const VIEWS = ["sign-in", "sign-up", "chat"];
+export const VIEWS = ["sign-in", "sign-up", "nextcloud", "chat"];
 
 export function route(hash) {
   const name = (hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
   return VIEWS.includes(name) ? name : "chat";
+}
+
+// The key after failed= in the address, as the backend sends the browser back
+// from Nextcloud with it, or null.
+export function failedOf(hash) {
+  const match = /^#\/?nextcloud\?(?:.*&)?failed=([a-z_]+)(?:&|$)/.exec(hash || "");
+  return match ? match[1] : null;
 }
 
 // The conversation the address opens, #/chat/ID, or null for a new one.
