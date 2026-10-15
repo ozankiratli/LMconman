@@ -450,3 +450,67 @@ These four entries share a task and a method, given once here; each entry names 
 - **Not read:** the rest of the RFC and of both manuals; PKCE (RFC 7636); OpenID Connect; Nextcloud's source code.
 - **Cleared:** Not cleared, not needed.
 - **Not done:** 2026-10-14. The facts sought came from the Nextcloud sign-in of Z's other project, Z's own work, read at Z's go-ahead (`.claude/development-notes/the-backend.md`, 2026-10-14), all but a name to show, and Z chose to show the Nextcloud user id instead: *"Nextcloud user id can be shown in profile settings "Connected to Nextcloud as: userid" or something."*
+
+## R-029: neumorphism, the design Z's website is a fork of
+
+- **Named:** 2026-10-14
+- **Task:** the design credit in `SOURCES.md`. Z's website, whose theme LMconman's look follows, is a fork of this project (Z, 2026-10-14), and its entry there names the project's license and author as the project gives them.
+- **Source:** github.com/longpdo/neumorphism, as it reads on the day of the read: its license file, and the top of its README, at the commit its default branch is at, recorded with the read. If the repository has moved, that is reported to Z before anything is read.
+- **Facts sought:** the license's name, and the copyright line or author's name the project gives.
+- **Not read:** its code, the rest of its README, and anything else in the repository.
+- **Cleared:** 2026-10-14
+- **Done:** 2026-10-15.
+  - **What was read:** the repository answered at its address, with `longpdo/neumorphism` as its name, so it had not moved; its default branch, `master`, was at commit `1b59a4a860c1f4e0d9cab1a73780b595ae26e866`. At that commit, raw: `LICENSE`, 1,074 bytes, SHA-256 `8901a9122f791ca46d6ec8616798455afdfd049c72f9aac18eb4b4fdba74959f`, read whole; and `README.md`, 7,810 bytes, SHA-256 `fc605fe98a54ca3657c730b87f387f88d64f96a3aac0d1bb5fb38d372c843dff`, whose headings were listed to find the top's end, and of which only lines 1 to 17 were read, up to its first second-level heading.
+  - **What was found:** the license is the MIT License, *"Copyright (c) 2020 Long Do"*; GitHub reports it as MIT too. The README's top describes the project as a *"Neumorphism designed Jekyll theme for personal websites, portfolios and resumes."*
+  - **Where it went:** `SOURCES.md`, under *Design*.
+
+## R-030: neumorphism's design, compared with Z's website
+
+- **Named:** 2026-10-15
+- **Task:** the design credit in `SOURCES.md`, written honestly. Z, 2026-10-15: *"For design, I think I'll let you read the original project's design compare it to my website and write it honestly. Because I took the idea and made a lot of changes. Some of the design is purely mine."* So the credit says which of the parts LMconman follows came from neumorphism and which are Z's own: the neutral colors, the raised and pressed depth, and the motion.
+- **Source:** github.com/longpdo/neumorphism at commit `1b59a4a860c1f4e0d9cab1a73780b595ae26e866`, the one R-029 read: its list of files, by name; then, of those, only the stylesheets that define its colors, its raised and pressed shadows, and its transitions and animations, and any script that animates, read for those definitions. Z's website, Z's own work, is read for the same parts at Z's request; it is outside this log's rule and named only in the project log.
+- **Facts sought:** the colors the theme defines, by value; how a raised and a pressed element are drawn: the shadows' offsets, blur and colors, and the fill's gradient and angle; and its transitions and animations: durations, curves, what appears fading in, the preloader, and the menu on a phone.
+- **Not read:** the theme's pages and their content, its layouts and includes except where they define those parts, its images, its build configuration, the rest of its README, and anything else in the repository.
+- **Cleared:** 2026-10-15
+- **Done:** 2026-10-15.
+  - **What was read, of neumorphism:** its list of files at the commit, by name, images and fonts left out. Its own design is in two files; the rest is its pages, data, and the libraries it carries, AOS, particles.js and jQuery, which were not opened. Fetched raw at the commit: `_sass/main.scss`, 14,737 bytes, SHA-256 `b05ce0c42d66f5118a0062e04c4898aceb2ae8fb6d9c178963799ba1831b039f`, of which a search printed the lines defining colors, shadows, gradients, transitions and animations, and lines 14 to 30 and 104 to 200 were read, its colors, its raised and pressed elements and its preloader; and `_js/app.js`, 2,986 bytes, SHA-256 `87774bf9281b84250541892086933d513b7a8171c096796b9f31fb35a79a72b9`, read whole. Of its layout and includes, fetched raw, only their `data-aos` attributes were printed.
+  - **What was found, of neumorphism:** a dark theme alone: the page `rgba(43, 45, 47, 1)`, white text, and `#ff073a` as the primary color. A raised button is a 145-degree gradient, from `rgba(100, 100, 105, 0.15)` at 15% to `rgba(33, 33, 33, 0.4)` at 80%, with a light shadow up and to the left, `-4px -3px 2px rgba(250, 250, 250, 0.13)`, and a dark one down and to the right, `4px 4px 2px rgba(0, 0, 0, 0.4)`. Pressed, the gradient runs the other way at 150 degrees, with shadows outside and inside. Cards have inset shadows, and a large card outer ones of 5 px. Links ease over `0.2s ease-in-out`; the landing page's icons animate on `cubic-bezier(0.42, 0, 0.58, 1)`; the preloader is four squares going round a square on `spin 2s ease infinite`; and AOS animates on scrolling, `duration: 600` and `easing: 'ease-in-sine'`, with `fade-down` on one element and zooms on the rest.
+  - **What was read, of Z's website, at Z's request:** its files listed by name; `_sass/_variables.scss`, `_sass/_theme.scss`, `_sass/_animations.scss` and `_sass/_preloader.scss` whole; the lines of `_sass/_general.scss`, `_sass/_menu.scss` and `_sass/_landing.scss` defining transitions and animations; and `AOS.init` and the preloader in `_js/app.js`.
+  - **What was found, of Z's website:** the palette is Z's own: the dark blue page `rgba(37, 42, 52, 1)`, the grays and blues `#485266`, `#6c7b99` and `#90a4cc`, the off-whites `#eaeaea` and `#aeaeae`, the yellow `#ffd166`, and greens and blues of Z's choosing; none of neumorphism's colors is in it. The depth keeps neumorphism's construction, the 145-degree raised fill and the 150-degree pressed one, the light shadow up and to the left and the dark one down and to the right, with Z's colors and a far finer recipe: shadows one pixel out with a one-pixel blur, in black and translucent light blue, over fills of translucent grayblue and darkblue. The links' `0.2s ease-in-out`, the landing page's curve, and AOS's settings are neumorphism's, unchanged. Not in neumorphism, and added in Z's website: keyframes for a fade-in from 20 px above, a drop and a slide, with an `.animated` class; a menu that slides down; and the preloader's squares made hexagons in Z's colors. Where the keyframes come from was not read; the agent's recollection, not a read, is that their names follow the library animate.css, which goes to Z.
+  - **Where it went:** `SOURCES.md`, under *Design*.
+
+## R-031: llama.cpp's server README, on the router and on images
+
+- **Named:** 2026-10-15
+- **Task:** finding out what a model can do, which Z chose on 2026-10-15 (*"A + B is the right design."*, `.claude/development-notes/the-backend.md`): what llama.cpp's router reports for each model it serves, and what the server answers when a request carries an image for a model that reads none, so that a test with an image counts only where it can fail. R-023 left the router's section unread.
+- **Source:** `tools/server/README.md` in github.com/ggml-org/llama.cpp at commit `f072b103714dfa1eee531f80b24512faf38e3dd2`, the build Z runs, which R-023 read: its headings, listed to find the sections; then only the section on serving several models with the router, and the section on multimodal input, each printed to its end and no further.
+- **Facts sought:** in router mode, what `GET /v1/models` gives for each model, `architecture.input_modalities` and `meta` among it, for a model loaded and one not; whether `GET /props`, or another address, gives a model's context window when the server serves several; how the router names a model; and what the server answers to a chat request with an image for a model that reads none.
+- **Not read:** the rest of the README; the server's source code.
+- **Cleared:** 2026-10-15
+
+## R-032: animate.css, for the fade-in in Z's website
+
+- **Named:** 2026-10-15
+- **Task:** the design credit in `SOURCES.md`. R-030 found in Z's website an `.animated` class and the keyframes of a fade-in from 20 px above, `fadeInDown`, which are not in neumorphism, and whose naming the agent recalls, not from a read, as the library animate.css's. Z: *"If name and the code matches enough the credit can go."* So this read compares them, and the credit goes to animate.css if they match.
+- **Source:** github.com/animate-css/animate.css, as it reads on the day of the read: its tags, listed by name; then, in the stylesheet of the earliest tag of each major version, only its `.animated` rule and its `fadeInDown` keyframes; and the license file at the tag whose rule and keyframes match Z's website's, if one does. If the repository has moved, that is reported to Z before anything is read.
+- **Facts sought:** whether a release's `.animated` rule and `fadeInDown` keyframes match Z's website's, by name and by value: the duration, the fill mode, and the fade from 20 px above; which release that is; and its author and license.
+- **Not read:** any other animation, and anything else in the repository.
+- **Cleared:** 2026-10-15
+- **Done:** 2026-10-15.
+  - **What was read:** the repository answered at its address as `animate-css/animate.css`, so it had not moved; GitHub reports its license as `NOASSERTION`. Its tags, listed by name; the earliest of each major version are `v2.0`, `3.0.0` and `4.0.0.alpha-1`. Fetched raw at each, `animate.css`: at `v2.0`, 59,138 bytes, SHA-256 `6adbd3bd9509de6c8d53d9ce6892efdb165d3dc0a62ab4161326505873059c7d`; at `3.0.0`, 56,860 bytes, SHA-256 `66697924ef413db0d80cf411cac71b0e125651ae9c34a4d7b7b6eb35b13a7707`; at `4.0.0.alpha-1`, nothing at that path. A script printed only the `.animated` rule and the unprefixed `fadeInDown` keyframes of each. The files at `3.0.0` and at `v2.0` were then listed by name, to find a license file.
+  - **What was found:** at `v2.0` and at `3.0.0` alike, `.animated` sets `animation-duration: 1s` and `animation-fill-mode: both`, and `fadeInDown` runs from `opacity: 0` at `translateY(-20px)` to `opacity: 1` at `translateY(0)`: the names and values of Z's website's, whose prefixes, `-webkit-` beside the unprefixed property, are those of `3.0.0`. They match. Neither release has a license file.
+  - **Left open:** the license and author of the release matched, which goes to Z; R-033 proposes reading what the release itself states of them.
+  - **Where it went:** `SOURCES.md`, under *Design*, without a license or author until R-033.
+
+## R-033: animate.css 3.0.0, the license and author it states
+
+- **Named:** 2026-10-15
+- **Task:** the credit to animate.css in `SOURCES.md`. R-032 found that Z's website's fade-in matches releases `v2.0` and `3.0.0`, neither of which has a license file.
+- **Source:** github.com/animate-css/animate.css at tag `3.0.0`: the opening comment of `animate.css`, the lines before its first rule; and the lines of `README.md` that name a license, a copyright or an author, found by a search that prints those lines only.
+- **Facts sought:** the license the release states, and its author or copyright holder.
+- **Not read:** the rest of the stylesheet and of the README, and anything else in the repository.
+- **Cleared:** 2026-10-15
+- **Done:** 2026-10-15.
+  - **What was read:** of `animate.css` at `3.0.0`, the copy R-032 fetched, the line numbers where its comments open and close and its rules start were listed first; its first line is `@charset "UTF-8";`, and its opening comment, lines 4 to 15, was read, up to the first rule, on line 17. `README.md` at `3.0.0` was fetched raw, 2,389 bytes, SHA-256 `d9d9bc2ef8ec67ed5d5bf79c54920fda19e9fb40afb586d9be6db8997c0984e7`, and a search printed only its lines naming a license, a copyright or an author: lines 61 and 62.
+  - **What was found:** the stylesheet's comment names *"Animate.css - http://daneden.me/animate"*, says *"Licensed under the MIT license"*, and gives *"Copyright (c) 2013 Daniel Eden"* with the MIT License's text. The README's section *License* says *"Animate.css is licensed under the MIT license."* It names no author.
+  - **Where it went:** `SOURCES.md`, under *Design*.

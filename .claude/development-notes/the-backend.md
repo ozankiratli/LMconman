@@ -327,3 +327,16 @@ Z, on signing the cookies: *"hmac vs itsdangerous. hmac is fine."*
 **Slips:** the Write tool turned the `\u00e9` escapes of a test into the character itself, as it had before (`the-frontend.md`); they were written back by an announced `sed` on that one line. The Edit tool then did the same to the escape in this very line as it was written; the ASCII check before handing over found it, and it was written back the same way.
 
 **Not checked:** a real Nextcloud, whose check is Z's, with a client Z registers and secrets the agent never sees; a Nextcloud behind Apache; and browsers other than Chromium. Z's server on 8642 has had the code since it reloaded with it, and shows *Sign in with Nextcloud* once `auth.nextcloud_login` is on in Z's configuration and the server is restarted.
+
+## Added 2026-10-15, against `79e11a0`: finding out what models can do
+
+Asked how what a model can do is set, and whether it could be more automatic, the agent listed three ways to fill in what servers leave unreported: A, a *Find out* button for each connection, which tests each thing not reported with the smallest real request; B, reading more of what servers already report, starting with llama.cpp's router; and C, guessing from models' names. Z: *"A + B is the right design."*
+
+**What the agent proposes, to settle before building:**
+
+- **Find out**, on a connection's models, after a confirmation saying that each test loads the model on its server: for each model, and each of chat, images and speech its server did not report, the smallest request that does it: a reply of one token; the same with an image of one pixel; and half a second of silence to the transcription address.
+- **A test that succeeds records Yes, as found by testing**, kept apart from what the server reported and from what the admin set, and shown as such. One that fails changes nothing, and shows the server's answer for the admin to judge.
+- **An image test counts only where the server is known to refuse an image a model cannot read**, since a server that drops it would pass any model. R-031 asks what llama.cpp does.
+- **Never on the scheduled refresh**, since testing loads models, which can push out a model in use.
+- **B begins with llama.cpp's router**, where chat and the window go unreported: what it reports for each model, from R-031.
+- **The database keeps what testing found** in three new columns beside the reported and the set ones, so `lmcm_db` takes a rebuild, which is Z's.

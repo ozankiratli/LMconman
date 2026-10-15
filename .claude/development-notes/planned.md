@@ -55,4 +55,4 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 Under Z's rule these are not pending. They are listed so that when the work reaches them, the agent asks again rather than assuming either way. Twice, on Ollama's window and on port 8644, Z said afterwards that silence had meant the proposal was plainly right; so when the work reaches one of these, the agent asks again plainly, rather than taking silence either way.
 
-None at present.
+- **`CLAUDE.md`'s line that `SOURCES.md` lists what was learned from each source**, which since Z's rule of 2026-10-15 lives in the reading-log entries `SOURCES.md` points to: whether to change the line to match. Raised 2026-10-15.
