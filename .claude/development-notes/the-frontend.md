@@ -212,3 +212,74 @@ Z looked at the chat on 8642, with the configuration for the bare port, and in a
 - The tool's page first said it was secure whatever it was told: a script added for new documents runs only once the page's domain is enabled in the DevTools protocol, which a test in the agent's scratchpad showed.
 
 **Not checked:** a browser other than Chromium, Safari above all, whose recordings are MP4; a real microphone, phone or speech server; an image the browser must convert, since only PNGs were chosen; and the upload of a large image.
+
+## Added 2026-10-14, against `5b5210e`: stage 4, profile and administration, started
+
+Z committed images and speech, changed the error red (`the-palette.md`), and: *"Stage 4."* The stage is profile settings and the admin's screens, as `the-interface.md` draws them. Its checklist, as the agent set it at the start:
+
+1. Carry the icons the stage uses from R-025's fetch, each checked against its recorded hash.
+2. Profile settings, opened from one's own name at the sidebar's foot: the account, with its username, display name, role and ways in; the password, with the checklist; the theme; signing out here and everywhere else; giving up admin; and deleting one's own account behind its confirmation.
+3. Administration, for an admin, in two tabs. *Users*: the sign-up switch, creating an account with a first password, and the accounts with their role, ways in and status, made admin, reset, deactivated and deleted. *Connections*: the connections with their last check, *Refresh* for every one, a connection's editor with *Check* and *Save*, removing one behind its confirmation, and its models, with what each can do and its window, as the server reported them or as the admin sets them.
+4. What the backend does not have yet is left out, and said so in this note: linking Nextcloud, and exporting and importing chats.
+5. Render every new screen in the four themes at both widths, and go through each action by the page's own controls, against made-up servers.
+6. A pass over every comment the stage added.
+7. The records: the log, this note, `planned.md`, `the-interface.md` where the design is followed differently, and `SOURCES.md`.
+
+## Added 2026-10-14, against `5b5210e`: stage 4 built
+
+**Built:** profile settings in `lmconman/web/js/views/profile.js`; administration in `views/admin.js`, with its *Connections* tab in `views/connections.js`, whose *Refresh all* checks every connection at once, as Z decided on 2026-10-12 (`the-interface.md`); how these screens put things in words in `describe.js`; in `chat.js`, the screens at `#/profile`, `#/admin`, `#/admin/users` and `#/admin/connections` beside the list, and the sidebar's foot with *Administration* for an admin and one's own name opening profile settings; `panelOf` in `routes.js`, which names every screen beside the list; a switch, a settings section and a line saying what an action did in `ui.js`; drawing the view again in `app.js`; and the refusals' words. The four icons the stage uses were carried from R-025's fetch, each checked against its recorded hash. `SOURCES.md` needed no change, as it names no icon.
+
+Z, while it was built: *"We also need a light dark theme button at the top."* So the stage also has a light and dark button in the top bar, with the button's theme in `theme.js` and the sun and moon icons carried as the others were. After the first renders, Z: *"align the theme button to right and display the Text "Administration" etc centered."*, and then: *"Only the phone screens were a problem I think"*. On a phone, the top bar of *Transcribe*, profile settings and administration now has the menu button at its left, the title in its middle and the light and dark button at its right edge; at a desktop's width it is as it was, the title at the left and the button at the right.
+
+**What the agent decided, for Z to keep or change:**
+
+- **The light and dark button** is a sun in a dark theme and a moon in a light one: in the chat's top bar beside the conversation settings, and at the right of the other screens' top bars. It switches the account's theme between dark and light and keeps high contrast; following the device, it gives the theme the device is not showing, and the account then keeps that theme instead of following the device.
+- **Profile settings** has a display name beside the username, which the backend allows and the design did not draw, and an *Administrator* section, for an admin, holding *Give up admin*, which the design had no place for. Linking Nextcloud, and exporting and importing chats, are left out until the backend has them.
+- **A username is lowercased as it is typed**, in profile settings and when the admin creates an account, as on the sign-up screen.
+- **Changing the password says the other sessions are signed out**, as the backend does.
+- **Make admin asks first**, in a dialog of the confirmations' form saying what the role does and that only they can give it up; it is offered for an active member. The design's *edit* is not built: the backend has no route for an admin to change another account.
+- **One's own row in the accounts list links to profile settings** in place of actions; another admin's row offers only *Reset password*, as the database refuses deactivating or deleting an admin account.
+- **A connection's *Check* tries the editor's values and records nothing; *Save* saves them and checks the connection**, so that its models are listed at once.
+- **A key typed replaces the saved one, and a box removes it.** The key is never shown.
+- **What each model can do is a choice of three:** what the server reported (*Yes, reported*, *No, reported* or *Not reported*), *Yes* or *No*. The window is a number, its placeholder the window reported. Each change is saved as it is made, each after the one before it, as the backend takes all four values at once.
+- **Leaving administration after a change that may change the models draws the chat again**, so that the picker lists the models as they now are.
+- **Administration, opened by one who is not an admin, is profile settings**, the address changed to match.
+
+**How it was checked.**
+
+- `node --test tests/web/`: 40 tests, 6 of them new: the light and dark button's theme (2), and how these screens put things in words (4). The test of *Transcribe*'s address became one of every screen beside the list.
+- Eight copies of the stage's helpers, each with one rule broken, fail the Node tests, each at the test for its rule: high contrast dropped by the button; the device's setting ignored; a tab after a screen other than administration; *models* for one model; a deactivated account shown as having to change its password; the change left out of a model's settings; the server's yes and no swapped; and a model left to its server shown as set to *No*.
+- `dev/render/shots.py` renders 248 screens; the new ones are profile settings at its top and at its end, deleting one's account, giving up admin as the only admin, the users at their top and at the accounts, resetting a password, the connections, a connection's models, and removing a connection, each in the four themes at both widths. The agent looked at each sheet of four.
+- `--flows` goes through 37 steps, 15 of them new, each checked against what the backend stored: the light and dark button; the display name and the username; the theme chosen in profile settings; a wrong current password refused and the password changed, ending the other sessions; *Sign out everywhere else*; giving up admin as the only admin refused; the sign-up switch, and two accounts created; a weak reset refused and a strong one set, and *Make admin*; an account deactivated, reactivated and deleted; *Check* unreachable and then found, and *Save*; two changes to a model at once, and the picker after leaving administration; *Refresh all*, and a connection removed; a key the server refuses, the key saved and removed; giving up admin with another admin, after which administration opens profile settings; and deleting one's own account.
+- Seven copies of the stage's views, each with one rule broken, fail the flows at the step for it: a model's changes not waiting for each other; the chat not drawn again after administration; administration shown to one who is not an admin; giving up admin as the only admin not refused; *Delete my account* enabled before the username is typed; the theme chosen in profile settings not stored; and a key never removed.
+- All 127 backend tests pass, the agreement test now covering the six icons.
+
+**Found by rendering, and fixed:**
+
+- The connection editor's two timeouts were uneven, the rule for an even row overridden by the general one, which came later in the file with the same weight.
+- A model's choices were clipped at a desktop's width, *As the server says: not known* cut to *As the serve*, and squeezed to nothing on a phone. The choices now read *Yes, reported*, *No, reported* and *Not reported*, and keep their width; on a phone the table scrolls sideways.
+- The accounts list sized its columns row by row, so the role chips did not line up and *Must change password* broke onto a second line. The rows now share the list's columns.
+- In one theme of four, a shot was taken a frame before its scroll was drawn; the tool now waits two frames after a scroll.
+
+**Found by reading, and fixed before anything ran:** two changes to a model made in quick succession could each be built from the model as it was before either, the second undoing the first. Changes now wait for each other. The flow first made its two changes in two round trips, which could never show the race; it now makes them at once, and the copy without the wait fails it.
+
+**Found while checking, and not explained:** of the twelve runs of the flows during this stage, the copies with a rule broken included, one failed at the second stage's *Stop*: the page said the reply stopped, and the conversation as stored did not hold the stopped reply. The page reads the conversation again up to eight times, 250 ms apart, before saying so, so the backend took longer than that to store it, or did not store it. The next run passed. Repeated 70 times, 40 in new conversations and 30 in one whose model was switched before each, as the flow does, every stopped reply was stored within 24 to 602 ms and shown. Nothing was changed for it. The script that repeats it is in the agent's scratchpad.
+
+**Slips and corrections on the way:**
+
+- The flows as first written, before they ran, shared one session between the page and the checks, so the steps that end the other sessions would have ended the checks' own; took the theme before the button was pressed to be dark; reloaded the page where the step was to show the chat drawn again without one; and named a constant that did not exist. Each was fixed before the first run.
+- Reading the users tab again after an action wiped the line saying what the action did; only the accounts list is read again now.
+
+**Not checked:** a browser other than Chromium; an account signed in through Nextcloud, whose ways in the screens draw; a real model server's models, or more models than the made-up servers list; and scrolling the models table sideways by touch.
+
+**Raised again, plainly:** the agent proposed on 2026-10-11 a line under the field of *Delete my account* saying what enables the button, such as *Type alex to enable*, so that the button's state does not rest on its look alone, which in dark HC is nearly that of an enabled button. It is not built.
+
+## Added 2026-10-14, against `5b5210e`: the delete dialog's line and button, and the *Stop* failure deferred
+
+Z: *"Type alex to enable is a good idea. How about "delete profile" gray when disabled and red when enabled. Let's defer the failure to end of development? It doesn't look like it will affect the other parts."*
+
+**Built:** the field of the dialog that deletes one's own account has the line *Type alex to enable.* under it, with the account's own username, tied to the field as its description. A destructive button while disabled now takes a gray of its own, `--disabled-danger-fill` with `--disabled-danger-text`, and is red once enabled. Only this dialog has a destructive button that can be disabled. In the standard themes the gray is the disabled control's, which was gray already; in high contrast it is new, and its values are in `the-palette.md`.
+
+**How it was checked:** the web tests, among them the one that holds `themes.css` to what the palette script writes, pass. `dev/render/shots.py` renders the dialog before and after the username is typed, now 256 screens; the agent looked at both in the four themes at both widths: the line under the field, the button gray in each theme, red once the name is typed. `--flows` checks that the field's description is the line with the account's username, and goes through all 37 steps; a copy of the view without the line fails at that step.
+
+**Deferred by Z to the end of development:** the failure at *Stop* recorded above, not reproduced and not explained.

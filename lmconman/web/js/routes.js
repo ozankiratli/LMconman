@@ -14,8 +14,12 @@ export function conversationOf(hash) {
   return match ? Number(match[1]) : null;
 }
 
-// Whether the address is the Transcribe screen's, #/transcribe, which the
-// chat's view shows beside its list.
-export function isTranscribe(hash) {
-  return /^#\/?transcribe$/.test(hash || "");
+// The screen the address shows beside the list in place of a conversation:
+// { name: "transcribe" } for #/transcribe, { name: "profile" } for #/profile,
+// and { name: "admin", tab } for #/admin, #/admin/users and
+// #/admin/connections, TAB "users" or "connections"; null for a conversation.
+export function panelOf(hash) {
+  const match = /^#\/?(transcribe|profile|admin)(?:\/(users|connections))?$/.exec(hash || "");
+  if (!match || (match[2] && match[1] !== "admin")) return null;
+  return match[1] === "admin" ? { name: "admin", tab: match[2] || "users" } : { name: match[1] };
 }

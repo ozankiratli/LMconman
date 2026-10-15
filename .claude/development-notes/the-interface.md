@@ -265,3 +265,14 @@ Z: *"Let's build confirmation dialogs. We should defer last two for after everyt
 ## Added 2026-10-12, against `b2b18b1`: refreshing the models
 
 The agent pointed out, while building the connections in the database, that only an admin's session could record a check, so the model lists could not be refreshed without an admin signed in. Z: *"Let's set up a cronjob (every 30 mins), and put a button on the admin panel for faster refresh."* So the models of every connection are refreshed every 30 minutes by a job that cron runs, and the *Connections* tab of the admin panel gets a button that refreshes every connection at once, beside each connection's *Check*. Neither is built yet: both need the backend's code that talks to the model servers. The database's side is in `the-database.md`.
+
+## Added 2026-10-14, against `5b5210e`: where the fourth stage follows the design differently
+
+The frontend's fourth stage, in `the-frontend.md`, builds profile settings and the admin interface as drawn above, with these differences:
+
+- **Profile settings** has a display name beside the username, and, for an admin, an *Administrator* section holding *Give up admin*. The *Nextcloud* and *Your chats* sections are not built, as the backend has neither linking nor export and import yet.
+- **The accounts' actions** are *Make admin*, for an active member, behind a confirmation of the dialogs' form; *Reset password*; *Deactivate* or *Reactivate*; and *Delete*. The drawn *edit* is not built, as the backend has no route for an admin to change another account. One's own row links to profile settings, and another admin's offers only *Reset password*.
+- **The key** is a field whose line says a key is saved and that a key typed replaces it, with a box that removes it, in place of *Replace*.
+- **What a model can do** is, for each of chat, images and speech, a choice of what the server reported (*Yes, reported*, *No, reported* or *Not reported*), *Yes* or *No*; the window's placeholder is the window reported.
+- **The top bar has a light and dark button**, which the design did not draw. Z: *"We also need a light dark theme button at the top."* On a phone, the top bars of the screens beside the list have their title in the middle and the button at the right edge. Z: *"align the theme button to right and display the Text "Administration" etc centered."*, and *"Only the phone screens were a problem I think"*.
+- **The dialog that deletes one's own account** has the line the agent proposed above, under its field, with the account's username: *Type alex to enable.* Its button is gray while disabled and red once enabled, in every theme. Z: *"Type alex to enable is a good idea. How about "delete profile" gray when disabled and red when enabled."* The gray is in `the-palette.md`.

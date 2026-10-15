@@ -4,6 +4,18 @@
 export const THEMES = ["device", "dark", "light", "dark-hc", "light-hc"];
 const KEY = "lmconman.theme";
 
+// Whether THEME shows dark; DEVICE_DARK, whether the device asks for dark.
+export function isDark(theme, deviceDark) {
+  return theme === "device" ? deviceDark : theme.startsWith("dark");
+}
+
+// The theme the light and dark button makes of THEME: light for dark and dark
+// for light, high contrast kept; following the device, the one it is not
+// showing.
+export function flipped(theme, deviceDark) {
+  return `${isDark(theme, deviceDark) ? "light" : "dark"}${theme.endsWith("-hc") ? "-hc" : ""}`;
+}
+
 export function applyTheme(theme) {
   const chosen = THEMES.includes(theme) ? theme : "device";
   document.documentElement.dataset.theme = chosen;

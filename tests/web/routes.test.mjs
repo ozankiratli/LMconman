@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { conversationOf, isTranscribe, route } from "../../lmconman/web/js/routes.js";
+import { conversationOf, panelOf, route } from "../../lmconman/web/js/routes.js";
 
 test("each view is named after the #", () => {
   assert.equal(route("#/sign-in"), "sign-in");
@@ -30,8 +30,14 @@ test("a conversation is opened by its number after #/chat/", () => {
   }
 });
 
-test("the Transcribe screen is #/transcribe, within the chat's view", () => {
-  assert.equal(route("#/transcribe"), "chat");
-  assert.deepEqual(["#/transcribe", "#transcribe"].map(isTranscribe), [true, true]);
-  assert.deepEqual(["", "#/chat", "#/transcribe/1", "#/transcriber"].map(isTranscribe), [false, false, false, false]);
+test("Transcribe, profile and administration are screens within the chat's view", () => {
+  for (const hash of ["#/transcribe", "#/profile", "#/admin", "#/admin/connections"]) assert.equal(route(hash), "chat", hash);
+  assert.deepEqual(panelOf("#/transcribe"), { name: "transcribe" });
+  assert.deepEqual(panelOf("#profile"), { name: "profile" });
+  assert.deepEqual(panelOf("#/admin"), { name: "admin", tab: "users" });
+  assert.deepEqual(panelOf("#/admin/users"), { name: "admin", tab: "users" });
+  assert.deepEqual(panelOf("#/admin/connections"), { name: "admin", tab: "connections" });
+  for (const hash of ["", "#/chat", "#/chat/1", "#/transcribe/1", "#/transcriber", "#/profile/users", "#/admin/other"]) {
+    assert.equal(panelOf(hash), null, hash);
+  }
 });

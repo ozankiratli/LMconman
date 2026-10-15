@@ -83,7 +83,7 @@ Z = dict(
     yellow="#ffd166", darkblue="#252a34", grayblue="#485266", lightblue="#6c7b99",
     lighterblue="#90a4cc", lesswhite="#eaeaea", lesserwhite="#aeaeae", white="#ffffff",
     darkcoral="#904747", brandblue="#145da6", summergreen="#89d652",
-    red_dark="#e00000", red_light="#a80000",
+    red="#a80000",
 )
 
 TITLE_FONT = {"name": "Source Serif Pro Bold Italic", "file": "SourceSerifPro-BoldIt.ttf"}
@@ -138,9 +138,10 @@ def theme(dark, hc):
     t["reasoning"] = fit(Z["lilac"], grounds, text_t, lighten)
     t["model_label"] = fit(Z["coral"] if dark else Z["darkcoral"], grounds, text_t, lighten)
     # An error is a red band with white text: the band darkens until white on it
-    # meets the text target.
-    t["error"] = walk(Z["red_dark"] if dark else Z["red_light"],
-                      lambda c: cr("#ffffff", c) >= text_t, False)
+    # meets the text target. Every theme starts from the light themes' dark red,
+    # as Z decided on 2026-10-14: "One change for the error red let's use the
+    # dark red in light mode for all themes."
+    t["error"] = walk(Z["red"], lambda c: cr("#ffffff", c) >= text_t, False)
     t["on_error"] = "#ffffff"
     t["meter"] = fit(Z["brandblue"], grounds, text_t, lighten)
     t["hover_border"] = fit(Z["pink"], grounds, ui_t, lighten)
@@ -177,6 +178,19 @@ def theme(dark, hc):
     t["disabled_fill"] = t["surface2"]
     t["disabled_text"] = t["muted"]
     t["disabled_border"] = t["border_strong"] if hc else t["border"]
+    # A destructive button while it is disabled is gray, and red once enabled, as Z
+    # decided on 2026-10-14: "How about "delete profile" gray when disabled and red
+    # when enabled." The standard themes' disabled control is gray already. In high
+    # contrast it is near the page, so there the gray is Z's grayblue under the
+    # dark theme's text and Z's lesserwhite under the light one's, each walked away
+    # from the text until the text on it meets the text target.
+    if hc:
+        t["disabled_danger_fill"] = walk(Z["grayblue"] if dark else Z["lesserwhite"],
+                                         lambda c: cr(t["text"], c) >= text_t, not dark)
+        t["disabled_danger_text"] = t["text"]
+    else:
+        t["disabled_danger_fill"] = t["disabled_fill"]
+        t["disabled_danger_text"] = t["disabled_text"]
     t["brand_lm"] = fit(Z["brandblue"], grounds, text_t, lighten)
     t["brand_con"] = fit(Z["summergreen"], grounds, text_t, lighten)
     t["brand_man"] = t["text"]
@@ -262,6 +276,8 @@ if __name__ == "__main__":
                 note = f"{cr(v, t['error']):5.2f} on the band"
             elif k == "disabled_text":
                 note = f"{cr(v, t['disabled_fill']):5.2f} on disabled"
+            elif k == "disabled_danger_text":
+                note = f"{cr(v, t['disabled_danger_fill']):5.2f} on its gray"
             elif k == "error":
                 note = f"band vs page {min(cr(v, g) for g in grounds):5.2f}"
             else:

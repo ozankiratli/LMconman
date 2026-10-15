@@ -22,11 +22,13 @@
 .icon-eye { --icon: url("vendor/tabler-icons/outline/eye.svg"); }
 .icon-eye-off { --icon: url("vendor/tabler-icons/outline/eye-off.svg"); }
 .icon-file-music { --icon: url("vendor/tabler-icons/outline/file-music.svg"); }
+.icon-key { --icon: url("vendor/tabler-icons/outline/key.svg"); }
 .icon-lock { --icon: url("vendor/tabler-icons/outline/lock.svg"); }
 .icon-login-2 { --icon: url("vendor/tabler-icons/outline/login-2.svg"); }
 .icon-logout { --icon: url("vendor/tabler-icons/outline/logout.svg"); }
 .icon-menu-2 { --icon: url("vendor/tabler-icons/outline/menu-2.svg"); }
 .icon-microphone { --icon: url("vendor/tabler-icons/outline/microphone.svg"); }
+.icon-moon { --icon: url("vendor/tabler-icons/outline/moon.svg"); }
 .icon-pencil { --icon: url("vendor/tabler-icons/outline/pencil.svg"); }
 .icon-photo { --icon: url("vendor/tabler-icons/outline/photo.svg"); }
 .icon-player-stop { --icon: url("vendor/tabler-icons/outline/player-stop.svg"); }
@@ -34,10 +36,14 @@
 .icon-plus { --icon: url("vendor/tabler-icons/outline/plus.svg"); }
 .icon-refresh { --icon: url("vendor/tabler-icons/outline/refresh.svg"); }
 .icon-send { --icon: url("vendor/tabler-icons/outline/send.svg"); }
+.icon-server { --icon: url("vendor/tabler-icons/outline/server.svg"); }
 .icon-settings { --icon: url("vendor/tabler-icons/outline/settings.svg"); }
+.icon-sun { --icon: url("vendor/tabler-icons/outline/sun.svg"); }
 .icon-trash { --icon: url("vendor/tabler-icons/outline/trash.svg"); }
 .icon-upload { --icon: url("vendor/tabler-icons/outline/upload.svg"); }
+.icon-user { --icon: url("vendor/tabler-icons/outline/user.svg"); }
 .icon-user-plus { --icon: url("vendor/tabler-icons/outline/user-plus.svg"); }
+.icon-users { --icon: url("vendor/tabler-icons/outline/users.svg"); }
 .icon-wave-sine { --icon: url("vendor/tabler-icons/outline/wave-sine.svg"); }
 .icon-x { --icon: url("vendor/tabler-icons/outline/x.svg"); }
 

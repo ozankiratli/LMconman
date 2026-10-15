@@ -31,6 +31,12 @@ const app = {
       app.go("#/sign-in");
     }
   },
+  // Draws the view again, from what the backend now holds.
+  redraw() {
+    current?.leave?.();
+    current = null;
+    show();
+  },
 };
 
 // The account signed in, or null when no one is.

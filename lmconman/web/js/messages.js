@@ -35,6 +35,22 @@ const WORDS = {
   language_invalid: "A language is two lowercase letters, such as en or de.",
   microphone_insecure: "The microphone works only when LMconman is served over HTTPS.",
   microphone_refused: "LMconman may not use the microphone. Allow it in the browser's settings for this page.",
+  current_password_wrong: "The current password is not right.",
+  display_name_invalid: "A display name is 1 to 100 characters.",
+  last_admin: "You are the only administrator. Make another account an admin first.",
+  confirmation_mismatch: "That is not this account's username.",
+  not_admin: "Only an administrator can do that.",
+  not_self: "Your own account is changed in your profile settings.",
+  admin_account: "An administrator's account cannot be deactivated or deleted. They give up the role first.",
+  no_such_account: "That account is not there any more.",
+  name_taken: "A connection by that name exists. Choose another.",
+  name_invalid: "A connection's name is 1 to 100 characters.",
+  base_url_invalid: "The base URL is not an http or https address.",
+  connect_timeout_invalid: "A timeout is a whole number of seconds above 0.",
+  answer_timeout_invalid: "A timeout is a whole number of seconds above 0.",
+  context_invalid: "A window is a whole number of tokens above 0.",
+  no_such_connection: "That connection is not there any more.",
+  api_key_invalid: "That key is not one LMconman can keep.",
 };
 
 export function refusal(key) {

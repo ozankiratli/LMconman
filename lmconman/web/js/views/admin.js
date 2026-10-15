@@ -1,0 +1,178 @@
+// Administration, for an admin: two tabs, Users and Connections, at
+// #/admin/users and #/admin/connections, the one shown drawn pressed. Users
+// holds the sign-up switch, creating an account with a first password, and the
+// accounts, each with its role, ways in and status, and what the admin may do
+// with it: make it an admin, reset its password, deactivate or reactivate it,
+// and delete it. One's own account, and another admin's beyond its password,
+// are left to their owner. ON_MODELS_CHANGE is called after a change that may
+// change the models anyone can use.
+
+import { api } from "../api.js";
+import { accountStatus, waysIn } from "../describe.js";
+import { h, icon } from "../dom.js";
+import { refusal } from "../messages.js";
+import {
+  bandSlot, busy, confirmDialog, dialog, field, noteSlot, passwordChecklist, passwordField, section, switchField,
+} from "../ui.js";
+import { connectionsTab } from "./connections.js";
+
+function actions(...children) {
+  return h("div", { class: "section-actions" }, ...children);
+}
+
+function signUp(settings) {
+  const band = bandSlot();
+  const note = noteSlot();
+  const open = settings.find((setting) => setting.key === "allow_auto_signup");
+  const toggle = switchField("Anyone can create an account", Boolean(open?.value), "When off, only you can create accounts.");
+  toggle.input.addEventListener("change", async () => {
+    band.clear();
+    try {
+      await api("PUT", "admin/settings/allow_auto_signup", { value: toggle.input.checked });
+      note.show(toggle.input.checked ? "Sign-up is open." : "Sign-up is closed.");
+    } catch (error) {
+      toggle.input.checked = !toggle.input.checked;
+      band.show(refusal(error.key));
+    }
+  });
+  return section("Sign-up", toggle.el, band.el, note.el);
+}
+
+function create(app, reload) {
+  const band = bandSlot();
+  const note = noteSlot();
+  const username = field("Username", { autocomplete: "off", spellcheck: "false", autocapitalize: "none", maxlength: "50" },
+    "Lowercase letters, digits, - and _.");
+  username.input.addEventListener("input", () => {
+    username.input.value = username.input.value.toLowerCase();
+  });
+  const display = field("Display name", { maxlength: "100" }, "The username, when left empty.");
+  const first = passwordField("First password", "new-password");
+  const rules = passwordChecklist(first.input, app.options.password_rules);
+  const go = h("button", {
+    type: "button", class: "button button-main",
+    onclick: () => busy(go, async () => {
+      band.clear();
+      if (!rules.allMet()) return band.show(refusal("password_weak"));
+      try {
+        await api("POST", "admin/accounts", {
+          username: username.input.value, password: first.input.value, display_name: display.input.value.trim() || null,
+        });
+        note.show(`Created ${username.input.value}, who chooses a password of their own at the first sign-in.`);
+        for (const each of [username, display, first]) each.input.value = "";
+        first.input.dispatchEvent(new Event("input"));
+        await reload();
+      } catch (error) {
+        band.show(refusal(error.key));
+      }
+      return null;
+    }),
+  }, icon("user-plus"), "Create account");
+  return section("Create an account",
+    h("p", { class: "hint" }, "The account changes its first password at its first sign-in."),
+    username.el, display.el, first.el, rules.el, band.el, actions(go, note.el));
+}
+
+// The accounts' section, listing FIRST until reload() reads the list again.
+function accounts(app, first) {
+  const band = bandSlot();
+  const note = noteSlot();
+  const list = h("ul", { class: "accounts" });
+  const reload = async () => {
+    list.replaceChildren(...(await api("GET", "admin/accounts")).map(row));
+  };
+  const act = async (work, done) => {
+    band.clear();
+    try {
+      await work();
+      if (done) note.show(done);
+      await reload();
+    } catch (error) {
+      band.show(refusal(error.key));
+    }
+  };
+
+  const makeAdmin = async (account) => {
+    const sure = await dialog({
+      title: `Make ${account.username} an administrator?`, icon: "users",
+      content: h("p", {}, "They will manage the household's accounts and connections. Only they can give the role up again."),
+      actions: [{ label: "Make admin", kind: "main", press: () => true }],
+    });
+    if (sure) await act(() => api("POST", `admin/accounts/${account.account_id}/make-admin`), `${account.username} is an administrator.`);
+  };
+
+  const reset = async (account) => {
+    const fresh = passwordField("New password", "new-password");
+    const rules = passwordChecklist(fresh.input, app.options.password_rules);
+    const inner = bandSlot();
+    const chosen = await dialog({
+      title: `Reset ${account.username}'s password`, icon: "key",
+      content: [h("p", { class: "warning" }, icon("alert-triangle"),
+        h("span", {}, "Their current password stops working now, and they change the new one at their next sign-in.")),
+      fresh.el, rules.el, inner.el],
+      actions: [{
+        label: "Reset password", kind: "main",
+        press: () => {
+          if (rules.allMet()) return fresh.input.value;
+          inner.show(refusal("password_weak"));
+          return undefined;
+        },
+      }],
+    });
+    if (chosen) {
+      await act(() => api("POST", `admin/accounts/${account.account_id}/reset-password`, { password: chosen }),
+        `${account.username}'s password is reset.`);
+    }
+  };
+
+  const remove = async (account) => {
+    const sure = await confirmDialog({
+      title: `Delete ${account.username}'s account?`, icon: "trash", action: "Delete",
+      lines: [h("strong", {}, account.display_name), "The account, with all its chats, files and transcripts."],
+    });
+    if (sure) await act(() => api("DELETE", `admin/accounts/${account.account_id}`), `${account.username}'s account is deleted.`);
+  };
+
+  const button = (label, onclick) => h("button", { type: "button", class: "button button-small", onclick }, label);
+  function row(account) {
+    const own = account.account_id === app.me.account_id;
+    const member = account.role === "member";
+    return h("li", { class: "account" },
+      h("div", { class: "account-who" }, h("strong", {}, account.display_name),
+        h("span", { class: "quiet" }, account.username), own ? h("span", { class: "chip" }, "you") : null),
+      h("div", { class: "account-facts" },
+        h("span", { class: "chip" }, member ? "Member" : "Administrator"),
+        h("span", { class: "ways" }, waysIn(account).map((way) => icon(way === "password" ? "key" : "nextcloud",
+          way === "password" ? "Signs in with a password" : "Signs in with Nextcloud"))),
+        h("span", { class: account.active ? "status" : "status status-off" }, accountStatus(account))),
+      h("div", { class: "account-actions" }, own ? h("a", { href: "#/profile" }, "Your profile settings") : [
+        member && account.active ? button("Make admin", () => makeAdmin(account)) : null,
+        button("Reset password", () => reset(account)),
+        member ? button(account.active ? "Deactivate" : "Reactivate", () => act(
+          () => api("PUT", `admin/accounts/${account.account_id}/active`, { active: !account.active }),
+          `${account.username} is ${account.active ? "deactivated" : "active again"}.`)) : null,
+        member ? h("button", {
+          type: "button", class: "button button-icon button-quiet button-small", "aria-label": `Delete ${account.username}`,
+          title: "Delete", onclick: () => remove(account),
+        }, icon("trash")) : null,
+      ]));
+  }
+  list.replaceChildren(...first.map(row));
+  return { el: section("Accounts", band.el, note.el, list), reload };
+}
+
+async function usersTab(app) {
+  const [settings, list] = await Promise.all([api("GET", "admin/settings"), api("GET", "admin/accounts")]);
+  const listed = accounts(app, list);
+  return h("div", { class: "settings-stack" }, signUp(settings), create(app, listed.reload), listed.el);
+}
+
+export async function adminPanel(app, tab, onModelsChange) {
+  const link = (name, label, iconName) => h("a", {
+    class: "button tab", href: `#/admin/${name}`, "aria-current": tab === name ? "page" : null,
+  }, icon(iconName), label);
+  return h("div", { class: "settings" }, h("div", { class: "settings-inner settings-wide" },
+    h("nav", { class: "tabs", "aria-label": "Administration" }, link("users", "Users", "users"),
+      link("connections", "Connections", "server")),
+    tab === "users" ? await usersTab(app) : await connectionsTab(onModelsChange)));
+}

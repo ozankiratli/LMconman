@@ -1,12 +1,14 @@
 // The chat: the conversations by day in the sidebar, with new, rename and
-// delete, and Transcribe at its foot; the top bar, with the model picker, the
-// context meter and the conversation's settings; the open conversation; and
-// the composer, with images to attach while the model may be sent them, the
-// microphone while a model is known to transcribe, and Send, which becomes
-// Stop while a reply streams. #/chat is a new conversation, made when its first
-// message is sent; #/chat/ID opens one; #/transcribe shows the Transcribe
-// screen beside the list. On a phone the sidebar is a drawer the top bar
-// opens. With no model to talk to, the conversation says how to get one.
+// delete, and at its foot Transcribe, Administration for an admin, and one's
+// own name, which opens profile settings; the top bar, with the model picker,
+// the context meter, the light and dark button and the conversation's
+// settings; the open conversation; and the composer, with images to attach
+// while the model may be sent them, the microphone while a model is known to
+// transcribe, and Send, which becomes Stop while a reply streams. #/chat is a
+// new conversation, made when its first message is sent; #/chat/ID opens one;
+// #/transcribe, #/profile and #/admin show their screens beside the list. On a
+// phone the sidebar is a drawer the top bar opens. With no model to talk to,
+// the conversation says how to get one.
 
 import { ApiError, api, stream } from "../api.js";
 import { byDay } from "../days.js";
@@ -14,11 +16,14 @@ import { h, icon } from "../dom.js";
 import { readsImages, speechModels } from "../media.js";
 import { failure, refusal } from "../messages.js";
 import { meterParts } from "../meter.js";
-import { conversationOf, isTranscribe } from "../routes.js";
+import { conversationOf, panelOf } from "../routes.js";
+import { applyTheme, flipped, isDark } from "../theme.js";
 import { bandSlot, brand, confirmDialog } from "../ui.js";
+import { adminPanel } from "./admin.js";
 import { attachments } from "./attachments.js";
 import { microphone } from "./microphone.js";
 import { modelPicker } from "./picker.js";
+import { profilePanel } from "./profile.js";
 import { settingsDialog } from "./settings.js";
 import { failedBand, liveReply, personMessage, replyMessage } from "./thread.js";
 import { dictationChoice, transcribePanel } from "./transcribe.js";
@@ -57,6 +62,10 @@ export async function chat(app, allModels) {
     editing: null,
     // A switch of the open conversation's model not stored yet.
     choosing: null,
+    // The screen shown beside the list in place of a conversation, by name.
+    panel: null,
+    // Whether administration changed the models since the chat was drawn.
+    stale: false,
   };
 
   // The sidebar ------------------------------------------------------------------
@@ -72,26 +81,40 @@ export async function chat(app, allModels) {
   }, icon("menu-2"));
 
   const list = h("nav", { class: "sidebar-list", "aria-label": "Conversations" });
-  const transcribeLink = h("a", { class: "button button-quiet foot-link", href: "#/transcribe", onclick: () => setDrawer(false) },
-    icon("wave-sine"), "Transcribe");
+  const foot = h("div", { class: "sidebar-foot" });
   const sidebar = h("aside", { id: "sidebar", class: "sidebar" },
     h("div", { class: "sidebar-brand" }, brand()),
     h("a", {
       class: "button new-chat", href: "#/chat",
       onclick: (event) => {
         setDrawer(false);
-        if (state.opened === null && conversationOf(location.hash) === null && !isTranscribe(location.hash)) {
+        if (state.opened === null && conversationOf(location.hash) === null && !panelOf(location.hash)) {
           event.preventDefault();
           input.focus();
         }
       },
     }, icon("plus"), "New chat"),
     list,
-    h("div", { class: "sidebar-foot" }, transcribeLink,
+    foot);
+
+  // The sidebar's foot: Transcribe; Administration, for an admin; and one's
+  // own name, which opens profile settings, beside Sign out. The screen shown,
+  // PANEL, is marked.
+  function drawFoot(panel) {
+    const link = (hash, name, iconName, label) => h("a", {
+      class: "button button-quiet foot-link", href: hash, "aria-current": panel === name ? "page" : null,
+      onclick: () => setDrawer(false),
+    }, icon(iconName), label);
+    foot.replaceChildren(link("#/transcribe", "transcribe", "wave-sine", "Transcribe"),
+      app.me.role === "admin" ? link("#/admin", "admin", "users", "Administration") : null,
       h("div", { class: "foot-row" },
-        h("span", { class: "who", title: app.me.username }, app.me.display_name),
+        h("a", {
+          class: "button button-quiet foot-link who", href: "#/profile", title: `${app.me.username}, profile settings`,
+          "aria-current": panel === "profile" ? "page" : null, onclick: () => setDrawer(false),
+        }, icon("user"), h("span", { class: "who-name" }, app.me.display_name)),
         h("button", { type: "button", class: "button button-icon", "aria-label": "Sign out", title: "Sign out", onclick: () => app.signOut() },
-          icon("logout")))));
+          icon("logout"))));
+  }
 
   function drawList() {
     if (state.conversations.length === 0) {
@@ -638,30 +661,98 @@ export async function chat(app, allModels) {
     measureSoon();
   }
 
-  // The Transcribe screen -------------------------------------------------------------
+  // The screens beside the list ---------------------------------------------------------
 
-  const topbar = h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, settingsButton);
+  // The light and dark button: a sun in a dark theme and a moon in a light one.
+  // It switches the account's theme, keeping high contrast.
+  const deviceDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function themeButton() {
+    const dark = isDark(app.me.theme, deviceDark.matches);
+    const label = dark ? "Switch to the light theme" : "Switch to the dark theme";
+    return h("button", {
+      type: "button", class: "button button-icon theme-toggle", "aria-label": label, title: label,
+      onclick: async () => {
+        const next = flipped(app.me.theme, deviceDark.matches);
+        applyTheme(next);
+        try {
+          changed(await api("PUT", "me/theme", { theme: next }));
+          if (state.panel === "profile") await showPanel({ name: "profile" });
+        } catch (error) {
+          failed(error);
+        }
+      },
+    }, icon(dark ? "sun" : "moon"));
+  }
+
+  let chatToggle = themeButton();
+  let panelToggle = null;
+  const topbar = h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, chatToggle, settingsButton);
   const composer = h("footer", { class: "composer" }, band.el, editBar, mic.status, images.el,
     h("div", { class: "composer-row" }, imageButton, mic.button, imageInput, input, send));
   const main = h("main", { class: "main" });
 
+  // Takes ME, one's own account as the backend gives it after a change, and
+  // draws again what shows it.
+  function changed(me) {
+    const before = app.me;
+    app.me = me;
+    applyTheme(me.theme);
+    drawFoot(state.panel);
+    const fresh = themeButton();
+    chatToggle.replaceWith(fresh);
+    chatToggle = fresh;
+    if (panelToggle) {
+      const again = themeButton();
+      panelToggle.replaceWith(again);
+      panelToggle = again;
+    }
+    if (before.role !== me.role && state.panel === "profile") showPanel({ name: "profile" });
+  }
+
   function showChat() {
-    transcribeLink.removeAttribute("aria-current");
+    state.panel = null;
+    drawFoot(null);
     if (main.firstChild === topbar) return;
     topbar.prepend(menu);
     main.replaceChildren(topbar, conversation, composer, status);
   }
 
-  function showTranscribe() {
+  const TITLES = { transcribe: "Transcribe", profile: "Profile settings", admin: "Administration" };
+
+  // Shows the screen PANEL names, as routes.js's panelOf gives it, beside the
+  // list. Administration, to one who is not an admin, is profile settings.
+  async function showPanel(panel) {
+    if (panel.name === "admin" && app.me.role !== "admin") {
+      history.replaceState(null, "", "#/profile");
+      await showPanel({ name: "profile" });
+      return;
+    }
     leave();
     dropDraft();
-    state.opened = "transcribe";
+    state.opened = panel.name;
+    state.panel = panel.name;
     state.conversation = null;
     state.path = [];
-    transcribeLink.setAttribute("aria-current", "page");
+    drawFoot(panel.name);
     drawList();
-    main.replaceChildren(h("header", { class: "topbar" }, menu, h("h1", { class: "topbar-title" }, "Transcribe")),
-      transcribePanel(allModels, startChat), status);
+    let body;
+    try {
+      if (panel.name === "transcribe") body = transcribePanel(allModels, startChat);
+      else if (panel.name === "profile") body = profilePanel(app, changed);
+      else body = await adminPanel(app, panel.tab, () => { state.stale = true; });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        app.go("#/sign-in");
+        return;
+      }
+      const trouble = bandSlot();
+      trouble.show(refusal(error instanceof ApiError ? error.key : "unexpected"));
+      body = h("div", { class: "settings" }, h("div", { class: "settings-inner" }, trouble.el));
+    }
+    if (state.panel !== panel.name) return;
+    panelToggle = themeButton();
+    main.replaceChildren(h("header", { class: "topbar topbar-panel" }, menu, h("h1", { class: "topbar-title" }, TITLES[panel.name]),
+      h("span", { class: "topbar-space" }), panelToggle), body, status);
   }
 
   // Opens a new conversation with TEXT, a transcript, in its composer.
@@ -675,9 +766,17 @@ export async function chat(app, allModels) {
     input.focus();
   }
 
+  // Follows the address: a screen beside the list, or a conversation. Leaving
+  // administration after a change to the models draws the chat again, with the
+  // models as they now are.
   async function follow(hash) {
-    if (isTranscribe(hash)) {
-      showTranscribe();
+    const panel = panelOf(hash);
+    if (state.stale && panel?.name !== "admin") {
+      app.redraw();
+      return;
+    }
+    if (panel) {
+      await showPanel(panel);
       return;
     }
     showChat();

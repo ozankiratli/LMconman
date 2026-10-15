@@ -160,11 +160,13 @@ let dialogs = 0;
 
 // A dialog over the dimmed page, in the form every dialog shares: its title
 // beside ICON, a close button, CONTENT, and ACTIONS as buttons at the foot,
-// Cancel first. Each action is { label, kind: "main" or "danger", press },
-// where press() gives the dialog's result, or undefined to keep it open.
-// Resolves to that result, or null when the dialog is cancelled or closed.
-// The element FOCUS takes the focus, or else Cancel.
-export function dialog({ title, icon: iconName, content, actions, focus }) {
+// after Cancel, or CANCEL's own word. Each action is { label, kind: "main" or
+// "danger", press, bind }, where press() gives the dialog's result, or
+// undefined to keep it open, and bind(button), when given, is handed the
+// action's button to enable it as the content changes. Resolves to that
+// result, or null when the dialog is cancelled or closed. The element FOCUS
+// takes the focus, or else the cancel button.
+export function dialog({ title, icon: iconName, content, actions, focus, cancel: cancelWord = "Cancel" }) {
   return new Promise((resolve) => {
     const id = `dialog-${++dialogs}`;
     let result = null;
@@ -173,19 +175,24 @@ export function dialog({ title, icon: iconName, content, actions, focus }) {
       result = value;
       box.close();
     };
-    const cancel = h("button", { type: "button", class: "button", onclick: () => close(null) }, "Cancel");
+    const cancel = h("button", { type: "button", class: "button", onclick: () => close(null) }, cancelWord);
+    const buttons = actions.map((action) => {
+      const button = h("button", {
+        type: "button", class: `button button-${action.kind}`,
+        onclick: async () => {
+          const value = await action.press();
+          if (value !== undefined) close(value);
+        },
+      }, action.label);
+      action.bind?.(button);
+      return button;
+    });
     box.append(
       h("header", { class: "dialog-head" }, icon(iconName), h("h2", { id }, title),
         h("button", { type: "button", class: "button button-icon button-quiet", "aria-label": "Close", onclick: () => close(null) },
           icon("x"))),
       h("div", { class: "dialog-body" }, content),
-      h("footer", { class: "dialog-foot" }, cancel, actions.map((action) => h("button", {
-        type: "button", class: `button button-${action.kind}`,
-        onclick: () => {
-          const value = action.press();
-          if (value !== undefined) close(value);
-        },
-      }, action.label))));
+      h("footer", { class: "dialog-foot" }, cancel, buttons));
     box.addEventListener("close", () => {
       box.remove();
       resolve(result);
@@ -202,4 +209,37 @@ export async function confirmDialog({ title, icon: iconName, lines, action }) {
   const content = [...lines.filter(Boolean).map((line) => h("p", {}, line)),
     h("p", { class: "band" }, icon("alert-triangle"), h("span", {}, "This cannot be undone."))];
   return Boolean(await dialog({ title, icon: iconName, content, actions: [{ label: action, kind: "danger", press: () => true }] }));
+}
+
+// A switch: a checkbox drawn as one, with LABEL and a HINT under it.
+export function switchField(label, checked, hint) {
+  const id = `field-${++fields}`;
+  const input = h("input", { id, type: "checkbox", role: "switch", class: "switch-input", checked, "aria-describedby": hint ? `${id}-hint` : null });
+  return {
+    el: h("div", { class: "switch-field" },
+      h("label", { for: id, class: "switch-label" }, input, h("span", { class: "switch-track", "aria-hidden": "true" }), h("span", {}, label)),
+      hint ? h("p", { id: `${id}-hint`, class: "hint" }, hint) : null),
+    input,
+  };
+}
+
+// A section of a settings page: a card with its TITLE.
+export function section(title, ...children) {
+  return h("section", { class: "card settings-section" }, h("h2", {}, title), ...children);
+}
+
+// A line that says what an action did, for a moment and for screen readers.
+export function noteSlot() {
+  const note = h("p", { class: "note", role: "status" });
+  let timer = 0;
+  return {
+    el: note,
+    show(text) {
+      note.textContent = text;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        note.textContent = "";
+      }, 4000);
+    },
+  };
 }

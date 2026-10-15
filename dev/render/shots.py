@@ -6,8 +6,9 @@
 
 With --flows, it takes no screenshots, and goes through signing in, out and
 up, a first password, and the chat: sending, regenerating, editing, stopping,
-retrying, the settings, renaming and deleting, by the page's own controls,
-printing each step that passed and stopping at the first that fails.
+retrying, the settings, renaming and deleting, images and speech; then the
+light and dark button, profile settings and administration, by the page's own
+controls, printing each step that passed and stopping at the first that fails.
 
 It rebuilds the scratch database the configuration names, and serves the
 application with Uvicorn on 127.0.0.1:8644 within this process, its model
@@ -38,6 +39,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -48,7 +50,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "backend"))
 
 import scratch  # noqa: E402
-from fake_servers import FakeServers  # noqa: E402
+from fake_servers import KEY, FakeServers  # noqa: E402
 from lmconman import config as configuration  # noqa: E402
 from lmconman.app import create_app  # noqa: E402
 
@@ -349,6 +351,13 @@ def account(username: str, admin: httpx.Client | None = None) -> httpx.Client:
     return client
 
 
+def signed_in(username: str, password: str) -> httpx.Client:
+    """A client signed in as USERNAME with PASSWORD."""
+    client = httpx.Client(base_url=BASE, headers={"Origin": BASE})
+    client.post("/api/auth/sign-in", json={"username": username, "password": password}).raise_for_status()
+    return client
+
+
 def flows(page: Page) -> list[str]:
     """Goes through the ways in by the page's own forms, as a person would,
     and checks the motion's timings; the steps that passed, in order. A step
@@ -546,6 +555,290 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     page.evaluate('document.querySelector(".transcribe-card .button-main").click()')
     page.wait_for('document.querySelector(".transcript-text") !== null')
     page.shot(name("transcribe-done"))
+
+
+def settings_flows(page: Page, cookie: str) -> Iterator[str]:
+    """Goes through profile settings and administration by the page's own
+    controls, as alex, then deletes jamie's account as jamie, checking each step
+    against what the backend stored, and gives each step as it passes. A step
+    that fails raises."""
+    page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
+    alex = signed_in("alex", PASSWORD)
+    click ='(text) => [...document.querySelectorAll("button, a")].find((b) => b.textContent.trim() === text).click()'
+    fill = '(label, value) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === label);' \
+           ' const e = document.getElementById(l.htmlFor); e.value = value; e.dispatchEvent(new Event("input")); }'
+    note = '[...document.querySelectorAll(".note")].map((n) => n.textContent).join(" ")'
+    bands = '[...document.querySelectorAll(".band")].map((b) => b.textContent).join(" ")'
+    dialog = 'document.querySelector("dialog[open]")'
+
+    def eventually(check, what: str):
+        deadline = time.monotonic() + 5
+        while not check():
+            assert time.monotonic() < deadline, what
+            time.sleep(0.05)
+
+    page.open("#/chat")
+    toggle = 'document.querySelector("[aria-label^=\'Switch to the\']")'
+    assert page.evaluate(f'{toggle}.getAttribute("aria-label")') == "Switch to the light theme"
+    page.evaluate(f'{toggle}.click()')
+    eventually(lambda: alex.get("/api/me").json()["theme"] == "light", "the theme stored as light")
+    page.wait_for(f'{toggle}.getAttribute("aria-label") === "Switch to the dark theme"')
+    assert page.evaluate("document.documentElement.dataset.theme") == "light"
+    page.evaluate(f'{toggle}.click()')
+    eventually(lambda: alex.get("/api/me").json()["theme"] == "dark", "the theme stored as dark again")
+    page.wait_for(f'{toggle}.getAttribute("aria-label") === "Switch to the light theme"')
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    yield "the light and dark button switches the theme, and the account keeps it"
+
+    page.open("#/profile")
+    page.evaluate(f'({fill})("Display name", "Alex Example")')
+    page.evaluate(f'({click})("Save")')
+    eventually(lambda: alex.get("/api/me").json()["display_name"] == "Alex Example", "the display name stored")
+    page.wait_for('document.querySelector(".who-name").textContent === "Alex Example"')
+    page.evaluate(f'({fill})("Username", "Alexis")')
+    assert page.evaluate('[...document.querySelectorAll("input")].find((i) => i.value === "alexis") !== undefined')
+    page.evaluate(f'({click})("Save")')
+    eventually(lambda: alex.get("/api/me").json()["username"] == "alexis", "the username stored")
+    page.evaluate(f'({fill})("Username", "alex")')
+    page.evaluate(f'({click})("Save")')
+    eventually(lambda: alex.get("/api/me").json()["username"] == "alex", "the username stored back")
+    yield "profile settings change the display name, shown in the list's foot, and the username, lowercased as typed"
+
+    choose = '(text) => [...document.querySelectorAll(".choice")].find((c) => c.textContent === text).querySelector("input").click()'
+    page.evaluate(f'({choose})("Light, with high contrast")')
+    eventually(lambda: alex.get("/api/me").json()["theme"] == "light-hc", "the theme stored as light with high contrast")
+    assert page.evaluate("document.documentElement.dataset.theme") == "light-hc"
+    page.evaluate(f'({choose})("Dark")')
+    eventually(lambda: alex.get("/api/me").json()["theme"] == "dark", "the theme stored as dark again")
+    yield "the theme chosen in profile settings is applied, and the account keeps it"
+
+    new = "Brand-New-Horse-55-Battery!"
+    page.evaluate(f'({fill})("Current password", "not-the-password")')
+    page.evaluate(f'({fill})("New password", "{new}")')
+    page.evaluate(f'({fill})("The new password again", "{new}")')
+    page.evaluate(f'({click})("Change password")')
+    page.wait_for(f'{bands}.includes("The current password is not right.")')
+    page.evaluate(f'({fill})("Current password", "{PASSWORD}")')
+    page.evaluate(f'({click})("Change password")')
+    page.wait_for(f'{note}.includes("The password is changed")')
+    assert alex.get("/api/me").status_code == 401
+    alex = signed_in("alex", new)
+    yield "a wrong current password is refused; the right one changes the password and signs out the other sessions"
+
+    page.evaluate(f'({click})("Sign out everywhere else")')
+    page.wait_for(f'{note}.includes("Signed out of 1 other session.")')
+    assert alex.get("/api/me").status_code == 401
+    alex = signed_in("alex", new)
+    yield "Sign out everywhere else ends every other session"
+
+    page.evaluate(f'({click})("Give up admin")')
+    page.wait_for(f'{dialog} !== null')
+    shown = page.evaluate(f'[{dialog}.querySelector(".band").textContent,'
+                          f' [...{dialog}.querySelectorAll("footer button")].map((b) => b.textContent)]')
+    assert shown == ["You are the only administrator. Make another account an admin first.", ["Close"]], shown
+    page.evaluate(f'{dialog}.close()')
+    yield "giving up admin as the only admin shows the refusal, and only Close"
+
+    page.open("#/admin/users")
+    page.wait_for('document.querySelector(".accounts") !== null')
+    page.evaluate('document.querySelector(".switch-input").click()')
+    eventually(lambda: alex.get("/api/auth/options").json()["sign_up_open"] is False, "sign-up closed")
+    page.evaluate('document.querySelector(".switch-input").click()')
+    eventually(lambda: alex.get("/api/auth/options").json()["sign_up_open"] is True, "sign-up open again")
+    for username in ("robin", "kim"):
+        page.evaluate(f'({fill})("Username", "{username}")')
+        page.evaluate(f'({fill})("First password", "{PASSWORD}")')
+        page.evaluate(f'({click})("Create account")')
+        page.wait_for(f'{note}.includes("Created {username}")')
+    listed = {a["username"]: a for a in alex.get("/api/admin/accounts").json()}
+    assert listed["robin"]["must_change_password"] and listed["kim"]["role"] == "member", listed
+    yield "the sign-up switch closes and opens sign-up; accounts are created with a first password to change"
+
+    def row(username: str) -> str:
+        return f'[...document.querySelectorAll(".account")].find((r) => r.querySelector(".quiet").textContent === "{username}")'
+
+    page.evaluate(f'[...{row("robin")}.querySelectorAll("button")].find((b) => b.textContent === "Reset password").click()')
+    page.wait_for(f'{dialog} !== null')
+    page.evaluate(f'{{ const d = {dialog}; const p = d.querySelector("input[type=password]"); p.value = "short";'
+                  ' p.dispatchEvent(new Event("input")); d.querySelector(".button-main").click(); }')
+    page.wait_for(f'{dialog}.querySelector(".band") !== null')
+    page.evaluate(f'{{ const d = {dialog}; const p = d.querySelector("input[type=password]"); p.value = "{new}";'
+                  ' p.dispatchEvent(new Event("input")); d.querySelector(".button-main").click(); }')
+    page.wait_for(f'{note}.includes("robin\'s password is reset.")')
+    assert signed_in("robin", new).get("/api/me").json()["must_change_password"] is True
+    page.evaluate(f'[...{row("robin")}.querySelectorAll("button")].find((b) => b.textContent === "Make admin").click()')
+    page.wait_for(f'{dialog} !== null')
+    page.evaluate(f'{dialog}.querySelector(".button-main").click()')
+    eventually(lambda: {a["username"]: a for a in alex.get("/api/admin/accounts").json()}["robin"]["role"] == "admin",
+               "robin an admin")
+    yield "a reset refuses a weak password and sets a strong one to be changed; Make admin asks first, and makes one"
+
+    page.wait_for(f'{row("kim")} !== undefined')
+    page.evaluate(f'[...{row("kim")}.querySelectorAll("button")].find((b) => b.textContent === "Deactivate").click()')
+    eventually(lambda: not {a["username"]: a for a in alex.get("/api/admin/accounts").json()}["kim"]["active"],
+               "kim deactivated")
+    page.wait_for(f'{row("kim")}.querySelector(".status").textContent === "Deactivated"')
+    page.evaluate(f'[...{row("kim")}.querySelectorAll("button")].find((b) => b.textContent === "Reactivate").click()')
+    eventually(lambda: {a["username"]: a for a in alex.get("/api/admin/accounts").json()}["kim"]["active"],
+               "kim active again")
+    page.evaluate(f'{row("kim")}.querySelector("[aria-label=\'Delete kim\']").click()')
+    page.wait_for(f'{dialog} !== null')
+    assert page.evaluate("document.activeElement.textContent") == "Cancel"
+    page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    eventually(lambda: "kim" not in {a["username"] for a in alex.get("/api/admin/accounts").json()}, "kim deleted")
+    yield "an account is deactivated and reactivated, and deleted after its confirmation"
+
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".connection-editor h2") !== null')
+    page.evaluate(f'({click})("Add a connection")')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "A new connection"')
+    page.evaluate(f'({fill})("Name", "spare")')
+    page.evaluate(f'({fill})("Base URL", "http://down.example.lan/v1")')
+    page.evaluate(f'({click})("Check")')
+    page.wait_for('document.querySelector(".check-result").textContent.includes("Unreachable")')
+    page.evaluate(f'({fill})("Base URL", "http://openai.example.lan/v1")')
+    page.evaluate(f'({click})("Check")')
+    page.wait_for('document.querySelector(".check-result").textContent.includes("OpenAI-compatible, 2 models: whisper-1, qwen3-4b")')
+    assert "spare" not in {c["name"] for c in alex.get("/api/admin/connections").json()}
+    page.evaluate(f'({click})("Save")')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "spare"'
+                  ' && document.querySelector(".model-table") !== null')
+    spare = next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "spare")
+    assert (spare["detected_protocol"], spare["models_found"]) == ("openai", 2), spare
+    yield "Check tries a connection without saving it, Unreachable and then found; Save adds it and checks it"
+
+    qwen_row = '[...document.querySelectorAll(".model-table tbody tr")].find((r) => r.querySelector("th").textContent === "qwen3-4b")'
+    page.evaluate(f'{{ const r = {qwen_row}; const s = r.querySelector("select"); s.value = "no"; s.dispatchEvent(new Event("change"));'
+                  ' const w = r.querySelector("input"); w.value = "4096"; w.dispatchEvent(new Event("change")); }')
+    eventually(lambda: (lambda m: (m["set_chat"], m["set_context"]) == (False, 4096))(next(
+        m for m in alex.get(f"/api/admin/connections/{spare['connection_id']}/models").json() if m["name"] == "qwen3-4b")),
+        "qwen3-4b set not to chat, with a window of 4096")
+    page.evaluate('document.querySelector(".shell").dataset.before = "admin"; location.hash = "#/chat"')
+    page.wait_for('document.querySelector(".shell") !== null && document.querySelector(".shell").dataset.before === undefined'
+                  ' && document.querySelector(".picker-button") !== null')
+    page.evaluate('document.querySelector(".picker-button").click()')
+    listed = page.evaluate('[...document.querySelectorAll(".picker-group[aria-label=spare] .picker-option-name")]'
+                           '.map((n) => n.textContent)')
+    assert listed == ["whisper-1"], listed
+    yield "two changes to a model made at once are both kept, and a model set not to chat leaves the picker once administration is left"
+
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".connection") !== null')
+    def checks() -> dict:
+        return {c["connection_id"]: datetime.fromisoformat(c["checked_at"]) for c in alex.get("/api/admin/connections").json()}
+
+    checked = checks()
+    page.evaluate(f'({click})("Refresh all")')
+    eventually(lambda: all(at > checked[id_] for id_, at in checks().items()), "every connection checked again")
+    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("spare")).click()')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "spare"')
+    page.evaluate('document.querySelector(".connection-editor .button-danger").click()')
+    page.wait_for(f'{dialog} !== null')
+    page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    eventually(lambda: "spare" not in {c["name"] for c in alex.get("/api/admin/connections").json()}, "spare removed")
+    yield "Refresh all checks every connection; a connection is removed after its confirmation"
+
+    def vault() -> dict:
+        return next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "vault")
+
+    page.evaluate(f'({click})("Add a connection")')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "A new connection"')
+    page.evaluate(f'({fill})("Name", "vault")')
+    page.evaluate(f'({fill})("Base URL", "http://locked.example.lan/v1")')
+    page.evaluate(f'({click})("Check")')
+    page.wait_for('document.querySelector(".check-result").textContent.includes("Refused the key")')
+    page.evaluate(f'({fill})("Key", "{KEY}")')
+    page.evaluate(f'({click})("Check")')
+    page.wait_for('document.querySelector(".check-result").textContent.includes("2 models")')
+    page.evaluate(f'({click})("Save")')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "vault"')
+    assert (vault()["has_key"], vault()["models_found"], vault()["check_error"]) == (True, 2, None), vault()
+    page.evaluate('[...document.querySelectorAll(".connection-editor .choice")]'
+                  '.find((c) => c.textContent === "Remove the saved key").querySelector("input").click()')
+    page.evaluate(f'({click})("Save")')
+    eventually(lambda: (lambda c: (c["has_key"], c["check_error"]) == (False, "unauthorized"))(vault()),
+               "the key removed, and the server refusing the connection without it")
+    yield "a key the server refuses is said; with the key, the connection is found and saved with it; the key is removed"
+
+    page.open("#/profile")
+    page.evaluate(f'({click})("Give up admin")')
+    page.wait_for(f'{dialog} !== null')
+    page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    eventually(lambda: alex.get("/api/me").json()["role"] == "member", "alex a member")
+    page.wait_for('![...document.querySelectorAll(".foot-link")].some((l) => l.textContent === "Administration")')
+    page.open("#/admin/users")
+    page.wait_for('location.hash === "#/profile"')
+    yield "with another admin, giving up admin is confirmed and done; administration then opens profile settings"
+
+    jamie = signed_in("jamie", PASSWORD)
+    page.cookie(cookie, jamie.cookies[cookie])
+    page.open("#/profile")
+    page.evaluate(f'({click})("Delete my account")')
+    page.wait_for(f'{dialog} !== null')
+    typed = f'(value) => {{ const i = {dialog}.querySelector("input"); i.value = value; i.dispatchEvent(new Event("input")); }}'
+    hint = page.evaluate(f'(() => {{ const i = {dialog}.querySelector("input");'
+                         ' return document.getElementById(i.getAttribute("aria-describedby")).textContent; })()')
+    assert hint == "Type jamie to enable.", hint
+    page.evaluate(f'({typed})("alex")')
+    assert page.evaluate(f'{dialog}.querySelector(".button-danger").disabled') is True
+    page.evaluate(f'({typed})("jamie")')
+    assert page.evaluate(f'{dialog}.querySelector(".button-danger").disabled') is False
+    page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    page.wait_for('document.querySelector(".card-page form") !== null')
+    gone = httpx.post(f"{BASE}/api/auth/sign-in", json={"username": "jamie", "password": PASSWORD}, headers={"Origin": BASE})
+    assert gone.status_code == 401, gone.text
+    yield "deleting one's own account says to type its username and waits for it, then deletes it and signs out"
+
+
+def settings_screens(page: Page, name) -> None:
+    """Profile settings' and administration's screens, each a PNG at
+    NAME(screen): profile settings, at their top and their end; deleting one's
+    account, before and after its username is typed; giving up admin as the only
+    admin; the users, at their top and at
+    the accounts; resetting a password; the connections, with the first
+    chosen, and its models; and removing a connection. A shot after a scroll
+    waits two frames, until the scroll is drawn."""
+    to_end = 'document.querySelector(".settings").scrollTop = document.querySelector(".settings").scrollHeight'
+    drawn = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))'
+    dialog = 'document.querySelector("dialog[open]") !== null'
+    close = 'document.querySelector("dialog[open]").close()'
+    button = '(text) => [...document.querySelectorAll(".settings button")].find((b) => b.textContent === text).click()'
+    page.open("#/profile")
+    page.shot(name("profile"))
+    page.evaluate(to_end)
+    page.evaluate(drawn)
+    page.shot(name("profile-end"))
+    page.evaluate(f'({button})("Delete my account")')
+    page.wait_for(dialog)
+    page.shot(name("profile-delete"))
+    page.evaluate('{ const i = document.querySelector("dialog[open] input"); i.value = "alex"; i.dispatchEvent(new Event("input")); }')
+    page.evaluate(drawn)
+    page.shot(name("profile-delete-ready"))
+    page.evaluate(close)
+    page.evaluate(f'({button})("Give up admin")')
+    page.wait_for(dialog)
+    page.shot(name("profile-give-up"))
+    page.evaluate(close)
+    page.open("#/admin/users")
+    page.wait_for('document.querySelector(".accounts") !== null')
+    page.shot(name("admin-users"))
+    page.evaluate(to_end)
+    page.evaluate(drawn)
+    page.shot(name("admin-accounts"))
+    page.evaluate(f'({button})("Reset password")')
+    page.wait_for(dialog)
+    page.shot(name("admin-reset"))
+    page.evaluate(close)
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".model-table") !== null')
+    page.shot(name("admin-connections"))
+    page.evaluate('document.querySelector(".models").scrollIntoView()')
+    page.evaluate(drawn)
+    page.shot(name("admin-models"))
+    page.evaluate('document.querySelector(".connection-editor .button-danger").click()')
+    page.wait_for(dialog)
+    page.shot(name("admin-remove"))
+    page.evaluate(close)
 
 
 def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict) -> Iterator[str]:
@@ -766,6 +1059,8 @@ def main(out: Path, only_flows: bool = False) -> None:
             page.cookie(cookie, alex.cookies[cookie])
             for step in chat_flows(page, alex, servers, files):
                 print("passed:", step)
+            for step in settings_flows(page, cookie):
+                print("passed:", step)
             return
         for size, (width, height, mobile) in SIZES.items():
             page.size(width, height, mobile)
@@ -809,6 +1104,7 @@ def main(out: Path, only_flows: bool = False) -> None:
                 page.prefer("light" if theme.startswith("light") else "dark")
                 alex.put("/api/me/theme", json={"theme": theme}).raise_for_status()
                 chat_screens(page, alex, servers, ids, files, lambda screen: out / f"{screen}-{theme}-{size}.png", mobile)
+                settings_screens(page, lambda screen: out / f"{screen}-{theme}-{size}.png")
         print(f"wrote {len(list(out.glob('*.png')))} screenshots into {out}")
     finally:
         chromium.stop()

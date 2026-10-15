@@ -1,0 +1,19 @@
+// Tests of the light and dark button's theme, run with Node's own test runner:
+//
+//     node --test tests/web/
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { flipped, isDark } from "../../lmconman/web/js/theme.js";
+
+test("light and dark swap, and high contrast stays", () => {
+  assert.deepEqual(["dark", "light", "dark-hc", "light-hc"].map((theme) => flipped(theme, false)),
+    ["light", "dark", "light-hc", "dark-hc"]);
+});
+
+test("following the device, the button gives the theme the device is not showing", () => {
+  assert.equal(flipped("device", true), "light");
+  assert.equal(flipped("device", false), "dark");
+  assert.deepEqual([isDark("device", true), isDark("device", false), isDark("light-hc", true)], [true, false, false]);
+});

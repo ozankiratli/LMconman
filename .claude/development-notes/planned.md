@@ -18,14 +18,14 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 - **Speech and files are built** (`the-backend.md`, 2026-10-13), in the three steps Z agreed: one's own files, images in messages, and speech; Z committed them as `a92021c`.
 - **The frontend's first stage is built** (`the-frontend.md`, 2026-10-14): the interface served at `/`, the themes' CSS from the palette's script, the assets it uses, signing in and up, the first password, and the chat's frame with its empty state, with the motion taken from Z's website; it is checked by `tests/web/`, `tests/backend/test_web.py` and `dev/render/shots.py`. Z looked at it on 8642, picked the round trip as the loader in place of the one taken from Z's website, and committed both (`c2d04f0`).
 - **The frontend's second stage, the chat, is built** (`the-frontend.md`, 2026-10-14): the conversations by day with new, rename and delete; the model picker; the context meter; the conversation's settings; the messages, formatted, with the reasoning folded away, copy, regenerate, edit and the failed band with *Retry*; the line being written holding a reply's place; and the composer, whose *Send* becomes *Stop*. Z committed it (`9a7d811`).
-- **The frontend's third stage, images and speech, is built, and not committed** (`the-frontend.md`, 2026-10-14): images attached to a message and shown as thumbnails; the microphone's dictation, with the press as its recording state; the *Transcribe* screen; and the picker's line about speech models. The microphone shows only once a model is known to transcribe, which for an OpenAI-compatible server waits for the admin's marking in the fourth stage. Z's server on 8642 serves it as it is.
-- **Nothing else of the application is built**: no Nextcloud sign-in or export and import in the backend, and of the frontend its first three stages. Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
+- **The frontend's third stage, images and speech, is built** (`the-frontend.md`, 2026-10-14): images attached to a message and shown as thumbnails; the microphone's dictation, with the press as its recording state; the *Transcribe* screen; and the picker's line about speech models. The microphone shows only once a model is known to transcribe, which for an OpenAI-compatible server waits for the admin's marking. Z committed it (`5b5210e`), and then made the light themes' error red every theme's (`the-palette.md`, 2026-10-14).
+- **The frontend's fourth stage, profile settings and administration, is built, and not committed** (`the-frontend.md`, 2026-10-14): profile settings; administration's *Users* and *Connections* tabs, where the admin marks what each model can do; and, at Z's word, a light and dark button in the top bar, with the title in the middle of the other screens' top bars on a phone, and the line under the field of *Delete my account*, whose button is gray until the username is typed and red once it is. Linking Nextcloud and export and import are left out until the backend has them. Z's server on 8642 serves the stage as it is.
+- **Nothing else of the application is built**: no Nextcloud sign-in or export and import in the backend. Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Next, on Z's word
 
-1. **The frontend's last stage** (`the-frontend.md`, 2026-10-13), once Z has reviewed images and speech: profile settings and administration, where the admin marks what each model can do. It carries the icons it uses.
-2. **The rest of the backend** (`the-backend.md`): Nextcloud sign-in, after the interface works; then export and import, once designed. Its libraries are in `install/requirements.txt` and `.venv`, added at Z's word and under Z's review (`SOURCES.md`).
-3. **Serving streamed replies behind a reverse proxy**: the manual's part on deployment will need to say how the proxy passes a stream on as it comes, rather than holding it back.
+1. **The rest of the backend** (`the-backend.md`): Nextcloud sign-in, after the interface works; then export and import, once designed. Its libraries are in `install/requirements.txt` and `.venv`, added at Z's word and under Z's review (`SOURCES.md`).
+2. **Serving streamed replies behind a reverse proxy**: the manual's part on deployment will need to say how the proxy passes a stream on as it comes, rather than holding it back.
 
 ## Deferred by Z to the polishing
 
@@ -33,6 +33,10 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 - Text sizes and spacing.
 
 (`the-interface.md`.) Z: *"We should defer last two for after everything is done when we are polishing the app."*
+
+## Deferred by Z to the end of development
+
+- **A failure of the flows at the second stage's *Stop***, once in twelve runs during the fourth stage: the page said the reply stopped, and the conversation as stored did not hold it. Repeated 70 times, it did not happen again, and it is not explained (`the-frontend.md`, 2026-10-14). Z: *"Let's defer the failure to end of development? It doesn't look like it will affect the other parts."*
 
 ## Decided, and not built yet
 
@@ -46,10 +50,9 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 - **Choosing an earlier version of a message**, which the database keeps as a tree, and supports with `choose_version()` and each message's version and count (`the-database.md`, 2026-10-12). How the conversation shows it is not designed.
 - **Export and import**: the format of an exported conversation, and how an import comes in, including whether it keeps the original times. The database takes an imported reply's model name without a model (`the-database.md`, 2026-10-12).
 - **No mobile app of any kind** for now (`product-brief.md`).
-- **The Refresh button** on the admin panel's *Connections* tab, which calls `POST /api/admin/connections/check-all`; the scheduled refresh itself is built, with the cron line in the manual (`the-interface.md`, `the-backend.md`, 2026-10-12).
 
 ## Raised by the agent, and not taken up
 
 Under Z's rule these are not pending. They are listed so that when the work reaches them, the agent asks again rather than assuming either way. Twice, on Ollama's window and on port 8644, Z said afterwards that silence had meant the proposal was plainly right; so when the work reaches one of these, the agent asks again plainly, rather than taking silence either way.
 
-- **A line under the field of *Delete my account*** saying what enables the button, so that its disabled state does not rest on color in dark HC (`the-interface.md`). Raised 2026-10-11.
+None at present.

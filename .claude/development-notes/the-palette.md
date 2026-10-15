@@ -160,3 +160,34 @@ The project is LMconman now (`the-rename.md`). Z: *"The logo design will change 
 `derive.py` names the roles `brand_lm`, `brand_con` and `brand_man`, the last taken from the theme's text, and `render.py` draws the three parts. Comparing the output with the run before the change showed twenty differences, all of them the brand: in each theme, `brand_ai` and `brand_rest` gone, `brand_lm` and `brand_con` with their values, and `brand_man` equal to the text. Rendered, at the sidebar title's size and at a large one, the three parts read as three on all four backgrounds. To see it:
 
     python3 dev/palette/derive.py dev/palette/out/themes.json && python3 dev/palette/render.py dev/palette/out/themes.json dev/palette/out
+
+## Added 2026-10-14, against `5b5210e`: one error red
+
+Z, having looked at the interface's third stage: *"One change for the error red let's use the dark red in light mode for all themes."* So every theme's error band starts from `#a80000`, the light themes' red, where the dark themes started from `#e00000`; `derive.py` holds the one value as `red`, and `derive.py --css` wrote it into `lmconman/web/themes.css`. Each theme's band is darkened from there only until white on it meets the theme's text target, which `#a80000` already does, so it is the band in all four.
+
+Measured by `derive.py`'s report, before and after:
+
+| | Dark | Light | Dark HC | Light HC |
+|---|---|---|---|---|
+| The band, before | `#e00000` | `#a80000` | `#b60000` | `#a80000` |
+| The band, after | `#a80000` | `#a80000` | `#a80000` | `#a80000` |
+| White on the band, before and after | 5.04, 7.88 | 7.88, 7.88 | 7.03, 7.88 | 7.88, 7.88 |
+| The band against the page's grounds, at its lowest, before and after | 2.20, 1.41 | 6.60, 6.60 | 2.24, 2.00 | 7.03, 7.03 |
+
+So the band's text reads better in the dark themes, and the band stands out less from the dark pages, by its hue more than by its lightness. To see it:
+
+    python3 dev/palette/derive.py dev/palette/out/themes.json | grep -E '^== |  error |  on_error '
+
+## Added 2026-10-14, against `5b5210e`: the gray of a disabled destructive button
+
+Z, on the button of the dialog that deletes one's own account: *"How about "delete profile" gray when disabled and red when enabled."* A disabled control's look (above, *disabled controls*) is gray in the standard themes, but in high contrast its fill is the message background, close to the page, under near-white or dark text, so a disabled button there looks much like an enabled one with a border. `derive.py` now gives a destructive button while it is disabled two roles of its own, `disabled_danger_fill` and `disabled_danger_text`. In the standard themes they are the disabled control's. In high contrast the fill starts from one of Z's neutrals, grayblue under the dark theme's white text and lesserwhite under the light theme's dark text, and would move away from the text until the text on it meets the target of 7; both already do, so both are Z's colors as given.
+
+| | Dark | Light | Dark HC | Light HC |
+|---|---|---|---|---|
+| fill | `#343c4a` | `#e7ebf4` | `#485266`, Z's grayblue | `#aeaeae`, Z's lesserwhite |
+| text, and its contrast on the fill | `#aeaeae`, 5.00 | `#485266`, 6.58 | `#ffffff`, 7.85 | `#0f1115`, 8.52 |
+| the fill against the page's grounds, at its lowest | 1.00 | 1.00 | 2.00 | 1.98 |
+
+The border stays the disabled control's, the strong one in high contrast. Other disabled controls keep their look. To see it:
+
+    python3 dev/palette/derive.py dev/palette/out/themes.json | grep -E '^== |  disabled'
