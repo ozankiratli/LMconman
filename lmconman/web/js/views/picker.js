@@ -1,11 +1,12 @@
 // The model picker in the top bar: a button showing the model and its
 // connection, opening a list of MODELS grouped by connection, the chosen one
-// ticked, with a chip on each that reads images. ON_CHOOSE is given the model
+// ticked, with a chip on each that reads images, and, when SPEECH is true, a
+// line saying speech models are under Transcribe. ON_CHOOSE is given the model
 // picked. The arrow keys move through the list, Escape closes it.
 
 import { h, icon } from "../dom.js";
 
-export function modelPicker(models, onChoose) {
+export function modelPicker(models, onChoose, speech = false) {
   const name = h("span", { class: "picker-name" });
   const where = h("span", { class: "picker-where" });
   const button = h("button", {
@@ -35,6 +36,10 @@ export function modelPicker(models, onChoose) {
       }, h("span", { class: "picker-tick" }, model.model_id === chosen ? icon("check") : null),
       h("span", { class: "picker-option-name" }, model.name),
       model.images ? h("span", { class: "chip" }, "images") : null)))));
+    if (speech) {
+      panel.append(h("p", { class: "picker-foot" }, "Speech models are under ",
+        h("a", { href: "#/transcribe", onclick: () => close(false) }, "Transcribe"), "."));
+    }
   }
 
   function outside(event) {

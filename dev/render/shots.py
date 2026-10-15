@@ -30,10 +30,12 @@ import os
 import queue
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -55,6 +57,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 PASSWORD = "Correct-Horse-42-Battery!"
 THEMES = ["dark", "light", "dark-hc", "light-hc"]
 SIZES = {"desktop": (1280, 800, False), "phone": (390, 844, True)}
+QWEN = "../models/qwen3-4b-Q4_K_M.gguf"
 
 # The replies of the made-up servers below: one with every element a reply can
 # be formatted with, and its reasoning; and one of markup and a script's
@@ -88,6 +91,30 @@ HOSTILE = ('<img src=x onerror="document.title = \'img\'"> <script>document.titl
            "[a link](javascript:document.title='link') **bold**")
 
 
+def png(width: int, height: int) -> bytes:
+    """A PNG of WIDTH by HEIGHT pixels: a sky above a sea, for the screens'
+    images."""
+    rows = []
+    for y in range(height):
+        sea = y > height * 0.6
+        rgb = (20, 90 + y // 3, 140 + y // 4) if sea else (110 + y // 2, 170 + y // 3, 230)
+        rows.append(b"\x00" + bytes(rgb) * width)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b"")
+
+
+def wav(seconds: float = 0.5, rate: int = 8000) -> bytes:
+    """SECONDS of silence as a WAV file, 16-bit mono at RATE samples a second."""
+    frames = b"\x00\x00" * int(seconds * rate)
+    form = struct.pack("<HHIIHH", 1, 1, rate, rate * 2, 2, 16)
+    return (b"RIFF" + struct.pack("<I", 36 + len(frames)) + b"WAVE" + b"fmt " + struct.pack("<I", 16) + form
+            + b"data" + struct.pack("<I", len(frames)) + frames)
+
+
 def chunks(reasoning: str, content: str, size: int = 24) -> list[bytes]:
     """REASONING and then CONTENT as llama.cpp streams them, SIZE characters a
     piece, ending as it ends a reply."""
@@ -115,11 +142,11 @@ class Held(httpx.AsyncByteStream):
 
 
 class ShotServers(FakeServers):
-    """The tests' made-up servers, and four more, each llama.cpp with one model:
-    on the workstation, planner-8b writes SHOWCASE after its reasoning; on the
-    laptop, drafter-4b stops a third of the way until RELEASE is set; in the
-    garage, slow-starter-1b waits for RELEASE before its first word; and on
-    odd, odd-model answers with HOSTILE."""
+    """The tests' made-up servers, and four more, each llama.cpp with one model
+    that reads text alone: on the workstation, planner-8b writes SHOWCASE after
+    its reasoning; on the laptop, drafter-4b stops a third of the way until
+    RELEASE is set; in the garage, slow-starter-1b waits for RELEASE before its
+    first word; and on odd, odd-model answers with HOSTILE."""
 
     def __init__(self):
         super().__init__()
@@ -127,7 +154,9 @@ class ShotServers(FakeServers):
 
     def _one_model(self, request: httpx.Request, model: str, stream: Held) -> httpx.Response:
         if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"object": "list", "data": [{"id": model, "object": "model", "owned_by": "llamacpp"}]})
+            return httpx.Response(200, json={"object": "list", "data": [{
+                "id": model, "object": "model", "owned_by": "llamacpp",
+                "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}}]})
         if request.url.path == "/v1/chat/completions" and request.method == "POST":
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
         return self.llama(request)
@@ -163,7 +192,8 @@ class Chromium:
         self.process = subprocess.Popen(
             [binary, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={profile}",
              "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-gpu",
-             "--hide-scrollbars", "--mute-audio", "about:blank"],
+             "--hide-scrollbars", "--mute-audio", "--use-fake-device-for-media-stream",
+             "--use-fake-ui-for-media-stream", "about:blank"],
             pass_fds=(3, 4), preexec_fn=child_fds, start_new_session=True,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(commands_read)
@@ -262,6 +292,26 @@ class Page:
     def shot(self, path: Path):
         path.write_bytes(base64.b64decode(self.send("Page.captureScreenshot", {"format": "png"})["data"]))
 
+    def choose_files(self, selector: str, paths: list[Path]):
+        """Chooses PATHS in the file input SELECTOR finds, as a person would,
+        which the input hears as a change."""
+        root = self.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+        node = self.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+        self.send("DOM.setFileInputFiles", {"nodeId": node, "files": [str(p) for p in paths]})
+
+    def insecure(self, on: bool):
+        """From the next load, the page says it is not a secure context and has
+        no media devices, as one served over plain HTTP from another machine;
+        or, with ON false, no longer. A script added for new documents runs only
+        with the Page domain enabled."""
+        if on:
+            self.send("Page.enable")
+            self.insecure_script = self.send("Page.addScriptToEvaluateOnNewDocument", {
+                "source": "Object.defineProperty(window, 'isSecureContext', { get: () => false });"
+                          " Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined });"})["identifier"]
+        else:
+            self.send("Page.removeScriptToEvaluateOnNewDocument", {"identifier": self.insecure_script})
+
 
 def serve(config, transport: httpx.MockTransport) -> uvicorn.Server:
     """The application, on PORT, in a thread of its own, its requests to model
@@ -355,38 +405,56 @@ def flows(page: Page) -> list[str]:
 
 # The chat ---------------------------------------------------------------------------
 
-def conversation(client: httpx.Client, model_id: int, message: str) -> int:
-    """A new conversation of CLIENT's with MODEL_ID, MESSAGE sent in it and the
-    reply read to its end; its id."""
+def conversation(client: httpx.Client, model_id: int, message: str, file_ids: tuple[int, ...] = ()) -> int:
+    """A new conversation of CLIENT's with MODEL_ID, MESSAGE sent in it with
+    FILE_IDS attached, and the reply read to its end; its id."""
     made = client.post("/api/conversations", json={"model_id": model_id}).json()["conversation_id"]
-    with client.stream("POST", f"/api/conversations/{made}/messages", json={"content": message}) as response:
+    with client.stream("POST", f"/api/conversations/{made}/messages",
+                       json={"content": message, "file_ids": list(file_ids)}) as response:
         response.raise_for_status()
         response.read()
     return made
 
 
+def media(out: Path) -> dict:
+    """The files the screens and the flows choose, written into OUT/files: two
+    images and a recording."""
+    folder = out / "files"
+    folder.mkdir(exist_ok=True)
+    files = {"image": (folder / "harbor.png", png(320, 240)), "image2": (folder / "lighthouse.png", png(200, 260)),
+             "audio": (folder / "note.wav", wav())}
+    for path, content in files.values():
+        path.write_bytes(content)
+    return {key: path for key, (path, _) in files.items()}
+
+
 def setup_chat(alex: httpx.Client, odd: bool = False) -> dict:
-    """ALEX's connections to the made-up servers, checked, and the
-    conversations the screens show: "coast", with a formatted reply and its
-    reasoning; "failed", whose reply failed; and three titled ones changed on
-    earlier days. "models" holds the models' ids by name. With ODD, a
-    connection to the server that answers with markup too."""
+    """ALEX's connections to the made-up servers, checked, with whisper-1 on
+    the gateway marked as transcribing and not chatting, and the conversations
+    the screens show: "coast", with a formatted reply and its reasoning;
+    "failed", whose reply failed; "photo", whose message holds an image; and
+    three titled ones changed on earlier days. "models" holds the models' ids by
+    name. With ODD, a connection to the server that answers with markup too."""
     hosts = {"workstation": "http://workstation.example.lan:8080/v1", "laptop": "http://laptop.example.lan:8080/v1",
              "garage": "http://garage.example.lan:8080/v1", "pi": "http://llama.example.lan:8080/v1",
-             "box": "http://ollama.example.lan:11434", "crash": "http://crash.example.lan/v1"}
+             "box": "http://ollama.example.lan:11434", "crash": "http://crash.example.lan/v1",
+             "gateway": "http://openai.example.lan/v1"}
     if odd:
         hosts["odd"] = "http://odd.example.lan/v1"
     for name, base_url in hosts.items():
         alex.post("/api/admin/connections", json={"name": name, "base_url": base_url}).raise_for_status()
     alex.post("/api/admin/connections/check-all").raise_for_status()
     models = {m["name"]: m["model_id"] for m in alex.get("/api/models").json()}
+    alex.put(f"/api/admin/models/{models['whisper-1']}", json={"chat": False, "speech": True}).raise_for_status()
+    image = alex.post("/api/files", params={"name": "harbor.png"}, content=png(320, 240)).json()["file_id"]
+    photo = conversation(alex, models[QWEN], "What is in this picture?", (image,))
     for title, days in (("Book list for winter", 9), ("Fix the router config", 2), ("Recipe for lentil soup", 1)):
         made = alex.post("/api/conversations", json={"title": title, "model_id": models["planner-8b"]}).json()
         scratch.owner_query("UPDATE conversations SET updated_at = now() - %s::interval WHERE conversation_id = %s"
                             " RETURNING conversation_id", f"{days} days", made["conversation_id"])
     failed = conversation(alex, models["broken-model"], "Summarize the meeting notes from Tuesday.")
     coast = conversation(alex, models["planner-8b"], "Plan three days on the coast for me, gently paced.")
-    return {"models": models, "coast": coast, "failed": failed}
+    return {"models": models, "coast": coast, "failed": failed, "photo": photo}
 
 
 # Scripts run in the page: choosing a model by its name; writing a message and
@@ -404,12 +472,14 @@ QUIET = 'document.querySelector(".main > [role=status]").textContent = ""'
 SAID = 'document.querySelector(".main > [role=status]").textContent'
 
 
-def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict, name, mobile: bool) -> None:
+def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict, files: dict, name,
+                 mobile: bool) -> None:
     """The chat's screens, each a PNG at NAME(screen): a conversation, with its
     reasoning unfolded, and with its last message being edited, and the list
     as a drawer on a phone; the model picker open; the settings; deleting; a
-    failed reply; a new conversation; and a reply waiting for its first word,
-    and halfway."""
+    failed reply; a new conversation; a reply waiting for its first word, and
+    halfway; a message with an image, and two images being attached; the
+    microphone recording; and Transcribe, before and after, with FILES."""
     page.open(f"#/chat/{ids['coast']}")
     page.wait_for('!document.querySelector(".meter").hidden')
     page.shot(name("chat-thread"))
@@ -454,13 +524,35 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
         page.wait_for(SAID + ' !== ""')
         newest = alex.get("/api/conversations").json()[0]["conversation_id"]
         alex.delete(f"/api/conversations/{newest}").raise_for_status()
+    page.open(f"#/chat/{ids['photo']}")
+    page.wait_for('[...document.querySelectorAll(".thumb img")].every((i) => i.complete && i.naturalWidth > 0)')
+    page.shot(name("chat-image"))
+    page.open("#/chat")
+    page.evaluate(f"({CHOOSE})({json.dumps(QWEN)})")
+    page.choose_files(".composer-row input[type=file]", [files["image"], files["image2"]])
+    page.wait_for('document.querySelectorAll(".attachment").length === 2'
+                  ' && document.querySelector(".attachment[aria-busy]") === null')
+    page.shot(name("chat-attaching"))
+    page.evaluate('for (const button of document.querySelectorAll(".attachment button")) button.click()')
+    page.evaluate('document.querySelector(".mic").click()')
+    page.wait_for('document.querySelector(".mic.recording") !== null')
+    page.shot(name("chat-recording"))
+    page.evaluate('document.querySelector("[aria-label=\'Drop the recording\']").click()')
+    page.wait_for('document.querySelector(".mic.recording") === null')
+    page.open("#/transcribe")
+    page.shot(name("transcribe"))
+    page.choose_files(".drop input[type=file]", [files["audio"]])
+    page.wait_for('!document.querySelector(".transcribe-card .button-main").disabled')
+    page.evaluate('document.querySelector(".transcribe-card .button-main").click()')
+    page.wait_for('document.querySelector(".transcript-text") !== null')
+    page.shot(name("transcribe-done"))
 
 
-def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers) -> Iterator[str]:
+def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict) -> Iterator[str]:
     """Goes through the chat by the page's own controls, as a person would,
-    checking each step against what the backend stored, and gives each step
-    as it passes. A step that fails raises."""
-    qwen = "../models/qwen3-4b-Q4_K_M.gguf"
+    with FILES to choose, checking each step against what the backend stored,
+    and gives each step as it passes. A step that fails raises."""
+    qwen = QWEN
 
     def reply(script: str) -> str:
         page.evaluate(QUIET)
@@ -566,6 +658,89 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers) -> Iterator
     assert gone.status_code >= 400 and gone.json()["error"] == "no_such_conversation", gone.text
     yield "Delete asks first, with Cancel holding the focus, and the conversation goes"
 
+    def stored_files() -> list[dict]:
+        return alex.get("/api/files").json()
+
+    def eventually(check, what: str):
+        deadline = time.monotonic() + 5
+        while not check():
+            assert time.monotonic() < deadline, what
+            time.sleep(0.05)
+
+    def band() -> str:
+        return page.evaluate('document.querySelector(".composer .band, .transcribe .band").textContent')
+
+    uploaded = 'document.querySelector(".attachment[aria-busy]") === null'
+    page.evaluate(f"({CHOOSE})({json.dumps(qwen)})")
+    before = len(stored_files())
+    page.choose_files(".composer-row input[type=file]", [files["image"], files["image2"]])
+    page.wait_for(f'document.querySelectorAll(".attachment").length === 2 && {uploaded}')
+    assert len(stored_files()) == before + 2
+    page.evaluate('document.querySelectorAll(".attachment button")[1].click()')
+    eventually(lambda: len(stored_files()) == before + 1, "the removed image's file deleted")
+    assert reply(f'({ENTER})("What is in this picture?")') == "Reply finished."
+    assert [f["name"] for f in path()[0]["files"]] == ["harbor.png"], path()[0]
+    widths = page.evaluate('[...document.querySelectorAll(".person .thumb img")].map((i) => i.naturalWidth)')
+    assert widths == [320], widths
+    yield "two images attached, one removed and its file deleted, and the other sent and shown as a thumbnail"
+
+    page.choose_files(".composer-row input[type=file]", [files["image2"]])
+    page.wait_for(f'document.querySelectorAll(".attachment").length === 1 && {uploaded}')
+    page.evaluate(f'({CHOOSE})("planner-8b")')
+    page.wait_for('document.querySelector("[aria-label=\'Attach images\']").hidden')
+    assert reply(f'({ENTER})("")') == "The reply failed."
+    assert band() == "This model reads no images. Remove them, or choose a model that reads them.", band()
+    assert page.evaluate('document.querySelectorAll(".attachment").length') == 1
+    page.evaluate(f"({CHOOSE})({json.dumps(qwen)})")
+    assert reply(f'({ENTER})("")') == "Reply finished."
+    sent = [m for m in path() if m["role"] == "user"][-1]
+    assert sent["content"] == "" and [f["name"] for f in sent["files"]] == ["lighthouse.png"], sent
+    yield "an image is refused for a model that reads none and stays in the composer; sent alone to one that reads it"
+
+    before = len(stored_files())
+    page.evaluate('document.querySelector(".mic").click()')
+    page.wait_for('document.querySelector(".mic.recording") !== null')
+    time.sleep(1)
+    page.evaluate('document.querySelector(".mic").click()')
+    page.wait_for('document.querySelector(".composer-input").value === "A made-up transcript."', timeout=15)
+    assert len(stored_files()) == before
+    yield "the microphone records, and the dictation is written into the composer and kept nowhere"
+
+    page.insecure(True)
+    page.open("#/chat")
+    page.evaluate('document.querySelector(".mic").click()')
+    assert page.evaluate('document.querySelector(".mic").getAttribute("aria-disabled")') == "true"
+    assert band() == "The microphone works only when LMconman is served over HTTPS.", band()
+    page.insecure(False)
+    yield "on a page that is not secure, the microphone says why it cannot record"
+
+    page.open("#/transcribe")
+    before = len(stored_files())
+    page.choose_files(".drop input[type=file]", [files["audio"]])
+    page.wait_for('!document.querySelector(".transcribe-card .button-main").disabled')
+    page.evaluate('document.querySelector(".transcribe-card .button-main").click()')
+    page.wait_for('document.querySelector(".transcript-text") !== null')
+    transcript = page.evaluate('document.querySelector(".transcript-text").textContent')
+    assert transcript == "A made-up transcript."
+    kept = stored_files()
+    assert len(kept) == before + 2 and {f["kind"] for f in kept[:2]} == {"audio", "transcript"}, kept[:2]
+    downloaded = page.evaluate('fetch(document.querySelector(".transcript-actions a").href).then((r) => r.text())')
+    assert downloaded == transcript, downloaded
+    page.evaluate('[...document.querySelectorAll(".transcript-actions button")].find((b) => b.textContent === "Start a chat").click()')
+    page.wait_for(f'location.hash === "#/chat" && document.querySelector(".composer-input").value === "{transcript}"')
+    yield "Transcribe keeps the audio and its transcript, downloads the transcript, and starts a chat with it"
+
+    page.open("#/transcribe")
+    before = len(stored_files())
+    page.choose_files(".drop input[type=file]", [files["audio"]])
+    page.evaluate('{ const s = document.querySelector(".transcribe-card select");'
+                  ' s.value = [...s.options].find((o) => o.textContent.startsWith("broken-model")).value; }')
+    page.evaluate('document.querySelector(".transcribe-card .button-main").click()')
+    page.wait_for('document.querySelector(".transcribe .band") !== null')
+    assert band() == "The model's server answered with an error (HTTP 500). It said: model crashed", band()
+    assert len(stored_files()) == before
+    yield "a transcription that fails says why, and keeps nothing"
+
 
 def main(out: Path, only_flows: bool = False) -> None:
     out.mkdir(parents=True, exist_ok=True)
@@ -583,12 +758,13 @@ def main(out: Path, only_flows: bool = False) -> None:
         alex = account("alex")
         sam = account("sam", admin=alex)
         page = Page(chromium)
+        files = media(out)
         if only_flows:
             for step in flows(page):
                 print("passed:", step)
             setup_chat(alex, odd=True)
             page.cookie(cookie, alex.cookies[cookie])
-            for step in chat_flows(page, alex, servers):
+            for step in chat_flows(page, alex, servers, files):
                 print("passed:", step)
             return
         for size, (width, height, mobile) in SIZES.items():
@@ -632,7 +808,7 @@ def main(out: Path, only_flows: bool = False) -> None:
             for theme in THEMES:
                 page.prefer("light" if theme.startswith("light") else "dark")
                 alex.put("/api/me/theme", json={"theme": theme}).raise_for_status()
-                chat_screens(page, alex, servers, ids, lambda screen: out / f"{screen}-{theme}-{size}.png", mobile)
+                chat_screens(page, alex, servers, ids, files, lambda screen: out / f"{screen}-{theme}-{size}.png", mobile)
         print(f"wrote {len(list(out.glob('*.png')))} screenshots into {out}")
     finally:
         chromium.stop()

@@ -129,6 +129,13 @@ a:hover { text-decoration: underline; }
   cursor: not-allowed;
   transform: none;
 }
+.button[aria-disabled="true"] {
+  background: var(--disabled-fill);
+  border-color: var(--disabled-border);
+  box-shadow: none;
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
 .button[aria-busy="true"] { cursor: progress; }
 .button-icon { min-width: 40px; padding: 8px; }
 .button-small { min-height: 32px; padding: 4px 10px; font-size: 13px; }
@@ -278,8 +285,11 @@ a:hover { text-decoration: underline; }
 }
 .sidebar-brand { margin: 4px 4px 8px; font-size: 26px; line-height: 1.2; }
 .sidebar-list { flex: 1; overflow: auto; padding: 4px; font-size: 14px; }
-.sidebar-foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
-.sidebar-foot .who { flex: 1; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-foot { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.foot-row { display: flex; align-items: center; gap: 8px; }
+.foot-row .who { flex: 1; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.foot-link { justify-content: flex-start; }
+.foot-link[aria-current="page"] { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
 
 .new-chat { justify-content: flex-start; }
 .day + .day { margin-top: 14px; }
@@ -332,6 +342,7 @@ a:hover { text-decoration: underline; }
 }
 .topbar .menu { display: none; }
 .topbar-space { flex: 1; }
+.topbar-title { margin: 0 4px; font-size: 17px; font-weight: 700; }
 
 /* The model picker and the context meter ------------------------------------------ */
 
@@ -383,6 +394,7 @@ a:hover { text-decoration: underline; }
 .picker-option[aria-checked="true"] { background: var(--pressed-fill); box-shadow: var(--pressed-shadow); }
 .picker-tick { display: inline-flex; flex: none; width: 1.25em; color: var(--accent); }
 .picker-option-name { flex: 1; overflow-wrap: anywhere; }
+.picker-foot { margin: 4px 8px 2px; color: var(--muted); font-size: 13px; }
 .chip {
   flex: none;
   padding: 0 8px;
@@ -428,6 +440,17 @@ a:hover { text-decoration: underline; }
   background: var(--surface2);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.thumbs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.thumb { display: block; border-radius: 10px; }
+.thumb img {
+  display: block;
+  width: 160px;
+  height: 120px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface2);
+  object-fit: cover;
 }
 .model-name { margin: 0; color: var(--model-label); font-size: 13px; font-weight: 700; }
 .message-actions { display: flex; gap: 4px; }
@@ -546,9 +569,85 @@ a:hover { text-decoration: underline; }
 .composer > * { width: 100%; max-width: 820px; margin: 0 auto; }
 .composer-row { display: flex; align-items: flex-end; gap: 8px; }
 .composer-input { flex: 1; min-height: 44px; max-height: 200px; line-height: 1.45; resize: none; }
+.composer-input::placeholder { overflow: hidden; white-space: nowrap; }
 .composer-send { min-height: 44px; }
-.edit-bar { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
-.edit-text { flex: 1; }
+.edit-bar, .composer-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.edit-text, .status-text { flex: 1; font-variant-numeric: tabular-nums; }
+
+.attachments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.attachment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  transition: opacity var(--motion-quick) var(--ease);
+}
+.attachment[aria-busy="true"] { opacity: 0.55; }
+.attachment-thumb { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
+.attachment-name { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The microphone while it records: the press, a disc sinking in and rising again,
+   or in the flat themes a ring thickening and thinning. */
+
+.mic.recording { position: relative; animation: press-out 2s ease-in-out infinite alternate; }
+.mic.recording::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pressed-fill);
+  box-shadow: var(--pressed-shadow);
+  opacity: 0;
+  animation: press-in 2s ease-in-out infinite alternate;
+  content: "";
+}
+.mic.recording .icon { position: relative; }
+:root[data-theme$="-hc"] .mic.recording { animation-name: press-ring; }
+:root[data-theme$="-hc"] .mic.recording::before { display: none; }
+
+@keyframes press-out { from { box-shadow: var(--raised-shadow); } to { box-shadow: none; } }
+@keyframes press-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes press-ring {
+  from { box-shadow: inset 0 0 0 1px var(--raised-border); }
+  to { box-shadow: inset 0 0 0 4px var(--raised-border); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic.recording, .mic.recording::before { animation: none; }
+  .mic.recording::before { opacity: 1; }
+  :root[data-theme$="-hc"] .mic.recording { box-shadow: inset 0 0 0 4px var(--raised-border); }
+}
+
+/* The Transcribe screen ------------------------------------------------------------------ */
+
+.transcribe { overflow: auto; padding: 24px 16px 32px; }
+.transcribe > .empty { margin: 48px auto 0; }
+.transcribe-inner { display: grid; gap: 16px; width: 100%; max-width: 640px; margin: 0 auto; }
+.transcribe-card, .transcript { display: grid; gap: 14px; padding: 20px; }
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 16px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--motion-quick) var(--ease), background-color var(--motion-quick) var(--ease);
+}
+.drop:hover, .drop.over { border-color: var(--hover-border); }
+.drop.over { background: var(--surface2); }
+.drop:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.drop > .icon { width: 28px; height: 28px; color: var(--text); }
+.drop-chosen { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.fields-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: start; gap: 12px; }
+.transcript h2 { margin: 0; font-size: 16px; }
+.transcript-text { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.transcript-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Dialogs ------------------------------------------------------------------------------ */
 
@@ -604,7 +703,10 @@ a:hover { text-decoration: underline; }
   .conversation { padding: 16px; }
   .conversation.has-thread { padding: 16px 12px 24px; }
   .person { max-width: 92%; }
+  .thumb img { width: 120px; height: 90px; }
+  .fields-row { grid-template-columns: minmax(0, 1fr); }
   .composer { padding: 10px 10px 12px; }
+  .composer-row { gap: 6px; }
   .composer-send { min-width: 44px; padding: 8px; }
   .composer-send .label { display: none; }
 }

@@ -23,6 +23,18 @@ const WORDS = {
   message_empty: "Write a message first.",
   title_invalid: "A title is at most 200 characters.",
   output_limit_invalid: "The output limit is a whole number above 0.",
+  file_too_large: "That file is larger than LMconman takes here. The administrator sets the limit.",
+  file_type_invalid: "LMconman does not read that kind of file.",
+  image_unreadable: "That image could not be read. LMconman takes PNG, JPEG and GIF images, and others the browser can open.",
+  model_reads_no_images: "This model reads no images. Remove them, or choose a model that reads them.",
+  no_such_file: "That file is not among your files any more.",
+  file_not_an_image: "Only images can be attached to a message.",
+  file_missing: "A file of this conversation is gone from the disk.",
+  model_does_not_transcribe: "That model does not transcribe speech. Choose another.",
+  transcription_failed: "The speech model's server could not transcribe it.",
+  language_invalid: "A language is two lowercase letters, such as en or de.",
+  microphone_insecure: "The microphone works only when LMconman is served over HTTPS.",
+  microphone_refused: "LMconman may not use the microphone. Allow it in the browser's settings for this page.",
 };
 
 export function refusal(key) {

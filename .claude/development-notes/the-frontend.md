@@ -160,3 +160,55 @@ Z committed the first stage and the loader, and: *"Frontend stage 2."* The stage
 - A search of the notes for the names of Z's other projects first printed the status of the command after its pipe rather than the search's, the trap `platform-traps.md` records; run again with the search's own status, it found none.
 
 **Not checked:** a browser other than Chromium, a real phone, a screen reader; Copy, which was rendered and never pressed; the picker's keys; the meter at its high and over levels; reasoning arriving live; and Z's server on 8642, which serves the new files as they are, without a restart.
+
+## Added 2026-10-14, against `9a7d811`: stage 3, images and speech, started
+
+Z looked at the chat on 8642, with the configuration for the bare port, and in a demo the agent served on 8644 at Z's word, then: *"You can stop the demo. Committed. Stage 3 next."* The stage is images and speech as `the-interface.md` and `the-backend.md` draw them. Its checklist, as the agent set it at the start:
+
+1. Carry the icons the stage uses from R-025's fetch, each checked against its recorded hash.
+2. Images in messages: the image button, while the model is not known not to read images; images chosen, anything but PNG, JPEG and GIF converted in the browser, uploaded, and shown as chips that can be removed; sent with the message, an image alone included; and thumbnails in the person's messages.
+3. The microphone, while a model known to transcribe exists: a recording transcribed into the composer as a dictation, keeping nothing; unavailable, with its reason, on a page that is not secure.
+4. The *Transcribe* screen at `#/transcribe`, from the sidebar's foot: an audio file chosen or dropped, the speech model and the language; the transcript, with *Copy*, *Download* and *Start a chat*. The picker's line saying speech models are under *Transcribe*.
+5. Render the new screens in the four themes at both widths, and go through attaching, removing, sending, dictating with Chromium's made-up microphone, transcribing and starting a chat, by the page's own controls, against made-up servers.
+6. A pass over every comment the stage added.
+7. The records: the log, this note, `planned.md` and `SOURCES.md`.
+
+**What a check knows of speech:** an OpenAI-compatible server says nothing of whether a model chats or transcribes, and only Ollama's models are known not to transcribe (`the-backend.md`). So until the admin marks a model as transcribing, which the fourth stage's screens do, no model is known to, and the microphone does not show.
+
+## Added 2026-10-14, against `9a7d811`: stage 3 built
+
+**Built:** the images attached to a message in `lmconman/web/js/views/attachments.js`; the microphone in `views/microphone.js`; the *Transcribe* screen in `views/transcribe.js`; what the chat knows of images and sound in `media.js`; in `chat.js`, the composer's image button and microphone, the attachments sent with a message, *Transcribe* at the sidebar's foot and its screen at `#/transcribe`; thumbnails in `thread.js`; the picker's line about speech models; a raw upload in `api.js`; and the refusals' words. The six icons the stage uses were carried from R-025's fetch, each checked against its recorded hash.
+
+**What the agent decided, for Z to keep or change:**
+
+- **The image button shows while the model is not known not to read images**, as the backend sends images to a model whose reading is unknown.
+- **An image that is not PNG, JPEG or GIF is converted to PNG in the browser**, at its own size; one the browser cannot open is refused, in words.
+- **An image uploaded for a message and removed, or left in a draft that is dropped**, by opening another conversation or *Transcribe*, starting an edit, or signing out, **is deleted from one's files**; an earlier message's images, attached again to edit it, are never deleted.
+- **An image may be sent alone**, as the backend allows.
+- **A message the backend refuses before adding it goes back into the composer**, its images still attached.
+- **Sending waits for a switch of model still being stored.** The flows found the race: a model picked and Enter pressed at once could send to the model before.
+- **The microphone shows only while a model is known to transcribe**, as the design has it; for an OpenAI-compatible server, that waits for the admin to mark one. A dictation uses the model last chosen on *Transcribe* while it is still listed, or else the first known to transcribe, and the language last chosen there, both kept in the browser.
+- **On a page that is not secure, the microphone looks disabled and, pressed, says why**, rather than being disabled, so that its reason can be read.
+- **While it records, the microphone is the press**, the third loader Z kept for another use, at the agent's proposal.
+- ***Transcribe* lists the models known to transcribe, then, under a heading of their own, those not known either way**, since an OpenAI-compatible server does not say. Its link is always at the sidebar's foot; with no model to transcribe with, the screen says so.
+- ***Start a chat* opens a new conversation with the transcript in its composer**, to be sent as it is or added to.
+- **Images are attached by the button alone**, as designed; dropping or pasting them into the composer is not built.
+
+**How it was checked.**
+
+- `node --test tests/web/`: 34 tests, 6 of them new: what the chat knows of images and sound (5), and the address of *Transcribe* (1).
+- Four copies of the stage's helpers, each with one rule broken, fail the Node tests: images sent only to a model known to read them; models known not to transcribe listed as unknown; the last recording format taken; and a *Transcribe* address with more after it.
+- `dev/render/shots.py` now gives Chromium its made-up microphone, chooses files as a person chooses them, and can make a page say it is not secure. It rendered 168 screens; the new ones are a message with an image, two images being attached, the microphone recording, and *Transcribe* before and after, each in the four themes at both widths. The agent looked at each sheet of four.
+- `--flows` goes through 22 steps, 6 of them new, each checked against what the backend stored: two images attached, one removed and its file deleted, the other sent and shown; an image refused for a model that reads none and kept in the composer, then sent alone; a dictation written into the composer and kept nowhere; the microphone saying why on a page that is not secure; a transcription kept with its audio, downloaded, and used to start a chat; and a failed transcription, which says why and keeps nothing.
+- Three copies of the stage's views, each with one rule broken, fail the flows at the step for it: a removed image's file kept; the images dropped before the backend took the message; and the microphone recording on a page that is not secure.
+- All 127 backend tests pass, the agreement test now covering the six icons.
+
+**Found by rendering, and fixed:** *Transcribe*'s speech model sat lower than its language, the row's grid stretching the shorter cell; and on a phone, a long model name in the composer's placeholder broke onto a second line, cut off. The placeholder now keeps to one line, cut where it meets the field's edge; a rule meant to end it with an ellipsis did nothing in Chromium, and was taken out.
+
+**Slips and corrections on the way:**
+
+- The test of the recording format could not tell the first format from the last, since no case had more than one; the broken copy that takes the last passed it. Two cases with several formats were added, and the copy now fails.
+- A line that did nothing was left in the flows while writing them, and taken out before they ran.
+- The tool's page first said it was secure whatever it was told: a script added for new documents runs only once the page's domain is enabled in the DevTools protocol, which a test in the agent's scratchpad showed.
+
+**Not checked:** a browser other than Chromium, Safari above all, whose recordings are MP4; a real microphone, phone or speech server; an image the browser must convert, since only PNGs were chosen; and the upload of a large image.

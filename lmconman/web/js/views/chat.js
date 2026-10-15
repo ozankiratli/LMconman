@@ -1,21 +1,27 @@
 // The chat: the conversations by day in the sidebar, with new, rename and
-// delete; the top bar, with the model picker, the context meter and the
-// conversation's settings; the open conversation; and the composer, whose
-// Send becomes Stop while a reply streams. #/chat is a new conversation, made
-// when its first message is sent; #/chat/ID opens one. On a phone the sidebar
-// is a drawer the top bar opens. With no model to talk to, the conversation
-// says how to get one.
+// delete, and Transcribe at its foot; the top bar, with the model picker, the
+// context meter and the conversation's settings; the open conversation; and
+// the composer, with images to attach while the model may be sent them, the
+// microphone while a model is known to transcribe, and Send, which becomes
+// Stop while a reply streams. #/chat is a new conversation, made when its first
+// message is sent; #/chat/ID opens one; #/transcribe shows the Transcribe
+// screen beside the list. On a phone the sidebar is a drawer the top bar
+// opens. With no model to talk to, the conversation says how to get one.
 
 import { ApiError, api, stream } from "../api.js";
 import { byDay } from "../days.js";
 import { h, icon } from "../dom.js";
-import { refusal } from "../messages.js";
+import { readsImages, speechModels } from "../media.js";
+import { failure, refusal } from "../messages.js";
 import { meterParts } from "../meter.js";
-import { conversationOf } from "../routes.js";
+import { conversationOf, isTranscribe } from "../routes.js";
 import { bandSlot, brand, confirmDialog } from "../ui.js";
+import { attachments } from "./attachments.js";
+import { microphone } from "./microphone.js";
 import { modelPicker } from "./picker.js";
 import { settingsDialog } from "./settings.js";
 import { failedBand, liveReply, personMessage, replyMessage } from "./thread.js";
+import { dictationChoice, transcribePanel } from "./transcribe.js";
 
 // A model the picker lists: one that chats, or one not known either way that
 // is not known to transcribe.
@@ -32,6 +38,7 @@ function noModels() {
 
 export async function chat(app, allModels) {
   const models = allModels.filter(talks);
+  const speech = speechModels(allModels);
   const coarse = window.matchMedia("(pointer: coarse)");
   const state = {
     conversations: await api("GET", "conversations"),
@@ -43,10 +50,13 @@ export async function chat(app, allModels) {
     // A new conversation's model and settings, until its first message.
     model: null,
     settings: { system_prompt: "", output_limit: null },
-    // The reply streaming: { controller, live, base, person }.
+    // The reply streaming: { controller, live, base, person }, PERSON the
+    // { content, files } of the person's message sent with it, or null.
     reply: null,
     // The person's message being edited.
     editing: null,
+    // A switch of the open conversation's model not stored yet.
+    choosing: null,
   };
 
   // The sidebar ------------------------------------------------------------------
@@ -62,23 +72,26 @@ export async function chat(app, allModels) {
   }, icon("menu-2"));
 
   const list = h("nav", { class: "sidebar-list", "aria-label": "Conversations" });
+  const transcribeLink = h("a", { class: "button button-quiet foot-link", href: "#/transcribe", onclick: () => setDrawer(false) },
+    icon("wave-sine"), "Transcribe");
   const sidebar = h("aside", { id: "sidebar", class: "sidebar" },
     h("div", { class: "sidebar-brand" }, brand()),
     h("a", {
       class: "button new-chat", href: "#/chat",
       onclick: (event) => {
         setDrawer(false);
-        if (state.conversation === null && conversationOf(location.hash) === null) {
+        if (state.opened === null && conversationOf(location.hash) === null && !isTranscribe(location.hash)) {
           event.preventDefault();
           input.focus();
         }
       },
     }, icon("plus"), "New chat"),
     list,
-    h("div", { class: "sidebar-foot" },
-      h("span", { class: "who", title: app.me.username }, app.me.display_name),
-      h("button", { type: "button", class: "button button-icon", "aria-label": "Sign out", title: "Sign out", onclick: () => app.signOut() },
-        icon("logout"))));
+    h("div", { class: "sidebar-foot" }, transcribeLink,
+      h("div", { class: "foot-row" },
+        h("span", { class: "who", title: app.me.username }, app.me.display_name),
+        h("button", { type: "button", class: "button button-icon", "aria-label": "Sign out", title: "Sign out", onclick: () => app.signOut() },
+          icon("logout")))));
 
   function drawList() {
     if (state.conversations.length === 0) {
@@ -182,7 +195,7 @@ export async function chat(app, allModels) {
 
   // The top bar --------------------------------------------------------------------
 
-  const picker = modelPicker(models, choose);
+  const picker = modelPicker(models, choose, speech.known.length > 0);
   const meterText = h("span", { class: "meter-text" });
   const meterFill = h("span", { class: "meter-fill" });
   const meter = h("div", { class: "meter", hidden: true }, meterText, h("span", { class: "meter-bar" }, meterFill));
@@ -202,17 +215,23 @@ export async function chat(app, allModels) {
     settingsButton.disabled = models.length === 0 || state.reply !== null;
   }
 
+  // Switches the conversation's model; sending waits until the switch is
+  // stored, in state.choosing.
   async function choose(model) {
     if (!state.conversation) {
       state.model = model;
       drawAll();
       return;
     }
+    const switching = api("PUT", `conversations/${state.conversation.conversation_id}/model`, { model_id: model.model_id });
+    state.choosing = switching;
     try {
-      state.conversation = await api("PUT", `conversations/${state.conversation.conversation_id}/model`, { model_id: model.model_id });
+      state.conversation = await switching;
     } catch (error) {
       failed(error);
       return;
+    } finally {
+      if (state.choosing === switching) state.choosing = null;
     }
     drawAll();
     measureSoon();
@@ -253,7 +272,7 @@ export async function chat(app, allModels) {
     }
     try {
       const count = await api("POST", `conversations/${state.conversation.conversation_id}/count`,
-        { content: input.value, parent_id: parentFor() });
+        { content: input.value, parent_id: parentFor(), file_ids: images.ids() });
       if (ticket !== meterTicket) return;
       const parts = meterParts(count);
       meterText.textContent = parts.text;
@@ -313,7 +332,7 @@ export async function chat(app, allModels) {
       ? personMessage(message, !busy && n === lastPerson ? edit : null)
       : replyMessage(message, !busy && n === shown.length - 1 ? { onRegenerate: regenerate, onRetry: regenerate } : {})));
     if (busy) {
-      if (state.reply.person !== null) items.push(personMessage({ content: state.reply.person }, null));
+      if (state.reply.person !== null) items.push(personMessage(state.reply.person, null));
       items.push(state.reply.live.el);
     } else if (unanswered()) {
       items.push(failedBand("This message has no reply.", () => answer(lastMessage())));
@@ -345,10 +364,42 @@ export async function chat(app, allModels) {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !coarse.matches) {
       event.preventDefault();
       submit();
+    } else if (event.key === "Escape" && mic.recording()) {
+      event.preventDefault();
+      mic.cancel();
     } else if (event.key === "Escape" && state.editing) {
       event.preventDefault();
       cancelEdit();
     }
+  });
+
+  const images = attachments({
+    onChange: () => {
+      drawComposer();
+      measureSoon();
+    },
+    onError: (error) => failed(error),
+  });
+  const imageInput = h("input", { type: "file", accept: "image/*", multiple: true, class: "visually-hidden", tabindex: "-1", "aria-hidden": "true" });
+  imageInput.addEventListener("change", () => {
+    images.add([...imageInput.files]);
+    imageInput.value = "";
+  });
+  const imageButton = h("button", {
+    type: "button", class: "button button-icon", "aria-label": "Attach images", title: "Attach images",
+    onclick: () => imageInput.click(),
+  }, icon("photo"));
+  const mic = microphone({
+    choice: () => dictationChoice(allModels),
+    onText: (text) => {
+      const gap = input.value && !/\s$/.test(input.value) ? " " : "";
+      input.value += gap + text;
+      fit();
+      input.focus();
+      drawComposer();
+      measureSoon();
+    },
+    onError: (error) => failed(error),
   });
 
   function drawComposer() {
@@ -356,6 +407,8 @@ export async function chat(app, allModels) {
     input.disabled = !model;
     input.placeholder = model ? `Message ${model.name}` : models.length ? "Choose a model above" : "Message";
     editBar.hidden = !state.editing;
+    imageButton.hidden = !readsImages(model);
+    mic.button.hidden = speech.known.length === 0;
     if (state.reply) {
       send.className = "button composer-send";
       send.replaceChildren(icon("player-stop"), h("span", { class: "label" }, "Stop"));
@@ -365,13 +418,15 @@ export async function chat(app, allModels) {
       send.className = "button button-main composer-send";
       send.replaceChildren(icon("send"), h("span", { class: "label" }, "Send"));
       send.setAttribute("aria-label", "Send");
-      send.disabled = !model || (unanswered() && !state.editing);
+      send.disabled = !model || images.busy() || (unanswered() && !state.editing);
     }
   }
 
   function edit(message) {
     state.editing = message;
     input.value = message.content;
+    images.clear(false);
+    images.reuse(message.files || []);
     drawComposer();
     fit();
     input.focus();
@@ -381,6 +436,7 @@ export async function chat(app, allModels) {
   function cancelEdit() {
     state.editing = null;
     input.value = "";
+    images.clear(false);
     drawComposer();
     fit();
     input.focus();
@@ -394,7 +450,9 @@ export async function chat(app, allModels) {
       app.go("#/sign-in");
       return;
     }
-    band.show(refusal(error instanceof ApiError ? error.key : "unexpected"));
+    if (!(error instanceof ApiError)) band.show(refusal("unexpected"));
+    else if (error.key === "transcription_failed" && error.body.reason) band.show(failure(error.body.reason));
+    else band.show(refusal(error.key));
   }
 
   async function create() {
@@ -409,11 +467,16 @@ export async function chat(app, allModels) {
     history.replaceState(null, "", `#/chat/${id}`);
   }
 
+  // Sends what the composer holds. A message the backend refuses before it is
+  // added, its images included, goes back into the composer.
   async function submit() {
+    if (state.choosing) await state.choosing.catch(() => null);
     const text = input.value;
-    if (!text.trim() || state.reply || !currentModel() || (unanswered() && !state.editing)) return;
+    const files = images.ids();
+    if ((!text.trim() && files.length === 0) || state.reply || !currentModel() || images.busy()) return;
+    if (unanswered() && !state.editing) return;
     const editing = state.editing;
-    const body = { content: text, parent_id: parentFor() };
+    const body = { content: text, parent_id: parentFor(), file_ids: files };
     try {
       if (!state.conversation) await create();
     } catch (error) {
@@ -424,7 +487,13 @@ export async function chat(app, allModels) {
     state.editing = null;
     input.value = "";
     fit();
-    await converse("messages", body, base, text);
+    const added = await converse("messages", body, base, { content: text, files: images.shown() });
+    if (!added && !input.value) {
+      state.editing = editing;
+      input.value = text;
+      fit();
+      drawComposer();
+    }
   }
 
   function regenerate(reply) {
@@ -438,8 +507,10 @@ export async function chat(app, allModels) {
 
   // Streams the reply to KIND, "messages" or "regenerate", with BODY, showing
   // BASE, the person's message PERSON when there is one, and the reply as it
-  // comes; then shows the conversation as stored.
+  // comes; then shows the conversation as stored. True when the backend added
+  // the person's message, after which its images are the message's.
   async function converse(kind, body, base, person) {
+    let added = false;
     const id = state.conversation.conversation_id;
     const newest = Math.max(0, ...state.path.map((message) => message.message_id));
     const reply = {
@@ -453,8 +524,11 @@ export async function chat(app, allModels) {
     let outcome = null;
     try {
       await stream(`conversations/${id}/${kind}`, body, reply.controller.signal, (event) => {
-        if (event.event === "user") refreshList();
-        else if (event.event === "delta") reply.live.add(event.data.content, event.data.reasoning);
+        if (event.event === "user") {
+          added = true;
+          images.clear(true);
+          refreshList();
+        } else if (event.event === "delta") reply.live.add(event.data.content, event.data.reasoning);
         else if (event.event === "failed") outcome = "failed";
         else if (event.event === "done") outcome = "done";
         else if (event.event === "error") outcome = new ApiError(500, event.data);
@@ -462,15 +536,16 @@ export async function chat(app, allModels) {
     } catch (error) {
       if (error.name !== "AbortError") outcome = error;
     }
-    if (state.reply !== reply) return;
+    if (state.reply !== reply) return added;
     const stopped = reply.controller.signal.aborted;
     await settle(id, stopped, newest);
-    if (state.reply !== reply) return;
+    if (state.reply !== reply) return added;
     state.reply = null;
     drawAll();
     if (outcome instanceof Error) failed(outcome);
     status.textContent = stopped ? "Reply stopped." : outcome === "done" ? "Reply finished." : "The reply failed.";
     measureSoon();
+    return added;
   }
 
   // Reads the conversation as stored, after a reply. A stopped reply is stored
@@ -520,12 +595,19 @@ export async function chat(app, allModels) {
     return models[0] || null;
   }
 
+  // Lets the message being written go: its text, its images and a recording.
+  function dropDraft() {
+    state.editing = null;
+    input.value = "";
+    images.clear(false);
+    mic.cancel();
+  }
+
   async function open(id) {
     if (state.opened === id) return;
     state.opened = id;
     leave();
-    state.editing = null;
-    input.value = "";
+    dropDraft();
     band.clear();
     if (id === null) {
       state.conversation = null;
@@ -556,11 +638,52 @@ export async function chat(app, allModels) {
     measureSoon();
   }
 
-  const main = h("main", { class: "main" },
-    h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, settingsButton),
-    conversation,
-    h("footer", { class: "composer" }, band.el, editBar, h("div", { class: "composer-row" }, input, send)),
-    status);
+  // The Transcribe screen -------------------------------------------------------------
+
+  const topbar = h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, settingsButton);
+  const composer = h("footer", { class: "composer" }, band.el, editBar, mic.status, images.el,
+    h("div", { class: "composer-row" }, imageButton, mic.button, imageInput, input, send));
+  const main = h("main", { class: "main" });
+
+  function showChat() {
+    transcribeLink.removeAttribute("aria-current");
+    if (main.firstChild === topbar) return;
+    topbar.prepend(menu);
+    main.replaceChildren(topbar, conversation, composer, status);
+  }
+
+  function showTranscribe() {
+    leave();
+    dropDraft();
+    state.opened = "transcribe";
+    state.conversation = null;
+    state.path = [];
+    transcribeLink.setAttribute("aria-current", "page");
+    drawList();
+    main.replaceChildren(h("header", { class: "topbar" }, menu, h("h1", { class: "topbar-title" }, "Transcribe")),
+      transcribePanel(allModels, startChat), status);
+  }
+
+  // Opens a new conversation with TEXT, a transcript, in its composer.
+  async function startChat(text) {
+    history.pushState(null, "", "#/chat");
+    showChat();
+    await open(null);
+    input.value = text;
+    fit();
+    drawComposer();
+    input.focus();
+  }
+
+  async function follow(hash) {
+    if (isTranscribe(hash)) {
+      showTranscribe();
+      return;
+    }
+    showChat();
+    await open(conversationOf(hash));
+  }
+
   shell.append(sidebar, h("div", { class: "scrim", onclick: () => setDrawer(false) }), main);
   shell.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && shell.dataset.drawer === "open") {
@@ -569,6 +692,12 @@ export async function chat(app, allModels) {
     }
   });
 
-  await open(conversationOf(location.hash));
-  return { name: "chat", el: shell, onRoute: (hash) => open(conversationOf(hash)), leave };
+  await follow(location.hash);
+  return {
+    name: "chat", el: shell, onRoute: follow,
+    leave: () => {
+      leave();
+      dropDraft();
+    },
+  };
 }

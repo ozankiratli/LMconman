@@ -1,9 +1,9 @@
-// The messages of a conversation. The person's are on the right, the last
-// one with Edit. Each reply is under the name of the model that wrote it,
-// with its reasoning folded away above it, formatted, and with Copy, and
-// Regenerate on the last; a reply that failed is a band with Retry on the
-// last. A reply still streaming holds a line being written until its first
-// word.
+// The messages of a conversation. The person's are on the right, their images
+// as thumbnails above them, the last one with Edit. Each reply is under the
+// name of the model that wrote it, with its reasoning folded away above it,
+// formatted, and with Copy, and Regenerate on the last; a reply that failed is
+// a band with Retry on the last. A reply still streaming holds a line being
+// written until its first word.
 
 import { h, icon } from "../dom.js";
 import { formatted } from "../format.js";
@@ -25,9 +25,18 @@ export function failedBand(text, onRetry) {
     onRetry ? h("button", { type: "button", class: "button button-on-band", onclick: onRetry }, icon("refresh"), "Retry") : null);
 }
 
+// An image a message holds, as a thumbnail that opens it whole in a new tab.
+function thumbnail(file) {
+  const address = `api/files/${file.file_id}`;
+  return h("a", { class: "thumb", href: address, target: "_blank", rel: "noopener", title: file.name },
+    h("img", { src: address, alt: file.name, loading: "lazy" }));
+}
+
 export function personMessage(message, onEdit) {
+  const images = (message.files || []).filter((file) => file.kind === "image");
   return h("article", { class: "message person", "aria-label": "You" },
-    h("div", { class: "bubble" }, message.content),
+    images.length ? h("div", { class: "thumbs" }, images.map(thumbnail)) : null,
+    message.content ? h("div", { class: "bubble" }, message.content) : null,
     onEdit ? h("div", { class: "message-actions" },
       h("button", { type: "button", class: "button button-quiet button-small", onclick: () => onEdit(message) },
         icon("pencil"), "Edit")) : null);

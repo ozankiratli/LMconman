@@ -137,20 +137,22 @@ export async function copyText(text) {
   return copied;
 }
 
-// A button that copies what TEXT() gives, and shows for a moment whether it did.
-export function copyButton(text, label = "Copy") {
+// A button that copies what TEXT() gives, and shows for a moment whether it
+// did: an icon alone, named LABEL, or with the word Copy beside it when WORDED.
+export function copyButton(text, label = "Copy", worded = false) {
+  const face = (name, word) => (worded ? [icon(name), word] : [icon(name)]);
   const button = h("button", {
-    type: "button", class: "button button-icon button-quiet", "aria-label": label, title: label,
+    type: "button", class: worded ? "button" : "button button-icon button-quiet", "aria-label": label, title: label,
     onclick: async () => {
       const copied = await copyText(text());
-      button.replaceChildren(icon(copied ? "check" : "x"));
+      button.replaceChildren(...face(copied ? "check" : "x", copied ? "Copied" : "Not copied"));
       button.setAttribute("aria-label", copied ? "Copied" : "Could not copy");
       setTimeout(() => {
-        button.replaceChildren(icon("copy"));
+        button.replaceChildren(...face("copy", "Copy"));
         button.setAttribute("aria-label", label);
       }, 1500);
     },
-  }, icon("copy"));
+  }, ...face("copy", "Copy"));
   return button;
 }
 

@@ -13,3 +13,9 @@ export function conversationOf(hash) {
   const match = /^#\/?chat\/(\d+)$/.exec(hash || "");
   return match ? Number(match[1]) : null;
 }
+
+// Whether the address is the Transcribe screen's, #/transcribe, which the
+// chat's view shows beside its list.
+export function isTranscribe(hash) {
+  return /^#\/?transcribe$/.test(hash || "");
+}

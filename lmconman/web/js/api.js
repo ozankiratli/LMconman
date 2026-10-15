@@ -49,6 +49,25 @@ export async function api(method, path, body) {
   return data;
 }
 
+// The answer to POST api/PATH, the query in PATH, with BLOB as the request's
+// raw body, as JSON; throws ApiError for a refusal or no answer.
+export async function upload(path, blob) {
+  let response;
+  try {
+    response = await fetch(new URL(`api/${path}`, document.baseURI), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": blob.type || "application/octet-stream" },
+      body: blob,
+    });
+  } catch {
+    throw new ApiError(0, null);
+  }
+  const data = await answerOf(response);
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data;
+}
+
 // Posts BODY to api/PATH and passes each event of the reply it streams to
 // ON_EVENT as it arrives. Throws ApiError for a refusal, or for an answer that
 // stops coming, and the AbortError of SIGNAL when the person stops it.
