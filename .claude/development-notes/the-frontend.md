@@ -287,3 +287,7 @@ Z: *"Type alex to enable is a good idea. How about "delete profile" gray when di
 ## Added 2026-10-14, against `79e11a0`: Nextcloud sign-in's screens
 
 The page that finishes signing in through Nextcloud, at `#/nextcloud`, and the *Nextcloud* section of profile settings were built with Nextcloud sign-in, and are recorded with it in `the-backend.md`, 2026-10-14.
+
+## Added 2026-10-15, against `8fa87e6`: the *Stop* failure
+
+The failure at *Stop* recorded above was the backend's: a reply stopped while the response was handing over one of its pieces was stored only when the garbage collector closed it. It is explained, and fixed in the backend, in `the-backend.md`, 2026-10-15. The page's own reading of the conversation after *Stop* was not changed.

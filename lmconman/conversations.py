@@ -22,7 +22,7 @@ a refusal's key, if the reply could not be stored.
 import asyncio
 import base64
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 
 import anyio
 from fastapi import APIRouter, Depends, Request
@@ -184,9 +184,27 @@ async def ready_model(conn, token_hash: bytes, conversation_id: int) -> tuple[di
     return conversation, access
 
 
-def streamed(events: AsyncIterator[str]) -> StreamingResponse:
-    """EVENTS as a stream of server-sent events, kept from caches."""
-    return StreamingResponse(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+class EventStream(StreamingResponse):
+    """EVENTS as a stream of server-sent events, kept from caches, closed
+    when the response ends, however it ends. A response that stops while it
+    hands over a piece leaves EVENTS waiting at that piece, for the garbage
+    collector to close, and a reply stored only then."""
+
+    def __init__(self, events: AsyncGenerator[str, None]):
+        super().__init__(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        self.reply_events = events
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await self.reply_events.aclose()
+
+
+def streamed(events: AsyncGenerator[str, None]) -> StreamingResponse:
+    """EVENTS as an EventStream."""
+    return EventStream(events)
 
 
 # Conversations -------------------------------------------------------------------

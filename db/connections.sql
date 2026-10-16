@@ -54,6 +54,9 @@ CREATE TABLE models (
   set_images boolean,
   set_speech boolean,
   set_context integer,
+  tested_chat boolean,
+  tested_speech boolean,
+  tested_at timestamptz,
   first_seen_at timestamptz NOT NULL DEFAULT now(),
   last_seen_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT model_taken UNIQUE (connection_id, name),
@@ -78,7 +81,7 @@ $$;
 
 -- The models the last checks found, on every connection, with what each can do
 -- and its context window: the admin's value where set, the server's otherwise,
--- NULL where neither is known.
+-- what a test found where neither is, and NULL where none is known.
 CREATE FUNCTION models(p_token_hash bytea)
 RETURNS TABLE (
   model_id bigint, name text, connection_id bigint, connection_name text,
@@ -89,8 +92,8 @@ BEGIN
   PERFORM _acting(p_token_hash, false);
   RETURN QUERY
     SELECT m.model_id, m.name, c.connection_id, c.name,
-           coalesce(m.set_chat, m.reported_chat), coalesce(m.set_images, m.reported_images),
-           coalesce(m.set_speech, m.reported_speech), coalesce(m.set_context, m.reported_context)
+           coalesce(m.set_chat, m.reported_chat, m.tested_chat), coalesce(m.set_images, m.reported_images),
+           coalesce(m.set_speech, m.reported_speech, m.tested_speech), coalesce(m.set_context, m.reported_context)
     FROM models m JOIN connections c ON c.connection_id = m.connection_id
     WHERE m.present
     ORDER BY c.name, m.name;
@@ -129,7 +132,7 @@ BEGIN
   RETURN QUERY
     SELECT v_model.name, coalesce(v_model.set_context, v_model.reported_context),
            coalesce(v_model.set_images, v_model.reported_images),
-           coalesce(v_model.set_speech, v_model.reported_speech), v_model.counts_tokens,
+           coalesce(v_model.set_speech, v_model.reported_speech, v_model.tested_speech), v_model.counts_tokens,
            v_connection.base_url,
            coalesce(v_connection.protocol, v_connection.detected_protocol), v_connection.api_key,
            v_connection.connect_timeout, v_connection.answer_timeout;
@@ -173,12 +176,13 @@ $$;
 GRANT EXECUTE ON FUNCTION admin_connections(bytea) TO :"app_user";
 
 -- Every model of a connection that a check has found, now or before, by name,
--- with what the server reported and what the admin set.
+-- with what the server reported, what the admin set, and what a test found.
 CREATE FUNCTION admin_models(p_token_hash bytea, p_connection_id bigint)
 RETURNS TABLE (
   model_id bigint, name text, present boolean,
   reported_chat boolean, reported_images boolean, reported_speech boolean, reported_context integer,
   set_chat boolean, set_images boolean, set_speech boolean, set_context integer,
+  tested_chat boolean, tested_speech boolean, tested_at timestamptz,
   first_seen_at timestamptz, last_seen_at timestamptz
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -189,6 +193,7 @@ BEGIN
     SELECT m.model_id, m.name, m.present,
            m.reported_chat, m.reported_images, m.reported_speech, m.reported_context,
            m.set_chat, m.set_images, m.set_speech, m.set_context,
+           m.tested_chat, m.tested_speech, m.tested_at,
            m.first_seen_at, m.last_seen_at
     FROM models m
     WHERE m.connection_id = p_connection_id
@@ -316,9 +321,10 @@ GRANT EXECUTE ON FUNCTION admin_delete_connection(bytea, bigint) TO :"app_user";
 -- JSON array of objects with "name", and optionally "chat", "images" and
 -- "speech", true or false, "context", a number of tokens, and "counts", true
 -- when the server counts tokens, false when absent. The models in it are
--- marked found, with what was reported; the connection's other models are
--- marked not found, and keep what the admin set. With P_ERROR given, the check
--- failed, and only the error is recorded.
+-- marked found, with what was reported, a value not reported keeping the one
+-- reported before; the connection's other models are marked not found, and
+-- keep what the admin set. With P_ERROR given, the check failed, and only the
+-- error is recorded.
 CREATE FUNCTION _record_check(
   p_connection_id bigint, p_detected text, p_error text, p_models jsonb
 ) RETURNS void
@@ -358,8 +364,10 @@ BEGIN
                                              context integer, counts boolean)
     ON CONFLICT ON CONSTRAINT model_taken DO UPDATE
       SET present = true, last_seen_at = now(),
-          reported_chat = excluded.reported_chat, reported_images = excluded.reported_images,
-          reported_speech = excluded.reported_speech, reported_context = excluded.reported_context,
+          reported_chat = coalesce(excluded.reported_chat, m.reported_chat),
+          reported_images = coalesce(excluded.reported_images, m.reported_images),
+          reported_speech = coalesce(excluded.reported_speech, m.reported_speech),
+          reported_context = coalesce(excluded.reported_context, m.reported_context),
           counts_tokens = excluded.counts_tokens;
   EXCEPTION
     WHEN invalid_text_representation OR numeric_value_out_of_range OR datatype_mismatch THEN
@@ -413,6 +421,24 @@ BEGIN
 END
 $$;
 GRANT EXECUTE ON FUNCTION admin_set_model(bytea, bigint, boolean, boolean, boolean, integer) TO :"app_user";
+
+-- Records what testing a model found, whether it chats and whether it
+-- transcribes, and when; a value of NULL leaves what was recorded before.
+CREATE FUNCTION admin_record_tests(p_token_hash bytea, p_model_id bigint, p_chat boolean, p_speech boolean)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM _acting_admin(p_token_hash);
+  IF NOT EXISTS (SELECT 1 FROM models m WHERE m.model_id = p_model_id) THEN
+    PERFORM _refuse('no_such_model');
+  END IF;
+  UPDATE models m
+    SET tested_chat = coalesce(p_chat, m.tested_chat), tested_speech = coalesce(p_speech, m.tested_speech),
+        tested_at = now()
+    WHERE m.model_id = p_model_id;
+END
+$$;
+GRANT EXECUTE ON FUNCTION admin_record_tests(bytea, bigint, boolean, boolean) TO :"app_user";
 
 
 -- The scheduled refresh -----------------------------------------------------------------

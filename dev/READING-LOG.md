@@ -487,6 +487,15 @@ These four entries share a task and a method, given once here; each entry names 
 - **Facts sought:** in router mode, what `GET /v1/models` gives for each model, `architecture.input_modalities` and `meta` among it, for a model loaded and one not; whether `GET /props`, or another address, gives a model's context window when the server serves several; how the router names a model; and what the server answers to a chat request with an image for a model that reads none.
 - **Not read:** the rest of the README; the server's source code.
 - **Cleared:** 2026-10-15
+- **Done:** 2026-10-15.
+  - **What was read:** `tools/server/README.md` at the commit named, fetched raw, 106,112 bytes, SHA-256 `57e27013809e4976e71a76fe83a5930779634401d6dbdf2d941fd5432889eb9e`: its headings, listed; *Multimodal support*, lines 337 to 346, to its end; and of *Using multiple models*, lines 1649 to 2052, its introduction, *Model sources*, *Model presets*, *Routing requests* and *GET `/models`*, lines 1649 to 1881, which held the facts sought; its subsections on loading, unloading, events, downloading and deleting models were not read.
+  - **What was found:**
+    - **The router** is `llama-server` started without a model; it forwards each request to the model's own instance. A model is named by its id, such as `ggml-org/gemma-3-4b-it-GGUF:Q4_K_M`, from the cache, a directory of models, or a section of a preset file.
+    - **Routing:** a POST names the model in its body's `model`; a GET such as `/props` names it in the query, `GET /props?model=` and the URL-encoded name. A model not loaded is loaded for the request, unless the server runs with `--no-models-autoload`, or the request adds `?autoload=false`.
+    - **`GET /models`** lists every model with its `id`, `path` and `status`, whose `value` is `loaded`, `unloaded`, `loading`, `sleeping` or `downloading`, with the instance's `args` and, after a failure, `failed` and `exit_code`. Its example, a loaded model, carries `architecture.input_modalities` and `output_modalities`. *"When the model is loaded, the info from `/v1/models` is forwarded to router's `/v1/models`. This includes metadata about the model and the runtime instance."*
+    - **Multimodal support** is experimental, in the OpenAI-compatible chat endpoint among others; the section refers to `docs/multimodal.md` for more.
+  - **Left open:** whether a model not loaded carries `architecture` in either list; what `GET /props?model=` with `autoload=false` answers for a model not loaded; and what the server answers to an image for a model that reads none, which neither section says.
+  - **Where it went:** `.claude/development-notes/the-backend.md`, 2026-10-15.
 
 ## R-032: animate.css, for the fade-in in Z's website
 

@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lmconman import accounts, connections, conversations, files, nextcloud, speech
+from lmconman import accounts, connections, conversations, files, find_out, nextcloud, speech
 from lmconman import config as configuration
 from lmconman.db import Refused, call, connect
 
@@ -104,6 +104,7 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
     app.include_router(nextcloud.pages)
     app.include_router(nextcloud.router)
     app.include_router(connections.router)
+    app.include_router(find_out.router)
     app.include_router(conversations.router)
     app.include_router(files.router)
     app.include_router(speech.router)

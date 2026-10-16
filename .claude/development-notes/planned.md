@@ -6,7 +6,7 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 ## Where the work stands
 
-*As of 2026-10-14.*
+*As of 2026-10-15.*
 
 - **The design is done**: the backbone, the interface and the palette (`the-backbone.md`, `the-interface.md`, `the-palette.md`). Z committed it as *"Design is done"* (`85b56d4`).
 - **The database is built**, in four stages (`the-database.md`, 2026-10-12): the rebuild, accounts, connections and models, and conversations, messages and files. Both databases exist: `lmcm_db`, Z's, and `lmcm_scratch_db`, the agent's for tests, configured in `.tmp/scratch/config/`.
@@ -20,7 +20,10 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 - **The frontend's second stage, the chat, is built** (`the-frontend.md`, 2026-10-14): the conversations by day with new, rename and delete; the model picker; the context meter; the conversation's settings; the messages, formatted, with the reasoning folded away, copy, regenerate, edit and the failed band with *Retry*; the line being written holding a reply's place; and the composer, whose *Send* becomes *Stop*. Z committed it (`9a7d811`).
 - **The frontend's third stage, images and speech, is built** (`the-frontend.md`, 2026-10-14): images attached to a message and shown as thumbnails; the microphone's dictation, with the press as its recording state; the *Transcribe* screen; and the picker's line about speech models. The microphone shows only once a model is known to transcribe, which for an OpenAI-compatible server waits for the admin's marking. Z committed it (`5b5210e`), and then made the light themes' error red every theme's (`the-palette.md`, 2026-10-14).
 - **The frontend's fourth stage, profile settings and administration, is built, and Z committed it (`79e11a0`)** (`the-frontend.md`, 2026-10-14): profile settings; administration's *Users* and *Connections* tabs, where the admin marks what each model can do; and, at Z's word, a light and dark button in the top bar, with the title in the middle of the other screens' top bars on a phone, and the line under the field of *Delete my account*, whose button is gray until the username is typed and red once it is. Linking Nextcloud and export and import are left out until the backend has them. Z's server on 8642 serves the stage as it is.
-- **Nextcloud sign-in is built, and not committed** (`the-backend.md`, 2026-10-14): signing in through Nextcloud, signing up there with a username, connecting and disconnecting an account in profile settings, and the manual's section on setting it up, from Z's other project's sign-in, read at Z's go-ahead. The template's sessions now last 180 days. Its check against a real Nextcloud is Z's.
+- **Nextcloud sign-in is built, and Z committed it (`cea2de0`)** (`the-backend.md`, 2026-10-14): signing in through Nextcloud, signing up there with a username, connecting and disconnecting an account in profile settings, and the manual's section on setting it up, from Z's other project's sign-in, read at Z's go-ahead. The template's sessions now last 180 days. Its check against a real Nextcloud is Z's.
+- **Finding out what models can do is built, and not committed** (`the-backend.md`, 2026-10-15), as Z's A and B: *Find out* under a connection's models, which tests chat and speech where nothing says, and records what a model does; and a check of llama.cpp's router that records the windows of the models it has loaded, and keeps what a server reported before. It changes the schema, so `lmcm_db` waits on Z's rebuild. Two facts about the router that R-031 left open are Z's to settle, with data from Z's router or with a further read. At Z's word, Find out is a column of the model table, a button for each model and *Find out all* at its head; below 1440 px the column is out of sight unless the table is scrolled sideways, and the fix is Z's to choose. While it was checked, the flows failed at steps it does not touch: one cause, in the script, is fixed, and the microphone's and the username step's failures are not explained.
+- **hailo-gw reads its models from folders** (`hailo-gw.md`, 2026-10-15): `vlm/`, `llm/` and `stt/` under `HAILO_GW_MODEL_DIR`, as Z chose, in `.tmp/hailo-gw`, with its environment file and manual. Deploying it is Z's. Nextcloud's setup moved to `.tmp/nextcloud-ai`, with its own manual, which sets Nextcloud up for hailo-gw or llama-serve's llama.cpp, one at a time.
+- **`SOURCES.md` is credits only**, rewritten at Z's word, and Z committed it with the rest of the housekeeping (`8fa87e6`).
 - **Nothing else of the application is built**: no export and import in the backend. Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Next, on Z's word
@@ -37,7 +40,7 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 ## Deferred by Z to the end of development
 
-- **A failure of the flows at the second stage's *Stop***, once in twelve runs during the fourth stage: the page said the reply stopped, and the conversation as stored did not hold it. Repeated 70 times, it did not happen again, and it is not explained (`the-frontend.md`, 2026-10-14). Z: *"Let's defer the failure to end of development? It doesn't look like it will affect the other parts."*
+Nothing now. The failure at *Stop*, deferred on 2026-10-14, was explained and fixed at Z's word on 2026-10-15 (`the-backend.md`), not committed.
 
 ## Decided, and not built yet
 

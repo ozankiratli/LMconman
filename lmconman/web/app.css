@@ -739,7 +739,15 @@ a:hover { text-decoration: underline; }
 .model-table tbody th { font-weight: 600; }
 .model-table .input { width: auto; }
 .model-table input.input { width: 9em; }
+.model-table .model-find { text-align: right; white-space: nowrap; }
+.model-table .model-find .button { font-size: 12px; }
 .input-small { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+.findings ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.findings li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 8px; color: var(--muted); }
+.findings li > span { overflow-wrap: anywhere; }
+.findings li > .quiet { grid-column: 2; }
+.findings .found { color: var(--text); }
+.findings .found .icon { color: var(--accent); }
 
 /* The Transcribe screen ------------------------------------------------------------------ */
 

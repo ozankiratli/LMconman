@@ -9,6 +9,8 @@ port of the agent's test servers, for as long as it runs.
 
 import asyncio
 import base64
+import contextlib
+import gc
 import json
 import unittest
 from types import SimpleNamespace
@@ -455,6 +457,56 @@ class StopTest(ChatTest):
         stopped = (await self.path(chat))[-1]
         self.assertEqual((stopped["state"], stopped["content"]), ("stopped", "Half"))
 
+    async def test_a_reply_waiting_on_its_piece_when_the_browser_goes_is_stored_at_once(self):
+        """The application called as an ASGI app, with a model server that
+        sends three pieces at once: the browser takes none of them, so the
+        reply waits on handing over its second piece when the request ends.
+        With the garbage collector off, nothing but the response closes the
+        reply, and it is stored as stopped, with what had arrived, by the time
+        the request has ended."""
+        response = await self.alex.post("/api/admin/connections",
+                                        json={"name": "halting", "base_url": "http://halting.example.lan/v1"})
+        await self.alex.post(f"/api/admin/connections/{response.json()['connection_id']}/check")
+        models = {m["name"]: m["model_id"] for m in (await self.alex.get("/api/models")).json()}
+        chat = await self.conversation(models["halting-model"])
+        public = urlsplit(self.config.server.public_url)
+        cookie = self.config.auth.cookie_name
+        body = json.dumps({"content": "Hello"}).encode()
+        path = f"/api/conversations/{chat}/messages"
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+                 "scheme": public.scheme, "path": path, "raw_path": path.encode(), "query_string": b"",
+                 "root_path": "", "client": ("127.0.0.1", 50000), "server": (public.hostname, public.port),
+                 "headers": [(b"host", public.netloc.encode()), (b"origin", self.origin.encode()),
+                             (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                             (b"cookie", f"{cookie}={self.alex.cookies[cookie]}".encode())]}
+        requested = False
+        never = asyncio.Event()
+        first_piece = asyncio.Event()
+
+        async def receive():
+            nonlocal requested
+            if not requested:
+                requested = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await never.wait()
+
+        async def send(message):
+            if message["type"] == "http.response.body" and b"event: delta" in message.get("body", b""):
+                first_piece.set()
+                await never.wait()
+
+        gc.disable()
+        self.addCleanup(gc.enable)
+        request = asyncio.create_task(self.app(scope, receive, send))
+        await asyncio.wait_for(first_piece.wait(), 5)
+        await asyncio.sleep(0.2)
+        request.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await request
+        stopped = (await self.path(chat))[-1]
+        self.assertEqual((stopped["role"], stopped["state"]), ("assistant", "stopped"))
+        self.assertTrue(stopped["content"].startswith("One"), stopped["content"])
+
     async def test_a_browser_going_away_under_uvicorn_stops_the_reply(self):
         """The application served by Uvicorn on 127.0.0.1:8644, in this
         process: a browser reads the reply's first piece over a real
@@ -493,6 +545,7 @@ def load_tests(loader, tests, pattern):
     suite.addTests(loader.loadTestsFromTestCase(ChatTest))
     for name in ("test_a_reply_stopped_while_streaming_is_kept_as_stopped",
                  "test_a_reply_closed_after_its_first_piece_is_kept_as_stopped",
+                 "test_a_reply_waiting_on_its_piece_when_the_browser_goes_is_stored_at_once",
                  "test_a_browser_going_away_under_uvicorn_stops_the_reply"):
         suite.addTest(StopTest(name))
     return suite

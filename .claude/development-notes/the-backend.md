@@ -340,3 +340,85 @@ Asked how what a model can do is set, and whether it could be more automatic, th
 - **Never on the scheduled refresh**, since testing loads models, which can push out a model in use.
 - **B begins with llama.cpp's router**, where chat and the window go unreported: what it reports for each model, from R-031.
 - **The database keeps what testing found** in three new columns beside the reported and the set ones, so `lmcm_db` takes a rebuild, which is Z's.
+
+## Added 2026-10-15, against `8fa87e6`: Find out and the router's windows, built
+
+Built at Z's *"OK. Next A + B"*, after R-031.
+
+**What was built.**
+
+- **The schema** (`db/connections.sql`): `models` gains `tested_chat`, `tested_speech` and `tested_at`. What a test found counts after the admin's value and the server's report, in `models()` and `model_access`. `admin_models` returns it, and `admin_record_tests` records it, a NULL leaving what was found before. A check now keeps what a server reported before, for chat, images, speech and the window, where it now reports nothing.
+- **The router's windows** (`lmconman/servers.py`): on a server that lists several models, each model whose entry carries `architecture` or `meta` is taken as loaded, and its window is asked of `GET /props?model=NAME&autoload=false`.
+- **Find out** (`lmconman/find_out.py`): `POST /api/admin/connections/{id}/find-out`, for an admin. For each model present, and only what is neither set, nor reported, nor tested, it asks for a reply of one token, and, on the OpenAI-compatible protocol, a transcript of half a second of silent WAV. The models are tested one after another. A test that succeeds is recorded; one that fails records nothing, and its answer is returned. The connection is then checked again. It refuses a connection whose protocol is not known yet, and one whose key cannot be read.
+- **The interface**: *Find out* under a connection's models, after a confirmation that says each test loads its model. What it found is listed under the button, a line for each test, with the server's answer under a test that failed, or *Nothing was left to find out.* A choice left to the server reads *Yes, tested* where a test found it. Find out waits for the model changes still being saved.
+- **The manual**: *Find out* under *Connections*, and what llama.cpp reports, the router's loaded models among it.
+
+**What changed from the proposal: no image test.** R-031 did not find what llama.cpp answers to an image for a model that reads none, so a test with an image could not be shown able to fail, and none was built. Instead, the check after the tests asks the router again, and a model the chat test loaded then reports whether it reads images, and its window.
+
+**Rests on what R-031 left open.** Two facts the router code leans on were not found in the sections read: whether a model the router has not loaded carries `architecture` or `meta` in `/v1/models`, and what `GET /props?model=NAME&autoload=false` answers for it. The made-up router in `tests/backend/fake_servers.py` leaves both out for a model not loaded and answers 400. That is the agent's invention, not a fact. The code takes no window from an answer other than 200 with `n_ctx`, and `autoload=false` is documented. The risk left is a router that answers 200 with a window of its own for a model it has not loaded, which would be recorded as that model's. Z decides how this is settled: with data from Z's router, which is a request to Z's server and Z's to allow, or with a further read.
+
+**What the agent decided, for Z to keep or change:**
+
+- **A test records only what a model does.** A failure can be the server's, the network's or the model's, so it is shown and not stored as *No*.
+- **Keeping the last report**, so that a router's models do not lose their window and images each time they are unloaded.
+- **One model at a time**, so that a server which holds one model is not asked to load several at once.
+- **Speech is tested only on the OpenAI-compatible protocol**, the one with a transcription endpoint. An empty transcript counts as transcribing, since silence has no words.
+- **The button has no icon**, since none of the icons carried fits; the dialog uses the server icon.
+
+**How it was checked.**
+
+- `tests/db/run.sh`: 281 pass, among them a section *What testing found*, and the keeping of the last report.
+- `tests/backend/test_find_out.py`, 6 tests: the router, where chat is found for three models, speech fails with the server's 404, and an unloaded model's images and window are recorded after the tests load it; the requests are a reply of one token and a WAV; a plain gateway, where whisper-1 transcribes and its failed chat gives the server's words; what is known is not tested, and a second run tests nothing new; a member refused; a connection never checked refused. `test_connections.py`'s router test now expects the windows of the loaded models, two requests to `/props` with `autoload=false`, and no model loaded. The whole backend suite, 153 tests, passes.
+- `node --test tests/web/`: 42 pass, with *Yes, tested* and the lines of what Find out found.
+- `dev/render/shots.py --flows`: 47 steps, one new: Find out asks first and *Cancel* sends nothing to the server; it then lists what it found and why a test failed, the model's choice reads *Yes, tested*, and a second run tests only what is still unknown. 296 screens, among them the confirmation and the results, which the agent looked at in the four themes at both widths.
+- Nine mutants, in a copy of the repository in the agent's scratchpad, each fail: `unknown()` ignoring what was tested; the results not recorded; no check after the tests; the router's `/props` without `autoload=false`; `models()` ignoring a tested chat; a check forgetting what was reported; `reported()` ignoring what was tested; and, in the flows, the choice ignoring what was tested, and *Cancel* not stopping Find out. The `models()` mutant first passed the schema tests, which reached chat only through a model whose server reports it; a model whose chat is never reported was added to that test, and the mutant then failed.
+
+**Found while checking, not fixed: a step of the flows failed once.** The first run of the flows failed at the step that saves the username twice in profile settings, which A+B does not touch: the name was not stored back. The agent tested the timing directly, repeating that step alone 30 times and recording whether *Save* was still disabled at the second click. It never was, and every repeat stored the name back. The next full run passed. Nothing was changed.
+
+**Not checked:** a real llama.cpp router, nor a real transcription server given silence, nor Ollama's answer to Find out, which are requests to Z's servers and Z's to allow. `lmcm_db` lacks the new columns until Z rebuilds it, and until then Find out on Z's 8642 fails, while the rest works.
+
+## Added later on 2026-10-15, against `8fa87e6`: Find out for each model
+
+Z: *"Let's make find out a button column on the right. A button for each model. And at the header line it finds out for all models."*
+
+**What was built.** The model table has a last column: *Find out* in each row, for that model alone, and *Find out all* at the column's head, for every model. A model not found at the last check has no button. The endpoint takes `{"model_id": ...}`, and refuses with `no_such_model` a model that is not among the connection's models found at the last check; without it, it tests every model as before. While one runs, every Find out button is disabled. What was found is listed under the table, as before.
+
+**A correction to the section above:** the flows then had 46 steps, not 47. There were 45 before A+B, and one new.
+
+**How it was checked.**
+
+- `test_find_out.py`, 7 tests, one new: one model of the router tested alone, the others left untested, and a model of another connection refused. A copy whose endpoint ignores `model_id` fails it. The whole backend suite, 154 tests, passes.
+- The flows, 47 steps: the row's button on `pi`, as before, and a new step on the gateway, where `whisper-1`'s button finds nothing left, since the admin set all it does, and *Find out all* then tests `qwen3-4b`, whose transcribing reads *Yes, tested*. A copy whose row button sends no `model_id` fails at `whisper-1`.
+
+**Found while checking: the flows failed often, and one cause was the script's.** Five runs failed at steps the change does not touch: the microphone's dictation twice, the second stage's *Stop* once, which Z deferred, and the account created as kim twice. Two more failed in the new steps, on the agent's own assumptions: the step after `vault`'s ran while `vault` was still being redrawn, and the agent had the gateway's models in the wrong order, though `admin_models` orders them by name. Both were fixed in the script. For "Created kim", the handler shows its note and then reloads the accounts with the button still disabled, and the script waited only for the note. The agent tested it directly, repeating the step 20 times: the button was still disabled at the next click 4 times, and 3 of those clicks were dropped. The script now waits for no button to be busy before each account, and four runs in a row then passed every step. The microphone's two failures and the username step's are not explained. The microphone passed in every run after them that reached it, eight of them.
+
+**Found by looking at the screens: the column is out of sight at 1280 px.** Measured in Chromium, the table needs 720 px, and the editor gives it 618 at 1280 px. From 1440 px the editor has its full 742 px, and the table fits. Below that, the column is reached by scrolling the table sideways. The fix is Z's to choose.
+
+**Every Find out button is disabled until the answer comes.** Z asked for it, and then: *"It already does."*, *"It responded too quickly."* The flows now hold the garage's test at its made-up server and check both buttons disabled, and enabled again after the answer: 48 steps, and a copy that does not disable them fails. A screen of the held state, `admin-finding`, scrolls the table to its last column, which is otherwise out of sight on a phone and at 1280 px.
+
+Z: *"You can drop it."* The step and the screen were removed, and the flows are back to 47 steps and the screens to 296.
+
+Z: *"Let's decrease the font size for Find out column"*. Its buttons are now in 12 px type, against the 13 px of the selects beside them. The screens do not show the column, out of sight at 1280 px and on a phone, so the agent looked at it at 1440 px, in a scratch copy of the render script.
+
+## Added later on 2026-10-15, against `8fa87e6`: the *Stop* failure, explained and fixed
+
+Z: *"Now the stop error."* The failure is the one `the-frontend.md` recorded on 2026-10-14 and Z deferred: the page said the reply stopped, and the conversation as stored did not hold it. It happened again on 2026-10-15, in a run of the flows: the stored conversation ended at the person's message.
+
+**How it was measured.** A probe in the agent's scratchpad, a copy of the render script, repeats the flow's step: the model switched just before sending, the reply's first words on the page, then *Stop*. After each press it records when the backend stores the stopped reply, when the page says *Reply stopped.*, and, through a wrapper in its own process around the database call that stores it, which exception the reply was handling when it was stored.
+
+- **Pressed at the first words, 100 times:** most replies were stored about 30 ms after the press, a few 0.3 to 1.05 s after it. In the run that recorded the exception, 29 of 30 were stored from the cancellation, 8 ms after the press, and one from `GeneratorExit`, 813 ms after it.
+- **Pressed a second later, 30 times,** while the made-up server held the reply: all 30 were stored from the cancellation, within 10 ms.
+- **With the garbage collector off, 30 times:** 3 were not stored within 6 s, and the page said *Reply stopped.* after its 2 s of reading. Each was stored at 6.05 s, from `GeneratorExit`, right after the probe called `gc.collect()`.
+
+**The cause.** When the browser goes while the server is between handing over two pieces of the reply, the response stops at that hand-over, and the reply's generator is left waiting at the piece it last gave. Nothing closes it but the garbage collector, and the reply is stored, as stopped, only when it does: mostly within a second, but with no bound. When it takes longer than the page's 2 s, the person sees *Reply stopped.* and no reply. When the browser goes while the generator itself waits on the model server, the cancellation reaches it there, and it is stored at once.
+
+**The fix,** the agent's: `EventStream`, in `conversations.py`, closes the reply's generator when the response ends, however it ends, so the reply is stored at once on either path. It keeps *Stop* as it was designed, the browser going away. An explicit stop request, which the page would send and the stream would answer with its end, was the other way, and changes the design; it was not built.
+
+**How it was checked.**
+
+- `test_chat.py`'s new `test_a_reply_waiting_on_its_piece_when_the_browser_goes_is_stored_at_once` calls the application as an ASGI app, with a made-up server, `halting` in `fake_servers.py`, that sends three pieces at once and then waits. The browser takes none of them, the request is cancelled while the reply waits on its second piece, and the garbage collector is off. It fails on the code before the fix, 3 of 3, the conversation ending at the person's message, and passes with it, 3 of 3. Its first form, which failed the browser's send on the first piece of the slow server, passed on the unfixed code: there the cancellation reached the reply while it waited on the server, so it could not fail, and it was rewritten.
+- The backend's 155 tests pass.
+- The probe, with the fix and the garbage collector off: 60 of 60 stored within 90 ms; 5 from `GeneratorExit`, each 7 to 15 ms after the press.
+- The flows pass 47 steps, three runs in a row.
+
+**Not explained still:** the flows' failures at the microphone's dictation and at saving the username twice, on 2026-10-15; neither recurred.

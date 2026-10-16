@@ -8,10 +8,12 @@
 // a change that may change the models anyone can use.
 
 import { api } from "../api.js";
-import { capability, checkError, checkResult, connectionProtocol, modelSettings, protocolName, reported } from "../describe.js";
+import {
+  capability, checkError, checkResult, connectionProtocol, modelSettings, outcome, protocolName, reported,
+} from "../describe.js";
 import { h, icon } from "../dom.js";
-import { refusal } from "../messages.js";
-import { bandSlot, busy, confirmDialog, field, noteSlot } from "../ui.js";
+import { failure, refusal } from "../messages.js";
+import { bandSlot, busy, confirmDialog, dialog, field, noteSlot } from "../ui.js";
 
 const CAPABILITIES = [["chat", "Chats"], ["images", "Reads images"], ["speech", "Transcribes"]];
 let editors = 0;
@@ -31,10 +33,11 @@ export async function connectionsTab(onModelsChange) {
   const drawList = () => {
     list.replaceChildren(...(connections.length ? connections.map(item) : [h("li", { class: "quiet" }, "No connections yet.")]));
   };
-  const show = async (id) => {
+  // Shows the connection ID, with what Find out found, OUTCOMES, when given.
+  const show = async (id, outcomes = null) => {
     chosen = id;
     drawList();
-    editorSlot.replaceChildren(await editor(connections.find((c) => c.connection_id === id) || null));
+    editorSlot.replaceChildren(await editor(connections.find((c) => c.connection_id === id) || null, outcomes));
   };
   const reread = async (id) => {
     connections = await api("GET", "admin/connections");
@@ -55,7 +58,7 @@ export async function connectionsTab(onModelsChange) {
       h("span", { class: result.failed ? "chip chip-failed" : "chip" }, result.text))));
   }
 
-  async function editor(connection) {
+  async function editor(connection, outcomes) {
     const id = `editor-${++editors}`;
     const inner = bandSlot();
     const note = noteSlot();
@@ -153,14 +156,64 @@ export async function connectionsTab(onModelsChange) {
       key.el, forget,
       h("div", { class: "fields-row fields-row-even" }, connect.el, answer.el),
       inner.el, result, actions(check, save, remove, note.el),
-      connection ? await models(connection) : null);
+      connection ? await models(connection, outcomes) : null);
   }
 
-  async function models(connection) {
+  async function models(connection, outcomes) {
     const inner = bandSlot();
     const note = noteSlot();
     const found = await api("GET", `admin/connections/${connection.connection_id}/models`);
     if (found.length === 0) return h("p", { class: "quiet" }, "No models found yet. Check the connection.");
+
+    // Finds out what MODEL can do, or every model when MODEL is null, after
+    // asking, with every Find out button disabled while it runs and PRESSED
+    // marked busy.
+    const finders = [];
+    const findOut = async (model, pressed) => {
+      const sure = await dialog({
+        title: model ? `Find out what ${model.name} can do?` : "Find out what these models can do?", icon: "server",
+        content: [
+          h("p", {}, `${model ? "For this model" : "For each model"}, LMconman tests what its server does not report `
+            + "and is not set here: whether it chats, by asking for a reply one token long, and, on an "
+            + "OpenAI-compatible server, whether it transcribes, by sending half a second of silence. What a model "
+            + "does is recorded as tested."),
+          h("p", { class: "warning" }, icon("alert-triangle"),
+            h("span", {}, "Each test loads the model on its server, which can push out a model someone is using.")),
+        ],
+        actions: [{ label: "Find out", kind: "main", press: () => true }],
+      });
+      if (!sure) return;
+      for (const button of finders) button.disabled = true;
+      pressed.setAttribute("aria-busy", "true");
+      inner.clear();
+      await saving;
+      try {
+        const answer = await api("POST", `admin/connections/${connection.connection_id}/find-out`,
+          model ? { model_id: model.model_id } : {});
+        connections = await api("GET", "admin/connections");
+        await show(connection.connection_id, answer.tests);
+        onModelsChange();
+      } catch (error) {
+        inner.show(refusal(error.key));
+        for (const button of finders) button.disabled = false;
+        pressed.removeAttribute("aria-busy");
+      }
+    };
+    const finder = (model) => {
+      const button = h("button", {
+        type: "button", class: "button button-small",
+        "aria-label": model ? `Find out: ${model.name}` : null,
+        onclick: () => findOut(model, button),
+      }, model ? "Find out" : "Find out all");
+      finders.push(button);
+      return button;
+    };
+    const findings = outcomes === null ? null : h("div", { class: "findings", role: "status" },
+      outcomes.length === 0
+        ? h("p", { class: "quiet" }, "Nothing was left to find out.")
+        : h("ul", {}, outcomes.map((test) => h("li", { class: test.succeeded ? "found" : "not-found" },
+          icon(test.succeeded ? "circle-check" : "circle-x"), h("span", {}, outcome(test)),
+          test.succeeded ? null : h("span", { class: "quiet" }, failure(test.answer))))));
 
     // Each change is sent after the one before it is stored, and built on it,
     // since the endpoint takes all four values at once.
@@ -183,15 +236,16 @@ export async function connectionsTab(onModelsChange) {
     const row = (model) => h("tr", {},
       h("th", { scope: "row" }, model.name, model.present ? null : h("span", { class: "quiet" }, " (not found at the last check)")),
       CAPABILITIES.map(([name, label]) => {
-        const { chosen: set, server } = capability(model, name);
+        const { chosen: set, server, tested } = capability(model, name);
         const choice = h("select", { class: "input input-small", "aria-label": `${label}: ${model.name}` },
-          h("option", { value: "server", selected: set === "server" }, reported(server)),
+          h("option", { value: "server", selected: set === "server" }, reported(server, tested)),
           h("option", { value: "yes", selected: set === "yes" }, "Yes"),
           h("option", { value: "no", selected: set === "no" }, "No"));
         choice.addEventListener("change", () => change(model, { [name]: choice.value === "server" ? null : choice.value === "yes" }));
         return h("td", {}, choice);
       }),
-      h("td", {}, windowField(model)));
+      h("td", {}, windowField(model)),
+      h("td", { class: "model-find" }, model.present ? finder(model) : null));
     const windowField = (model) => {
       const tokens = h("input", {
         class: "input input-small", type: "number", min: "1", step: "1", "aria-label": `Window: ${model.name}`,
@@ -202,12 +256,15 @@ export async function connectionsTab(onModelsChange) {
       return tokens;
     };
     return h("div", { class: "models" }, h("h3", {}, "Models"),
-      h("p", { class: "hint" }, "What each model can do, and its window in tokens, as its server reports them, unless set here."),
+      h("p", { class: "hint" }, "What each model can do, and its window in tokens, as its server reports them, unless set here. "
+        + "Find out tests what the server does not report."),
       inner.el, note.el,
       h("div", { class: "table-scroll" }, h("table", { class: "model-table" },
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Model"), CAPABILITIES.map(([, label]) => h("th", { scope: "col" }, label)),
-          h("th", { scope: "col" }, "Window"))),
-        h("tbody", {}, found.map(row)))));
+          h("th", { scope: "col" }, "Window"),
+          h("th", { scope: "col", class: "model-find" }, found.some((model) => model.present) ? finder(null) : null))),
+        h("tbody", {}, found.map(row)))),
+      findings);
   }
 
   const refresh = h("button", {

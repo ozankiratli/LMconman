@@ -53,17 +53,32 @@ export function waysIn(account) {
 }
 
 // One of what a model can do, NAME "chat", "images" or "speech": CHOSEN,
-// "server" while the admin leaves it to the server, or "yes" or "no"; and
-// SERVER, what the server reported, true, false or null when it did not say.
+// "server" while the admin leaves it to the server, or "yes" or "no"; SERVER,
+// what the server reported, true, false or null when it did not say; and
+// TESTED, true when a test found it, null otherwise.
 export function capability(model, name) {
   const set = model[`set_${name}`];
-  return { chosen: set === null ? "server" : set ? "yes" : "no", server: model[`reported_${name}`] };
+  return {
+    chosen: set === null ? "server" : set ? "yes" : "no",
+    server: model[`reported_${name}`],
+    tested: model[`tested_${name}`] ?? null,
+  };
 }
 
 // The choice that leaves one of what a model can do to its server, in words:
-// what the server reported, VALUE, or that it reported nothing.
-export function reported(value) {
-  return value === null ? "Not reported" : value ? "Yes, reported" : "No, reported";
+// what the server reported, VALUE; or, when it reported nothing, what a test
+// found, TESTED; or that neither says.
+export function reported(value, tested = null) {
+  if (value !== null) return value ? "Yes, reported" : "No, reported";
+  return tested ? "Yes, tested" : "Not reported";
+}
+
+// What a test of Find out found, as a line: the model's name, and what it
+// does, or that it did not.
+export function outcome(test) {
+  const does = test.test === "chat" ? "chats" : "transcribes";
+  const doesNot = test.test === "chat" ? "did not chat" : "did not transcribe";
+  return test.succeeded ? `${test.name}: ${does}` : `${test.name}: ${doesNot}`;
 }
 
 // What PUT admin/models/ID takes for MODEL with CHANGE, the one value changed:

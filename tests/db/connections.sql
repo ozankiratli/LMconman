@@ -103,6 +103,9 @@ SELECT admin_record_check(pg_temp.t('alex'), :pi, 'openai', NULL,
   '[{"name": "qwen3-4b", "chat": true, "context": 32768, "counts": true}, {"name": "whisper", "speech": true}]');
 SELECT pg_temp.ok('a model found again comes back with the same id and the admin''s values',
   (SELECT context = 448 FROM models(pg_temp.t('sam')) WHERE model_id = :whisper));
+SELECT pg_temp.ok('a value a check does not report keeps the one reported before',
+  (SELECT reported_images IS FALSE FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen)
+  AND (SELECT reported_chat IS FALSE FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :whisper));
 SELECT pg_temp.ok('whether a model''s server counts tokens is recorded, false where not reported',
   (SELECT counts_tokens FROM model_access(pg_temp.t('sam'), :qwen))
   AND NOT (SELECT counts_tokens FROM model_access(pg_temp.t('sam'), :whisper)));
@@ -199,6 +202,35 @@ SELECT refresh_record_check(:box, NULL, 'timed out', NULL);
 SELECT pg_temp.ok('  and a failed check',
   (SELECT check_error = 'timed out' AND models_found = 2
    FROM admin_connections(pg_temp.t('alex')) WHERE connection_id = :box));
+
+-- What testing found ------------------------------------------------------------------
+
+SELECT pg_temp.refused('a member cannot record tests',
+  format('SELECT admin_record_tests(pg_temp.t(%L), %s, true, NULL)', 'sam', :qwen), 'not_admin');
+SELECT pg_temp.refused('tests of a model that does not exist',
+  $$SELECT admin_record_tests(pg_temp.t('alex'), -1, true, NULL)$$, 'no_such_model');
+SELECT pg_temp.ok('before any test, what neither the admin nor the server says is NULL',
+  (SELECT speech IS NULL FROM models(pg_temp.t('sam')) WHERE model_id = :qwen)
+  AND (SELECT chat IS NULL FROM models(pg_temp.t('sam')) WHERE model_id = :box_model));
+SELECT admin_record_tests(pg_temp.t('alex'), :qwen, NULL, true);
+SELECT admin_record_tests(pg_temp.t('alex'), :box_model, true, NULL);
+SELECT admin_record_tests(pg_temp.t('alex'), :whisper, true, NULL);
+SELECT pg_temp.ok('what a test found counts where neither the admin nor the server says',
+  (SELECT speech FROM models(pg_temp.t('sam')) WHERE model_id = :qwen)
+  AND (SELECT speech FROM model_access(pg_temp.t('sam'), :qwen))
+  AND (SELECT chat FROM models(pg_temp.t('sam')) WHERE model_id = :box_model));
+SELECT pg_temp.ok('  and the server''s report wins over it',
+  (SELECT NOT chat FROM models(pg_temp.t('sam')) WHERE model_id = :whisper));
+SELECT pg_temp.ok('  and the admin sees it, with when',
+  (SELECT tested_speech AND tested_chat IS NULL AND tested_at = now()
+   FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
+SELECT admin_set_model(pg_temp.t('alex'), :qwen, NULL, true, false, 8192);
+SELECT pg_temp.ok('the admin''s value wins over what a test found',
+  (SELECT NOT speech FROM models(pg_temp.t('sam')) WHERE model_id = :qwen));
+SELECT admin_set_model(pg_temp.t('alex'), :qwen, NULL, true, NULL, 8192);
+SELECT admin_record_tests(pg_temp.t('alex'), :qwen, NULL, NULL);
+SELECT pg_temp.ok('a test not run leaves what was found before',
+  (SELECT tested_speech FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
 
 -- Changing and removing ------------------------------------------------------------------
 

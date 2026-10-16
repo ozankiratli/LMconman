@@ -55,6 +55,7 @@ One file per subject, not per source file: the reasoning crosses file boundaries
 | `the-database.md` | the fourth part of the design: what the database holds and the rules it enforces, Z's answers, what was read of Z's other project's accounts schema, and the draft |
 | `the-backend.md` | the fifth part: the backend, how it is built and tested, and what Z decided for it |
 | `llama-serve.md` | the framework that runs a llama.cpp server as a service for the network, built before LMconman continues: Z's decision, what was read of Z's Hailo gateway, and the agent's proposal |
+| `hailo-gw.md` | changes to Z's Hailo gateway: its models read from a folder, what Z chose and what was checked |
 | `the-frontend.md` | the sixth part: the interface as it is built, its stages, and how it is checked |
 | `the-rename.md` | the project's new name, LMconman: Z's decision, where the old name was, what changes and what stays as history, the brand in three tones, and the order of the steps |
 | `platform-traps.md` | **kept current**: the shell and tooling traps that produced a wrong result once |

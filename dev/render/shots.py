@@ -606,11 +606,11 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     page.shot(name("transcribe-done"))
 
 
-def settings_flows(page: Page, cookie: str) -> Iterator[str]:
+def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[str]:
     """Goes through profile settings and administration by the page's own
     controls, as alex, then deletes jamie's account as jamie, checking each step
-    against what the backend stored, and gives each step as it passes. A step
-    that fails raises."""
+    against what the backend stored, and what reached the made-up SERVERS, and
+    gives each step as it passes. A step that fails raises."""
     page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
     alex = signed_in("alex", PASSWORD)
     click ='(text) => [...document.querySelectorAll("button, a")].find((b) => b.textContent.trim() === text).click()'
@@ -689,6 +689,7 @@ def settings_flows(page: Page, cookie: str) -> Iterator[str]:
     page.evaluate('document.querySelector(".switch-input").click()')
     eventually(lambda: alex.get("/api/auth/options").json()["sign_up_open"] is True, "sign-up open again")
     for username in ("robin", "kim"):
+        page.wait_for('document.querySelector("[aria-busy=true]") === null')
         page.evaluate(f'({fill})("Username", "{username}")')
         page.evaluate(f'({fill})("First password", "{PASSWORD}")')
         page.evaluate(f'({click})("Create account")')
@@ -803,6 +804,61 @@ def settings_flows(page: Page, cookie: str) -> Iterator[str]:
                "the key removed, and the server refusing the connection without it")
     yield "a key the server refuses is said; with the key, the connection is found and saved with it; the key is removed"
 
+    def pi_model() -> dict:
+        pi = next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "pi")
+        return alex.get(f"/api/admin/connections/{pi['connection_id']}/models").json()[0]
+
+    def found_out(label: str) -> list:
+        page.evaluate(f'[...document.querySelectorAll(".model-find button")]'
+                      f'.find((b) => (b.getAttribute("aria-label") || b.textContent) === "{label}").click()')
+        page.wait_for(f'{dialog} !== null')
+        page.evaluate(f'{dialog}.querySelector(".button-main").click()')
+        page.wait_for('document.querySelector(".findings") !== null && document.querySelector(".findings").dataset.before === undefined')
+        return page.evaluate('[...document.querySelectorAll(".findings li")]'
+                             '.map((l) => [l.className, ...[...l.querySelectorAll("span:not(.icon)")].map((s) => s.textContent)])')
+
+    page.wait_for('document.querySelector("[aria-busy=true]") === null')
+    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("pi")).click()')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "pi"'
+                  ' && document.querySelector(".model-table") !== null')
+    sent = len(servers.requests)
+    page.evaluate(f'({click})("Find out")')
+    page.wait_for(f'{dialog} !== null')
+    assert page.evaluate("document.activeElement.textContent") == "Cancel"
+    page.evaluate(f'{dialog}.querySelector(".dialog-foot .button:not(.button-main)").click()')
+    page.wait_for(f'{dialog} === null')
+    assert (len(servers.requests), pi_model()["tested_chat"]) == (sent, None), servers.requests[sent:]
+    found = found_out(f"Find out: {QWEN}")
+    no_audio = "The model's server answered with an error (HTTP 404). It said: File Not Found"
+    assert found == [["found", f"{QWEN}: chats"], ["not-found", f"{QWEN}: did not transcribe", no_audio]], found
+    assert (pi_model()["tested_chat"], pi_model()["tested_speech"]) == (True, None), pi_model()
+    chats = page.evaluate('document.querySelector(".model-table tbody select").selectedOptions[0].textContent')
+    assert chats == "Yes, tested", chats
+    page.evaluate('document.querySelector(".findings").dataset.before = "found"')
+    found = found_out(f"Find out: {QWEN}")
+    assert found == [["not-found", f"{QWEN}: did not transcribe", no_audio]], found
+    yield ("Find out asks first, and Cancel sends nothing; it says what it found and why a test failed, the model's"
+           " choice reads Yes, tested, and what was found is not tested again")
+
+    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("gateway")).click()')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "gateway"'
+                  ' && document.querySelector(".model-table") !== null')
+    rows = page.evaluate('[...document.querySelectorAll(".model-table tbody tr")]'
+                         '.map((r) => [r.querySelector("th").textContent, r.querySelector(".model-find button")?.getAttribute("aria-label")])')
+    assert rows == [["qwen3-4b", "Find out: qwen3-4b"], ["whisper-1", "Find out: whisper-1"]], rows
+    found_out("Find out: whisper-1")
+    assert page.evaluate('document.querySelector(".findings").textContent') == "Nothing was left to find out."
+    page.evaluate('document.querySelector(".findings").dataset.before = "whisper-1"')
+    found = found_out("Find out all")
+    no_chat = "The model's server answered with an error (HTTP 404). It said: not found"
+    assert found == [["not-found", "qwen3-4b: did not chat", no_chat], ["found", "qwen3-4b: transcribes"]], found
+    speech = page.evaluate('[...document.querySelectorAll(".model-table tbody tr")]'
+                           '.find((r) => r.querySelector("th").textContent === "qwen3-4b")'
+                           '.querySelectorAll("select")[2].selectedOptions[0].textContent')
+    assert speech == "Yes, tested", speech
+    yield ("each model has its own Find out, which tests that model alone, and Find out all, at the head of the column,"
+           " tests every model of the connection")
+
     page.open("#/profile")
     page.evaluate(f'({click})("Give up admin")')
     page.wait_for(f'{dialog} !== null')
@@ -839,8 +895,10 @@ def settings_screens(page: Page, name) -> None:
     account, before and after its username is typed; giving up admin as the only
     admin; the users, at their top and at
     the accounts; resetting a password; the connections, with the first
-    chosen, and its models; and removing a connection. A shot after a scroll
-    waits two frames, until the scroll is drawn."""
+    chosen, and its models; removing a connection; and Find out on pi, asked
+    and done, after which what it found is forgotten again, so that every
+    theme's screens show the same. A shot after a scroll waits two frames,
+    until the scroll is drawn."""
     to_end = 'document.querySelector(".settings").scrollTop = document.querySelector(".settings").scrollHeight'
     drawn = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))'
     dialog = 'document.querySelector("dialog[open]") !== null'
@@ -882,6 +940,18 @@ def settings_screens(page: Page, name) -> None:
     page.wait_for(dialog)
     page.shot(name("admin-remove"))
     page.evaluate(close)
+    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("pi")).click()')
+    page.wait_for('document.querySelector(".connection-editor h2").textContent === "pi"'
+                  ' && document.querySelector(".model-table") !== null')
+    page.evaluate('[...document.querySelectorAll(".connection-editor button")].find((b) => b.textContent === "Find out").click()')
+    page.wait_for(dialog)
+    page.shot(name("admin-find-out"))
+    page.evaluate('document.querySelector("dialog[open] .button-main").click()')
+    page.wait_for('document.querySelector(".findings") !== null')
+    page.evaluate('document.querySelector(".findings").scrollIntoView({ block: "end" })')
+    page.evaluate(drawn)
+    page.shot(name("admin-found"))
+    scratch.owner_query("UPDATE models SET tested_chat = NULL, tested_speech = NULL, tested_at = NULL RETURNING model_id")
 
 
 def through_nextcloud(page: Page, link_text: str, expression: str) -> None:
@@ -1232,7 +1302,7 @@ def main(out: Path, only_flows: bool = False) -> None:
                 print("passed:", step)
             for step in nextcloud_flows(page, cookie, servers):
                 print("passed:", step)
-            for step in settings_flows(page, cookie):
+            for step in settings_flows(page, cookie, servers):
                 print("passed:", step)
             return
         for size, (width, height, mobile) in SIZES.items():

@@ -96,10 +96,14 @@ class ServersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(m["name"], m["counts"]) for m in result.models], [("broken-model", False)])
         self.assertIn("/v1/chat/completions/input_tokens", self.fakes.paths("crash"))
 
-    async def test_a_server_listing_several_models_is_not_asked_for_props_or_a_count(self):
+    async def test_a_router_gives_the_window_of_each_model_it_has_loaded_and_loads_none(self):
         result = await self.check("http://router.example.lan/v1")
-        self.assertEqual([m["images"] for m in result.models], [False, True])
-        self.assertEqual(self.fakes.paths("router"), ["/v1/api/version", "/v1/models", "/v1/models"])
+        self.assertEqual([(m["name"], m["images"], m["context"], m["counts"]) for m in result.models],
+                         [("a", False, 4096, False), ("b", True, 8192, False), ("c", None, None, False)])
+        self.assertEqual(self.fakes.paths("router"), ["/v1/api/version", "/v1/models", "/v1/models", "/props", "/props"])
+        asked = [dict(r.url.params) for r in self.fakes.requests if r.url.path == "/props"]
+        self.assertEqual(asked, [{"model": "a", "autoload": "false"}, {"model": "b", "autoload": "false"}])
+        self.assertEqual(self.fakes.router_loaded, {"a", "b"})
 
     async def test_a_protocol_given_is_not_detected(self):
         result = await self.check("http://llama.example.lan:8080/v1", protocol="openai")

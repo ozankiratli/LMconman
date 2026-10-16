@@ -40,7 +40,7 @@ DECLARE
     'sign_up_password', 'unlink_identity',
     -- connections
     'admin_confirm', 'admin_connection_access', 'admin_connections', 'admin_create_connection',
-    'admin_delete_connection', 'admin_models', 'admin_record_check', 'admin_set_connection_key',
+    'admin_delete_connection', 'admin_models', 'admin_record_check', 'admin_record_tests', 'admin_set_connection_key',
     'admin_set_model', 'admin_update_connection', 'model_access', 'models',
     'refresh_record_check', 'refresh_targets',
     -- conversations

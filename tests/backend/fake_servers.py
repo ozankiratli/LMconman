@@ -44,6 +44,20 @@ class Trickle(httpx.AsyncByteStream):
         yield b"data: [DONE]\n\n"
 
 
+class Halting(httpx.AsyncByteStream):
+    """A streamed reply that sends three pieces at once and then waits until
+    GATE is set, which a test of stopping never does."""
+
+    def __init__(self, gate: asyncio.Event):
+        self.gate = gate
+
+    async def __aiter__(self):
+        for piece in ("One", " two", " three"):
+            yield b'data: {"choices": [{"delta": {"content": "' + piece.encode() + b'"}}]}\n\n'
+        await self.gate.wait()
+        yield b"data: [DONE]\n\n"
+
+
 class FakeServers:
     """The servers, and every request they received, in order."""
 
@@ -51,6 +65,7 @@ class FakeServers:
         self.requests: list[httpx.Request] = []
         self.gate = asyncio.Event()
         self.nextcloud_codes: dict[str, str] = {}
+        self.router_loaded = {"a", "b"}
 
     def bodies(self, path: str) -> list[dict]:
         """The JSON bodies of the requests to PATH, in order."""
@@ -163,15 +178,43 @@ class FakeServers:
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Trickle(self.gate))
         return httpx.Response(404)
 
-    # llama.cpp started as a router, listing two models; /props must not be asked.
-    def router(self, request: httpx.Request) -> httpx.Response:
+    # An OpenAI-compatible server whose reply sends three pieces at once and then
+    # waits.
+    def halting(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [{"id": "halting-model", "object": "model"}]})
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Halting(self.gate))
+        return httpx.Response(404)
+
+    # llama.cpp started as a router (R-031), serving three models, of which a
+    # and b are loaded; only a loaded model's entry carries its architecture.
+    # A chat request loads the model it names, and so does GET /props for a
+    # model unless it says autoload=false; /props answers for a loaded model.
+    ROUTER_MODELS = {"a": (["text"], 4096), "b": (["text", "image"], 8192), "c": (["text", "image"], 2048)}
+
+    def router(self, request: httpx.Request) -> httpx.Response:
+        path, query = request.url.path, request.url.params
+        if path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [
-                {"id": "a", "object": "model", "architecture": {"input_modalities": ["text"]}},
-                {"id": "b", "object": "model", "architecture": {"input_modalities": ["text", "image"]}},
-            ]})
-        if request.url.path == "/props":
-            return httpx.Response(200, json={"default_generation_settings": {"n_ctx": 4096}})
+                {"id": name, "object": "model", **({"architecture": {"input_modalities": inputs}}
+                                                   if name in self.router_loaded else {})}
+                for name, (inputs, _) in self.ROUTER_MODELS.items()]})
+        if path == "/props" and query.get("model") in self.ROUTER_MODELS:
+            name = query["model"]
+            if query.get("autoload") != "false":
+                self.router_loaded.add(name)
+            if name not in self.router_loaded:
+                return httpx.Response(400, json={"error": {"message": "model is not loaded"}})
+            return httpx.Response(200, json={"default_generation_settings": {"n_ctx": self.ROUTER_MODELS[name][1]}})
+        if path == "/v1/chat/completions" and request.method == "POST":
+            name = json.loads(request.content)["model"]
+            if name not in self.ROUTER_MODELS:
+                return httpx.Response(400, json={"error": {"message": "model not found"}})
+            self.router_loaded.add(name)
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse(
+                {"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "Hi"},
+                                                                 "finish_reason": "length"}]}))
         return httpx.Response(404)
 
     # A plain OpenAI-compatible server, saying nothing of what its models do,

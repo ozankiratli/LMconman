@@ -121,13 +121,16 @@ async def list_openai(request: _Request, base: str) -> list[dict]:
     from llama.cpp's architecture.input_modalities, where the server gives it.
     On a server that lists exactly one model, the context window is the one
     llama.cpp's GET /props gives for a slot, where it answers, and the model
-    counts tokens when llama.cpp's input_tokens counts a short chat request; a
-    server that lists several may be a router, which a request can make load a
-    model."""
+    counts tokens when llama.cpp's input_tokens counts a short chat request. A
+    server that lists several may be llama.cpp's router, which gives the
+    architecture and meta of the models it has loaded, and loads a model for a
+    request that names it; for a model whose entry has either, the window is
+    the one GET /props gives for it, asked not to load it."""
     body = _json(await request.send("GET", f"{base}/models"))
     if not _is_model_list(body):
         raise CheckFailed("unexpected_answer")
     models = []
+    loaded = []
     for entry in body["data"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
             raise CheckFailed("unexpected_answer")
@@ -136,10 +139,15 @@ async def list_openai(request: _Request, base: str) -> list[dict]:
         images = "image" in modalities if isinstance(modalities, list) else None
         models.append({"name": entry["id"], "chat": None, "images": images, "speech": None, "context": None,
                        "counts": False})
+        loaded.append(isinstance(architecture, dict) or isinstance(entry.get("meta"), dict))
+    root = base[: -len("/v1")] if base.endswith("/v1") else base
     if len(models) == 1:
-        root = base[: -len("/v1")] if base.endswith("/v1") else base
         models[0]["context"] = await _slot_context(request, root)
         models[0]["counts"] = await _counts_tokens(request, base, models[0]["name"])
+    else:
+        for model, has_loaded in zip(models, loaded):
+            if has_loaded:
+                model["context"] = await _slot_context(request, root, model["name"])
     return models
 
 
@@ -167,11 +175,15 @@ async def list_ollama(request: _Request, base: str) -> list[dict]:
     return models
 
 
-async def _slot_context(request: _Request, root: str) -> int | None:
-    """The n_ctx of default_generation_settings in GET <root>/props, or None
-    when the server does not answer with one."""
+async def _slot_context(request: _Request, root: str, model: str | None = None) -> int | None:
+    """The n_ctx of default_generation_settings in GET <root>/props, or, for
+    MODEL on llama.cpp's router, in GET <root>/props?model=MODEL&autoload=false;
+    None when the server does not answer with one."""
+    url = f"{root}/props"
+    if model is not None:
+        url = str(httpx.URL(url, params={"model": model, "autoload": "false"}))
     try:
-        response = await request.send("GET", f"{root}/props")
+        response = await request.send("GET", url)
     except CheckFailed:
         return None
     body = _parse(response) if response.status_code == 200 else None
