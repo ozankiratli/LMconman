@@ -194,7 +194,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         chat = await self.conversation(self.qwen)
         await self.alex.put(f"/api/connections/{self.connections['pi']}",
                             json={"name": "pi", "base_url": "http://down.example.lan:8080/v1",
-                                  "connect_timeout": 60, "answer_timeout": 300})
+                                  "connect_timeout": 60, "answer_timeout": 300, "requests_at_a_time": None})
         streamed = await self.send(chat, "Hello")
         self.assertEqual(streamed[-1][1]["error"], "unreachable")
 
@@ -235,7 +235,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         gone = await self.conversation(self.models["gemma4"])
         await self.alex.put(f"/api/connections/{self.connections['box']}",
                             json={"name": "box", "base_url": "http://openai.example.lan/v1",
-                                  "connect_timeout": 60, "answer_timeout": 300})
+                                  "connect_timeout": 60, "answer_timeout": 300, "requests_at_a_time": None})
         checked = await self.alex.post(f"/api/connections/{self.connections['box']}/check")
         self.assertIsNone(checked.json()["connection"]["check_error"])
         self.assertRefused(await self.alex.post(f"/api/conversations/{gone}/messages", json={"content": "Hi"}),
@@ -323,7 +323,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         chat = await self.conversation(self.qwen)
         await self.alex.put(f"/api/connections/{self.connections['pi']}",
                             json={"name": "pi", "base_url": "http://down.example.lan:8080/v1",
-                                  "connect_timeout": 60, "answer_timeout": 300})
+                                  "connect_timeout": 60, "answer_timeout": 300, "requests_at_a_time": None})
         self.assertEqual(await self.count(chat, "Hello"),
                          {"tokens": 2, "exact": False, "window": 8192, "window_assumed": False, "images_left_out": 0})
         self.assertEqual(self.fakes.paths("down"), ["/v1/chat/completions/input_tokens"])

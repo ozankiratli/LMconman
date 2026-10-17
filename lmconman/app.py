@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lmconman import accounts, connections, conversations, exports, files, find_out, nextcloud, speech
+from lmconman import accounts, connections, conversations, exports, files, find_out, line, nextcloud, speech
 from lmconman import config as configuration
 from lmconman.db import Refused, call, connect
 
@@ -77,6 +77,7 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
     config = config or configuration.load()
     app = FastAPI(title="LMconman", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
+    app.state.lines = line.Lines()
     public = urlsplit(config.server.public_url)
     own_origin = f"{public.scheme}://{public.netloc}"
 

@@ -7,7 +7,7 @@
 With --flows, it takes no screenshots, and goes through signing in, out and
 up, a first password, and the chat: sending, regenerating, editing, stopping,
 retrying, the settings, renaming, exporting, deleting and importing, images
-and speech; then
+and speech, and a reply's place in a line; then
 signing in through Nextcloud, the light and dark button, profile settings and
 administration, by the page's own controls, printing each step that passed
 and stopping at the first that fails.
@@ -158,9 +158,10 @@ class ShotServers(FakeServers):
     that reads text alone: on the workstation, planner-8b writes SHOWCASE after
     its reasoning; on the laptop, drafter-4b stops a third of the way until
     RELEASE is set; in the garage, slow-starter-1b waits for RELEASE before its
-    first word; and on odd, odd-model answers with HOSTILE. Nextcloud's
-    authorize page signs in NEXTCLOUD_USER, or refuses while NEXTCLOUD_DENIES
-    is set."""
+    first word; and on odd, odd-model answers with HOSTILE. The tests' server
+    that keeps a line holds queued-model's request two places from its turn
+    until RELEASE is set. Nextcloud's authorize page signs in NEXTCLOUD_USER,
+    or refuses while NEXTCLOUD_DENIES is set."""
 
     def __init__(self):
         super().__init__()
@@ -189,6 +190,13 @@ class ShotServers(FakeServers):
 
     def odd(self, request: httpx.Request) -> httpx.Response:
         return self._one_model(request, "odd-model", Held(chunks("", HOSTILE)))
+
+    def queued(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions" and json.loads(request.content)["model"] == "queued-model":
+            places = [f": queue-place {n}\n\n".encode() for n in (2, 1, 0)]
+            return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                  stream=Held(places + chunks("", "Your turn."), 1, self.release))
+        return super().queued(request)
 
 
 class Chromium:
@@ -566,7 +574,7 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     row of the list pointed at on a desktop, with its reasoning unfolded, and
     with its last message being edited, and the list as a drawer on a phone; the model picker open; the settings; deleting;
     exporting; a failed reply; a new conversation; a reply waiting for its first word, and
-    halfway; a message with an image, and two images being attached; the
+    halfway; a reply waiting in a server's line; a message with an image, and two images being attached; the
     microphone recording; and Transcribe, before and after, with FILES."""
     page.open(f"#/chat/{ids['coast']}")
     page.wait_for('!document.querySelector(".meter").hidden')
@@ -621,6 +629,20 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
         page.wait_for(SAID + ' !== ""')
         newest = alex.get("/api/conversations").json()[0]["conversation_id"]
         alex.delete(f"/api/conversations/{newest}").raise_for_status()
+    lined = alex.post("/api/admin/connections", json={"name": "line", "base_url": "http://queued.example.lan/v1"})
+    lined.raise_for_status()
+    alex.post(f"/api/connections/{lined.json()['connection_id']}/check").raise_for_status()
+    servers.release.clear()
+    page.open("#/chat")
+    page.evaluate(f'({CHOOSE})("queued-model")')
+    page.evaluate(QUIET)
+    page.evaluate(f'({CLICK_SEND})("Am I in line?")')
+    page.wait_for('document.querySelector(".live .in-line")?.textContent === "In line, 2 ahead"')
+    page.shot(name("chat-in-line"))
+    servers.release.set()
+    page.wait_for(SAID + ' !== ""')
+    alex.delete(f"/api/conversations/{alex.get('/api/conversations').json()[0]['conversation_id']}").raise_for_status()
+    alex.delete(f"/api/connections/{lined.json()['connection_id']}").raise_for_status()
     page.open(f"#/chat/{ids['photo']}")
     page.wait_for('[...document.querySelectorAll(".thumb img")].every((i) => i.complete && i.naturalWidth > 0)')
     page.shot(name("chat-image"))
@@ -1556,6 +1578,61 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     page.wait_for(f'location.hash === "#/chat" && {link}.getAttribute("aria-current") === null')
     yield ("the list's buttons are hidden, the open row's too, a title its row's width, and show over a row pointed at;"
            " on a touch screen the open row's show; Transcribe, under New chat, opens its screen and is marked")
+
+    in_line = 'document.querySelector(".live .in-line")'
+    lined = alex.post("/api/admin/connections", json={"name": "line", "base_url": "http://queued.example.lan/v1"})
+    lined.raise_for_status()
+    alex.post(f"/api/connections/{lined.json()['connection_id']}/check").raise_for_status()
+    servers.release.clear()
+    page.open("#/chat")
+    page.evaluate(f'({CHOOSE})("queued-model")')
+    page.evaluate(QUIET)
+    page.evaluate(f'({ENTER})("Am I in line?")')
+    page.wait_for(f'{in_line}?.textContent === "In line, 2 ahead" && !{in_line}.hidden'
+                  ' && document.querySelector(".live .writing").hidden')
+    servers.release.set()
+    page.wait_for(SAID + ' === "Reply finished."')
+    assert page.evaluate('[...document.querySelectorAll(".reply .md")].pop().textContent') == "Your turn."
+    alex.delete(f"/api/connections/{lined.json()['connection_id']}").raise_for_status()
+    yield "a server that keeps a line says a reply's place, shown in place of the line being written, and it comes at its turn"
+
+    def laptop() -> dict:
+        return next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "laptop")
+
+    def chats_to_laptop() -> int:
+        return len([r for r in servers.requests if r.url.host == "laptop.example.lan" and r.url.path == "/v1/chat/completions"])
+
+    page.open("#/admin/connections")
+    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("laptop")).click()')
+    page.wait_for('document.querySelector(".connection-editor h2")?.textContent === "laptop"')
+    page.evaluate('{ const l = [...document.querySelectorAll(".connection-editor label")].find((x) => x.textContent === "Requests at a time");'
+                  ' const e = document.getElementById(l.htmlFor); e.value = "1"; e.dispatchEvent(new Event("input"));'
+                  ' [...document.querySelectorAll(".connection-editor button")].find((b) => b.textContent === "Save").click(); }')
+    eventually(lambda: laptop()["requests_at_a_time"] == 1, "requests at a time stored as 1")
+    servers.release.clear()
+    before = chats_to_laptop()
+    holder = signed_in("alex", PASSWORD)
+    drafter = next(m["model_id"] for m in alex.get("/api/models").json() if m["name"] == "drafter-4b")
+    first = threading.Thread(target=conversation, args=(holder, drafter, "The long version, please."))
+    first.start()
+    eventually(lambda: chats_to_laptop() == before + 1, "the first reply sent to the laptop")
+    page.open("#/chat")
+    page.evaluate(f'({CHOOSE})("drafter-4b")')
+    page.evaluate(QUIET)
+    page.evaluate(f'({ENTER})("And mine?")')
+    page.wait_for(f'{in_line}?.textContent === "In line, 1 ahead" && !{in_line}.hidden')
+    assert chats_to_laptop() == before + 1
+    servers.release.set()
+    page.wait_for(SAID + ' === "Reply finished."', timeout=15)
+    first.join(10)
+    assert chats_to_laptop() == before + 2 and not first.is_alive()
+    found = laptop()
+    alex.put(f"/api/connections/{found['connection_id']}",
+             json={"name": "laptop", "base_url": found["base_url"], "protocol": found["protocol"],
+                   "connect_timeout": found["connect_timeout"], "answer_timeout": found["answer_timeout"],
+                   "requests_at_a_time": None}).raise_for_status()
+    yield ("Requests at a time, set to 1 in a connection's form, keeps a second reply in LMconman's own line,"
+           " its place shown, until the first is done")
 
 
 def main(out: Path, only_flows: bool = False) -> None:

@@ -50,6 +50,7 @@ const WORDS = {
   base_url_invalid: "The base URL is not an http or https address.",
   connect_timeout_invalid: "A timeout is a whole number of seconds above 0.",
   answer_timeout_invalid: "A timeout is a whole number of seconds above 0.",
+  requests_at_a_time_invalid: "Requests at a time is a whole number above 0, or empty.",
   context_invalid: "A window is a whole number of tokens above 0.",
   guess_invalid: "The guess for the window is a whole number of tokens above 0.",
   own_servers_closed: "Your administrator has turned off adding and changing servers of your own.",

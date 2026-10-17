@@ -156,18 +156,30 @@ SELECT pg_temp.ok('  and whether it reads images: the admin''s value over the re
 SELECT pg_temp.ok('  and whether it transcribes speech, NULL when unknown',
   (SELECT speech FROM model_access(pg_temp.t('sam'), :whisper))
   AND (SELECT speech IS NULL FROM model_access(pg_temp.t('sam'), :qwen)));
-SELECT update_connection(pg_temp.t('alex'), :pi, 'pi', 'http://pi.example.lan:8080/v1', 'ollama', 60, 300);
+SELECT pg_temp.ok('a connection made without requests at a time takes as many as come',
+  (SELECT requests_at_a_time IS NULL FROM model_access(pg_temp.t('sam'), :qwen))
+  AND (SELECT requests_at_a_time IS NULL FROM managed_connection(pg_temp.t('alex'), :pi)));
+SELECT update_connection(pg_temp.t('alex'), :pi, 'pi', 'http://pi.example.lan:8080/v1', 'ollama', 60, 300, NULL);
 SELECT pg_temp.ok('a protocol the admin chose wins over the one detected',
   (SELECT protocol FROM model_access(pg_temp.t('sam'), :qwen)) = 'ollama');
-SELECT update_connection(pg_temp.t('alex'), :pi, 'pi', 'http://pi.example.lan:8080/v1', 'ollama', 120, 900);
+SELECT update_connection(pg_temp.t('alex'), :pi, 'pi', 'http://pi.example.lan:8080/v1', 'ollama', 120, 900, 1);
 SELECT pg_temp.ok('the admin changes the timeouts, and the backend gets them to use a model',
   (SELECT connect_timeout = 120 AND answer_timeout = 900 FROM model_access(pg_temp.t('sam'), :qwen)));
 SELECT pg_temp.ok('  to check the connection',
   (SELECT connect_timeout = 120 AND answer_timeout = 900 FROM connection_access(pg_temp.t('alex'), :pi)));
 SELECT pg_temp.ok('  and to refresh it',
   (SELECT connect_timeout = 120 AND answer_timeout = 900 FROM refresh_targets() WHERE connection_id = :pi));
+SELECT pg_temp.ok('the admin sets requests at a time, and the backend gets them with the connection''s id to use a model',
+  (SELECT requests_at_a_time = 1 AND connection_id = :pi FROM model_access(pg_temp.t('sam'), :qwen)));
+SELECT pg_temp.ok('  to test its models',
+  (SELECT requests_at_a_time = 1 FROM connection_access(pg_temp.t('alex'), :pi)));
+SELECT pg_temp.ok('  and the admin sees them',
+  (SELECT requests_at_a_time = 1 FROM managed_connection(pg_temp.t('alex'), :pi))
+  AND (SELECT requests_at_a_time = 1 FROM admin_connections(pg_temp.t('alex')) WHERE connection_id = :pi));
+SELECT pg_temp.refused('requests at a time of 0',
+  format($$SELECT update_connection(pg_temp.t('alex'), %s, 'pi', 'http://pi.example.lan:8080/v1', NULL, 60, 300, 0)$$, :pi), 'requests_at_a_time_invalid');
 SELECT pg_temp.refused('a negative timeout',
-  format($$SELECT update_connection(pg_temp.t('alex'), %s, 'pi', 'http://pi.example.lan:8080/v1', NULL, 60, -1)$$, :pi), 'answer_timeout_invalid');
+  format($$SELECT update_connection(pg_temp.t('alex'), %s, 'pi', 'http://pi.example.lan:8080/v1', NULL, 60, -1, NULL)$$, :pi), 'answer_timeout_invalid');
 SELECT pg_temp.refused('a model id that does not exist',
   $$SELECT model_access(pg_temp.t('sam'), -1)$$, 'no_such_model');
 SELECT pg_temp.refused('no session',
@@ -288,11 +300,11 @@ SELECT pg_temp.ok('a check that finds it again adds it as new: enabled, with not
 -- Changing and removing ------------------------------------------------------------------
 
 SELECT pg_temp.refused('renaming to a name already taken',
-  format($$SELECT update_connection(pg_temp.t('alex'), %s, 'pi', 'https://box.example.lan', NULL, 60, 300)$$, :box), 'name_taken');
+  format($$SELECT update_connection(pg_temp.t('alex'), %s, 'pi', 'https://box.example.lan', NULL, 60, 300, NULL)$$, :box), 'name_taken');
 SELECT pg_temp.refused('a member cannot change a connection',
-  format($$SELECT update_connection(pg_temp.t('sam'), %s, 'box', 'https://box.example.lan', NULL, 60, 300)$$, :box), 'not_admin');
+  format($$SELECT update_connection(pg_temp.t('sam'), %s, 'box', 'https://box.example.lan', NULL, 60, 300, NULL)$$, :box), 'not_admin');
 SELECT pg_temp.refused('a connection that does not exist',
-  $$SELECT update_connection(pg_temp.t('alex'), -1, 'x', 'https://x.example.lan', NULL, 60, 300)$$, 'no_such_connection');
+  $$SELECT update_connection(pg_temp.t('alex'), -1, 'x', 'https://x.example.lan', NULL, 60, 300, NULL)$$, 'no_such_connection');
 SELECT set_connection_key(pg_temp.t('alex'), :pi, '\x6e6577'::bytea, pg_temp.fp('\x6e6577'::bytea));
 SELECT pg_temp.ok('the admin replaces a key',
   (SELECT api_key FROM connection_access(pg_temp.t('alex'), :pi)) = '\x6e6577'::bytea);
@@ -317,10 +329,15 @@ SELECT account_id AS kim_id FROM accounts WHERE username = 'kim' \gset
 SELECT pg_temp.ok('seeded: accounts may add their own connections', own_servers_open(pg_temp.t('sam')));
 SELECT own_create_connection(pg_temp.t('sam'), 'box', 'http://sam-pi.example.lan:8080/v1', NULL, '\x6b6579'::bytea, pg_temp.fp('\x6b6579'::bytea), 60, 300)
   AS sam_box \gset
-SELECT own_create_connection(pg_temp.t('kim'), 'box', 'http://kim-pi.example.lan:8080/v1', NULL, NULL, pg_temp.fp(NULL), 60, 300) AS kim_box \gset
+SELECT own_create_connection(pg_temp.t('kim'), 'box', 'http://kim-pi.example.lan:8080/v1', NULL, NULL, pg_temp.fp(NULL), 60, 300, 3) AS kim_box \gset
 SELECT pg_temp.ok('a member adds a connection of their own, named as a household one and another member''s are',
   (SELECT array_agg(name) FROM own_connections(pg_temp.t('sam'))) = ARRAY['box']
   AND (SELECT connection_id FROM own_connections(pg_temp.t('kim'))) = :kim_box);
+SELECT pg_temp.ok('  with requests at a time, when given',
+  (SELECT requests_at_a_time FROM own_connections(pg_temp.t('kim'))) = 3
+  AND (SELECT requests_at_a_time IS NULL FROM own_connections(pg_temp.t('sam'))));
+SELECT pg_temp.refused('  but not requests at a time below 1',
+  $$SELECT own_create_connection(pg_temp.t('sam'), 'other', 'http://other.example.lan', NULL, NULL, pg_temp.fp(NULL), 60, 300, -2)$$, 'requests_at_a_time_invalid');
 SELECT pg_temp.refused('  but not twice under one name',
   $$SELECT own_create_connection(pg_temp.t('sam'), 'box', 'http://other.example.lan', NULL, NULL, pg_temp.fp(NULL), 60, 300)$$, 'name_taken');
 SELECT pg_temp.refused('  nor with a name that is not one',
@@ -360,7 +377,7 @@ SELECT pg_temp.refused('  nor read it for checking',
 SELECT pg_temp.refused('  nor record a check of it',
   format($$SELECT record_check(pg_temp.t('kim'), %s, 'openai', NULL, '[]')$$, :sam_box), 'no_such_connection');
 SELECT pg_temp.refused('  nor change it',
-  format($$SELECT update_connection(pg_temp.t('kim'), %s, 'x', 'http://x.example.lan', NULL, 60, 300)$$, :sam_box),
+  format($$SELECT update_connection(pg_temp.t('kim'), %s, 'x', 'http://x.example.lan', NULL, 60, 300, NULL)$$, :sam_box),
   'no_such_connection');
 SELECT pg_temp.refused('  nor its key',
   format('SELECT set_connection_key(pg_temp.t(%L), %s, NULL, pg_temp.fp(NULL))', 'kim', :sam_box), 'no_such_connection');
@@ -380,12 +397,12 @@ SELECT pg_temp.refused('  nor its models',
   format('SELECT set_model(pg_temp.t(%L), %s, NULL, NULL, NULL, 8)', 'alex', :tiny), 'no_such_model');
 SELECT pg_temp.refused('a member still cannot manage the household''s',
   format('SELECT connection_models(pg_temp.t(%L), %s)', 'sam', :box), 'not_admin');
-SELECT update_connection(pg_temp.t('sam'), :sam_box, 'mine', 'http://sam-pi.example.lan:8081/v1', 'openai', 30, 600);
+SELECT update_connection(pg_temp.t('sam'), :sam_box, 'mine', 'http://sam-pi.example.lan:8081/v1', 'openai', 30, 600, 2);
 SELECT set_connection_key(pg_temp.t('sam'), :sam_box, NULL, pg_temp.fp(NULL));
 SELECT set_model(pg_temp.t('sam'), :tiny, NULL, true, NULL, 1024);
 SELECT record_tests(pg_temp.t('sam'), :tiny, NULL, false, NULL, NULL);
-SELECT pg_temp.ok('the owner changes it, its key, and what its model does',
-  (SELECT name = 'mine' AND protocol = 'openai' AND NOT has_key AND answer_timeout = 600
+SELECT pg_temp.ok('the owner changes it, its requests at a time, its key, and what its model does',
+  (SELECT name = 'mine' AND protocol = 'openai' AND NOT has_key AND answer_timeout = 600 AND requests_at_a_time = 2
    FROM managed_connection(pg_temp.t('sam'), :sam_box))
   AND (SELECT images AND NOT speech AND context = 1024 FROM model_access(pg_temp.t('sam'), :tiny)));
 SELECT set_model_enabled(pg_temp.t('sam'), :tiny, false);
@@ -419,7 +436,7 @@ SELECT pg_temp.refused('  and cannot add a connection',
 SELECT pg_temp.refused('  nor try one',
   $$SELECT own_confirm(pg_temp.t('kim'))$$, 'own_servers_closed');
 SELECT pg_temp.refused('  nor change one of their own',
-  format($$SELECT update_connection(pg_temp.t('sam'), %s, 'mine', 'http://elsewhere.example.lan', NULL, 60, 300)$$,
+  format($$SELECT update_connection(pg_temp.t('sam'), %s, 'mine', 'http://elsewhere.example.lan', NULL, 60, 300, NULL)$$,
          :sam_box), 'own_servers_closed');
 SELECT record_check(pg_temp.t('sam'), :sam_box, 'openai', NULL, '[{"name": "tiny"}]');
 SELECT pg_temp.ok('  but checks and uses the ones they have',

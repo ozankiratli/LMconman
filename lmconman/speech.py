@@ -58,14 +58,16 @@ async def received(request: Request, part: Path) -> tuple[int, str, str]:
 
 async def transcribe(request: Request, access: dict, audio: Path, mime_type: str, extension: str,
                      language: str) -> str:
-    """The text the model ACCESS describes hears in the file AUDIO; refuses a
-    transcription that fails as transcription_failed, with the reason."""
+    """The text the model ACCESS describes hears in the file AUDIO, sent at its
+    turn in its connection's line; refuses a transcription that fails as
+    transcription_failed, with the reason."""
     config = request.app.state.config
     try:
         api_key = keys.decrypt(config.encryption_key, access["api_key"]) if access["api_key"] else None
-        async with servers.client(getattr(request.app.state, "server_transport", None)) as http:
-            return await relay.transcribe(http, access, api_key, audio.read_bytes(), f"audio.{extension}",
-                                          mime_type, language or None)
+        async with request.app.state.lines.turn(access["connection_id"], access["requests_at_a_time"]):
+            async with servers.client(getattr(request.app.state, "server_transport", None)) as http:
+                return await relay.transcribe(http, access, api_key, audio.read_bytes(), f"audio.{extension}",
+                                              mime_type, language or None)
     except keys.UndecryptableKey:
         raise Refused("transcription_failed", {"reason": "key_undecryptable"}) from None
     except relay.RelayFailed as e:

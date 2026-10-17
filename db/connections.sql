@@ -24,7 +24,8 @@
 -- request's tokens before it is sent is kept only as the last check found it.
 --
 -- Each connection has two timeouts, in seconds: how long to wait for its
--- server to accept a connection, and how long for each answer.
+-- server to accept a connection, and how long for each answer; and how many
+-- requests the backend sends it at a time, NULL for as many as come.
 
 
 -- Tables -------------------------------------------------------------------
@@ -45,6 +46,7 @@ CREATE TABLE connections (
   api_key_fingerprint bytea CONSTRAINT api_key_taken UNIQUE,
   connect_timeout integer NOT NULL CONSTRAINT connect_timeout_invalid CHECK (connect_timeout > 0),
   answer_timeout integer NOT NULL CONSTRAINT answer_timeout_invalid CHECK (answer_timeout > 0),
+  requests_at_a_time integer CONSTRAINT requests_at_a_time_invalid CHECK (requests_at_a_time > 0),
   checked_at timestamptz,
   check_error text CONSTRAINT check_error_invalid CHECK (check_error <> '' AND length(check_error) <= 2000),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -146,17 +148,17 @@ LANGUAGE sql SET search_path = public, pg_temp AS $$
 $$;
 
 -- The connections P_OWNER owns, or the household's when it is NULL, by name,
--- with whether each has a key, its timeouts, the result of its last check, and
--- how many models that check found.
+-- with whether each has a key, its timeouts, its requests at a time, the
+-- result of its last check, and how many models that check found.
 CREATE FUNCTION _connection_rows(p_owner text)
 RETURNS TABLE (
   connection_id bigint, name text, base_url text, protocol text, detected_protocol text,
-  has_key boolean, connect_timeout integer, answer_timeout integer,
+  has_key boolean, connect_timeout integer, answer_timeout integer, requests_at_a_time integer,
   checked_at timestamptz, check_error text, models_found bigint, created_at timestamptz
 )
 LANGUAGE sql SET search_path = public, pg_temp AS $$
   SELECT c.connection_id, c.name, c.base_url, c.protocol, c.detected_protocol,
-         c.api_key IS NOT NULL, c.connect_timeout, c.answer_timeout, c.checked_at, c.check_error,
+         c.api_key IS NOT NULL, c.connect_timeout, c.answer_timeout, c.requests_at_a_time, c.checked_at, c.check_error,
          (SELECT count(*) FROM models m WHERE m.connection_id = c.connection_id AND m.present),
          c.created_at
   FROM connections c
@@ -166,11 +168,12 @@ $$;
 
 -- Adds a connection that P_OWNER owns, or the household when it is NULL. A
 -- protocol of NULL is detected at the check; a key of NULL, with its
--- fingerprint NULL, means the server takes none. Refuses a key another
--- connection has as api_key_taken. Returns the connection's id.
+-- fingerprint NULL, means the server takes none, and requests at a time of
+-- NULL, as many as come. Refuses a key another connection has as
+-- api_key_taken. Returns the connection's id.
 CREATE FUNCTION _create_connection(
   p_owner text, p_name text, p_base_url text, p_protocol text, p_api_key bytea, p_api_key_fingerprint bytea,
-  p_connect_timeout integer, p_answer_timeout integer
+  p_connect_timeout integer, p_answer_timeout integer, p_requests_at_a_time integer
 ) RETURNS bigint
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
@@ -179,9 +182,9 @@ DECLARE
   v_column text;
 BEGIN
   INSERT INTO connections (owner, name, base_url, protocol, api_key, api_key_fingerprint, connect_timeout,
-                           answer_timeout)
+                           answer_timeout, requests_at_a_time)
     VALUES (p_owner, btrim(p_name), p_base_url, p_protocol, p_api_key, p_api_key_fingerprint, p_connect_timeout,
-            p_answer_timeout)
+            p_answer_timeout, p_requests_at_a_time)
     RETURNING connection_id INTO v_id;
   RETURN v_id;
 EXCEPTION
@@ -227,15 +230,17 @@ GRANT EXECUTE ON FUNCTION models(bytea) TO :"app_user";
 
 -- What the backend needs to send a request to a model: its name on the server,
 -- its window and whether it reads images and transcribes speech, as models()
--- gives them, whether its server counts tokens, its connection's base URL,
--- protocol and timeouts, and the connection's key, still encrypted. The
--- protocol is the one chosen, or else the one detected. Refuses a model on
--- another account's own connection as not existing, a model the last check
--- did not find or that is disabled, and one whose protocol is not known yet.
+-- gives them, whether its server counts tokens, its connection's id, base
+-- URL, protocol, timeouts and requests at a time, and the connection's key,
+-- still encrypted. The protocol is the one chosen, or else the one detected.
+-- Refuses a model on another account's own connection as not existing, a
+-- model the last check did not find or that is disabled, and one whose
+-- protocol is not known yet.
 CREATE FUNCTION model_access(p_token_hash bytea, p_model_id bigint)
 RETURNS TABLE (
-  model_name text, context integer, images boolean, speech boolean, counts_tokens boolean, base_url text,
-  protocol text, api_key bytea, connect_timeout integer, answer_timeout integer
+  model_name text, context integer, images boolean, speech boolean, counts_tokens boolean, connection_id bigint,
+  base_url text, protocol text, api_key bytea, connect_timeout integer, answer_timeout integer,
+  requests_at_a_time integer
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -262,9 +267,9 @@ BEGIN
     SELECT v_model.name, coalesce(v_model.set_context, v_model.reported_context, v_model.tested_context),
            coalesce(v_model.set_images, v_model.reported_images, v_model.tested_images),
            coalesce(v_model.set_speech, v_model.reported_speech, v_model.tested_speech), v_model.counts_tokens,
-           v_connection.base_url,
+           v_connection.connection_id, v_connection.base_url,
            coalesce(v_connection.protocol, v_connection.detected_protocol), v_connection.api_key,
-           v_connection.connect_timeout, v_connection.answer_timeout;
+           v_connection.connect_timeout, v_connection.answer_timeout, v_connection.requests_at_a_time;
 END
 $$;
 GRANT EXECUTE ON FUNCTION model_access(bytea, bigint) TO :"app_user";
@@ -286,7 +291,7 @@ GRANT EXECUTE ON FUNCTION admin_confirm(bytea) TO :"app_user";
 CREATE FUNCTION admin_connections(p_token_hash bytea)
 RETURNS TABLE (
   connection_id bigint, name text, base_url text, protocol text, detected_protocol text,
-  has_key boolean, connect_timeout integer, answer_timeout integer,
+  has_key boolean, connect_timeout integer, answer_timeout integer, requests_at_a_time integer,
   checked_at timestamptz, check_error text, models_found bigint, created_at timestamptz
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -297,19 +302,20 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION admin_connections(bytea) TO :"app_user";
 
--- Adds a household connection, as _create_connection does. Returns its id.
+-- Adds a household connection, as _create_connection does, with requests at a
+-- time of NULL when they are not given. Returns its id.
 CREATE FUNCTION admin_create_connection(
   p_token_hash bytea, p_name text, p_base_url text, p_protocol text, p_api_key bytea, p_api_key_fingerprint bytea,
-  p_connect_timeout integer, p_answer_timeout integer
+  p_connect_timeout integer, p_answer_timeout integer, p_requests_at_a_time integer DEFAULT NULL
 ) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM _acting_admin(p_token_hash);
   RETURN _create_connection(NULL, p_name, p_base_url, p_protocol, p_api_key, p_api_key_fingerprint,
-                            p_connect_timeout, p_answer_timeout);
+                            p_connect_timeout, p_answer_timeout, p_requests_at_a_time);
 END
 $$;
-GRANT EXECUTE ON FUNCTION admin_create_connection(bytea, text, text, text, bytea, bytea, integer, integer)
+GRANT EXECUTE ON FUNCTION admin_create_connection(bytea, text, text, text, bytea, bytea, integer, integer, integer)
   TO :"app_user";
 
 -- Every account's own connections, by owner and name: the owner's username,
@@ -375,7 +381,7 @@ GRANT EXECUTE ON FUNCTION own_confirm(bytea) TO :"app_user";
 CREATE FUNCTION own_connections(p_token_hash bytea)
 RETURNS TABLE (
   connection_id bigint, name text, base_url text, protocol text, detected_protocol text,
-  has_key boolean, connect_timeout integer, answer_timeout integer,
+  has_key boolean, connect_timeout integer, answer_timeout integer, requests_at_a_time integer,
   checked_at timestamptz, check_error text, models_found bigint, created_at timestamptz
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -388,11 +394,12 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION own_connections(bytea) TO :"app_user";
 
--- Adds a connection of one's own, as _create_connection does; refuses it as
--- own_servers_closed while accounts may not. Returns its id.
+-- Adds a connection of one's own, as _create_connection does, with requests at
+-- a time of NULL when they are not given; refuses it as own_servers_closed
+-- while accounts may not. Returns its id.
 CREATE FUNCTION own_create_connection(
   p_token_hash bytea, p_name text, p_base_url text, p_protocol text, p_api_key bytea, p_api_key_fingerprint bytea,
-  p_connect_timeout integer, p_answer_timeout integer
+  p_connect_timeout integer, p_answer_timeout integer, p_requests_at_a_time integer DEFAULT NULL
 ) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -403,10 +410,10 @@ BEGIN
     PERFORM _refuse('own_servers_closed');
   END IF;
   RETURN _create_connection(v_me.account_id, p_name, p_base_url, p_protocol, p_api_key, p_api_key_fingerprint,
-                            p_connect_timeout, p_answer_timeout);
+                            p_connect_timeout, p_answer_timeout, p_requests_at_a_time);
 END
 $$;
-GRANT EXECUTE ON FUNCTION own_create_connection(bytea, text, text, text, bytea, bytea, integer, integer)
+GRANT EXECUTE ON FUNCTION own_create_connection(bytea, text, text, text, bytea, bytea, integer, integer, integer)
   TO :"app_user";
 
 
@@ -416,7 +423,7 @@ GRANT EXECUTE ON FUNCTION own_create_connection(bytea, text, text, text, bytea, 
 CREATE FUNCTION managed_connection(p_token_hash bytea, p_connection_id bigint)
 RETURNS TABLE (
   connection_id bigint, name text, base_url text, protocol text, detected_protocol text,
-  has_key boolean, connect_timeout integer, answer_timeout integer,
+  has_key boolean, connect_timeout integer, answer_timeout integer, requests_at_a_time integer,
   checked_at timestamptz, check_error text, models_found bigint, created_at timestamptz
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -456,30 +463,32 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION connection_models(bytea, bigint) TO :"app_user";
 
--- What the backend needs to check a connection: its base URL, the protocol
--- chosen and the one detected, its key, still encrypted, and its timeouts.
+-- What the backend needs to check a connection and test its models: its base
+-- URL, the protocol chosen and the one detected, its key, still encrypted, its
+-- timeouts and its requests at a time.
 CREATE FUNCTION connection_access(p_token_hash bytea, p_connection_id bigint)
 RETURNS TABLE (
   base_url text, protocol text, detected_protocol text, api_key bytea,
-  connect_timeout integer, answer_timeout integer
+  connect_timeout integer, answer_timeout integer, requests_at_a_time integer
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM _managed(p_token_hash, p_connection_id);
   RETURN QUERY
-    SELECT c.base_url, c.protocol, c.detected_protocol, c.api_key, c.connect_timeout, c.answer_timeout
+    SELECT c.base_url, c.protocol, c.detected_protocol, c.api_key, c.connect_timeout, c.answer_timeout,
+           c.requests_at_a_time
     FROM connections c
     WHERE c.connection_id = p_connection_id;
 END
 $$;
 GRANT EXECUTE ON FUNCTION connection_access(bytea, bigint) TO :"app_user";
 
--- Changes a connection's name, base URL, protocol and timeouts; refuses a
--- change to one's own as own_servers_closed while accounts may not add their
--- own. Its key is changed with set_connection_key.
+-- Changes a connection's name, base URL, protocol, timeouts and requests at a
+-- time; refuses a change to one's own as own_servers_closed while accounts may
+-- not add their own. Its key is changed with set_connection_key.
 CREATE FUNCTION update_connection(
   p_token_hash bytea, p_connection_id bigint, p_name text, p_base_url text, p_protocol text,
-  p_connect_timeout integer, p_answer_timeout integer
+  p_connect_timeout integer, p_answer_timeout integer, p_requests_at_a_time integer
 ) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -494,7 +503,8 @@ BEGIN
   BEGIN
     UPDATE connections c
       SET name = btrim(p_name), base_url = p_base_url, protocol = p_protocol,
-          connect_timeout = p_connect_timeout, answer_timeout = p_answer_timeout
+          connect_timeout = p_connect_timeout, answer_timeout = p_answer_timeout,
+          requests_at_a_time = p_requests_at_a_time
       WHERE c.connection_id = p_connection_id;
   EXCEPTION
     WHEN unique_violation OR check_violation THEN
@@ -506,7 +516,7 @@ BEGIN
   END;
 END
 $$;
-GRANT EXECUTE ON FUNCTION update_connection(bytea, bigint, text, text, text, integer, integer)
+GRANT EXECUTE ON FUNCTION update_connection(bytea, bigint, text, text, text, integer, integer, integer)
   TO :"app_user";
 
 -- Replaces a connection's key, encrypted, with its fingerprint; NULL for both

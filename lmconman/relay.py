@@ -8,6 +8,14 @@ for, and comes in a chunk of its own. Ollama's own protocol streams one JSON
 object per line, the last with "done" and the counts. Either can report an
 error before the stream starts or within it.
 
+On the OpenAI-compatible protocol, a chat is sent with PLACE_HEADER, which
+asks a server that keeps a line to say a request's place in it while it waits:
+a comment line, PLACE_LINE and the number of requests ahead of it, when that
+number changes and every few seconds, and the number 0 when its turn comes;
+and, for an error once its turn has come, the reply having begun, ERROR_LINE
+and a JSON object of the HTTP status it would have answered, "status", and the
+"error" it would have sent. A server that keeps no line sends neither.
+
 A failure is RelayFailed, with a key, such as unreachable, and, when the server
 said why, its words: an error's "message" where it has one, its text as the
 server sent it otherwise.
@@ -23,6 +31,17 @@ import httpx
 from lmconman import servers
 
 DETAIL_LENGTH = 1000
+PLACE_HEADER = {"X-Queue-Place": "1"}
+PLACE_LINE = ": queue-place "
+ERROR_LINE = ": queue-error "
+
+
+@dataclass(frozen=True)
+class Place:
+    """The number of requests ahead of this one in a line, the server's or the
+    backend's own; 0 when its turn has come."""
+
+    ahead: int
 
 
 @dataclass(frozen=True)
@@ -58,9 +77,10 @@ class RelayFailed(Exception):
 
 
 async def stream(http: httpx.AsyncClient, access: dict, api_key: str | None, messages: list[dict],
-                 output_limit: int | None) -> AsyncIterator[Piece | Usage]:
+                 output_limit: int | None) -> AsyncIterator[Place | Piece | Usage]:
     """The reply of the model ACCESS describes, a row of model_access, to
-    MESSAGES, as pieces and then its usage, sending API_KEY, its connection's
+    MESSAGES, as the places the server gives it in its line, if it keeps one,
+    then pieces and its usage, sending API_KEY, its connection's
     key decrypted, as a bearer token when there is one. Each message has a
     "role" and "content", and may have "images", each a "mime_type" and its
     base64 "data", and, on the OpenAI-compatible protocol, "audio", each a
@@ -75,7 +95,7 @@ async def stream(http: httpx.AsyncClient, access: dict, api_key: str | None, mes
             yield event
     else:
         body = _openai_body(access, messages, output_limit)
-        lines = _lines(http, f"{base}/chat/completions", body, _headers(api_key), timeout)
+        lines = _lines(http, f"{base}/chat/completions", body, {**_headers(api_key), **PLACE_HEADER}, timeout)
         async for event in _openai_events(lines):
             yield event
 
@@ -205,10 +225,21 @@ async def _lines(http: httpx.AsyncClient, url: str, body: dict, headers: dict,
         raise RelayFailed("unreachable") from e
 
 
-async def _openai_events(lines: AsyncIterator[str]) -> AsyncIterator[Piece | Usage]:
-    """The pieces and the usage in a chat completion's server-sent events; a
-    piece's reasoning is its delta's reasoning_content."""
+async def _openai_events(lines: AsyncIterator[str]) -> AsyncIterator[Place | Piece | Usage]:
+    """The places, the pieces and the usage in a chat completion's
+    server-sent events; a piece's reasoning is its delta's
+    reasoning_content."""
     async for line in lines:
+        if line.startswith(PLACE_LINE):
+            ahead = _count(_number(line[len(PLACE_LINE):]))
+            if ahead is not None:
+                yield Place(ahead)
+            continue
+        if line.startswith(ERROR_LINE):
+            error = _object(line[len(ERROR_LINE):])
+            status = error.get("status")
+            known = isinstance(status, int) and not isinstance(status, bool) and 400 <= status <= 599
+            raise RelayFailed(f"http_{status}" if known else "server_error", _detail(json.dumps(error)))
         if not line.startswith("data:"):
             continue
         data = line[len("data:"):].strip()
@@ -278,6 +309,14 @@ def _detail(text: str) -> str | None:
             text = error
     text = text.strip()
     return text[:DETAIL_LENGTH] or None
+
+
+def _number(text: str) -> int | None:
+    """TEXT as a whole number, None when it is not one."""
+    try:
+        return int(text.strip())
+    except ValueError:
+        return None
 
 
 def _count(value: Any) -> int | None:

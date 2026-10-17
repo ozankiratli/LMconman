@@ -12,11 +12,15 @@ image on the conversation's path is sent with each message, read from disk,
 to a model that reads images or is not known not to; a model known not to is
 sent the text alone, and refuses new images.
 
+A reply waits for its turn in its connection's line (lmconman/line.py), and
+then, when the server keeps a line of its own, in that one.
+
 The events a reply streams are "user", with the id of the person's message it
-answers, when the request added one; "delta" for each piece, with its
-"content" and "reasoning"; and at the end "done", with the reply's id, its
-state and its counts, or "failed", with its id and its error; or "error" with
-a refusal's key, if the reply could not be stored.
+answers, when the request added one; "queue" while it waits in a line, with
+the number of requests "ahead" of it, and 0 when its turn comes; "delta" for
+each piece, with its "content" and "reasoning"; and at the end "done", with
+the reply's id, its state and its counts, or "failed", with its id and its
+error; or "error" with a refusal's key, if the reply could not be stored.
 """
 
 import asyncio
@@ -142,16 +146,28 @@ async def reply(request: Request, token_hash: bytes, conversation_id: int, paren
 
     if user_id is not None:
         yield event("user", {"message_id": user_id})
+    ticket = request.app.state.lines.ticket(access["connection_id"], access["requests_at_a_time"])
     try:
-        api_key = keys.decrypt(config.encryption_key, access["api_key"]) if access["api_key"] else None
-        async with servers.client(getattr(request.app.state, "server_transport", None)) as http:
-            async for item in relay.stream(http, access, api_key, messages, output_limit):
-                if isinstance(item, relay.Piece):
-                    content.append(item.content)
-                    reasoning.append(item.reasoning)
-                    yield event("delta", {"content": item.content, "reasoning": item.reasoning})
-                else:
-                    usage = item
+        try:
+            api_key = keys.decrypt(config.encryption_key, access["api_key"]) if access["api_key"] else None
+            waited = False
+            async for ahead in ticket.places():
+                waited = True
+                yield event("queue", {"ahead": ahead})
+            if waited:
+                yield event("queue", {"ahead": 0})
+            async with servers.client(getattr(request.app.state, "server_transport", None)) as http:
+                async for item in relay.stream(http, access, api_key, messages, output_limit):
+                    if isinstance(item, relay.Place):
+                        yield event("queue", {"ahead": item.ahead})
+                    elif isinstance(item, relay.Piece):
+                        content.append(item.content)
+                        reasoning.append(item.reasoning)
+                        yield event("delta", {"content": item.content, "reasoning": item.reasoning})
+                    else:
+                        usage = item
+        finally:
+            ticket.leave()
     except keys.UndecryptableKey:
         state, error = "failed", "key_undecryptable"
     except relay.RelayFailed as e:

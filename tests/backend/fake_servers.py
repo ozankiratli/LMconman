@@ -2,7 +2,8 @@
 process through HTTPX's MockTransport; no request leaves it. Each answers as
 the reads in dev/READING-LOG.md describe its kind: Ollama (R-002, R-018,
 R-021), llama.cpp (R-003, R-019, R-022), and a plain OpenAI-compatible server
-(R-006). A made-up Nextcloud answers the token and profile requests of signing
+(R-006); one more keeps a line, and says a request's place in it as
+lmconman/relay.py describes. A made-up Nextcloud answers the token and profile requests of signing
 in, as the Nextcloud sign-in of Z's other project expects them answered
 (.claude/development-notes/the-backend.md, 2026-10-14).
 
@@ -125,6 +126,23 @@ class Halting(httpx.AsyncByteStream):
             yield b'data: {"choices": [{"delta": {"content": "' + piece.encode() + b'"}}]}\n\n'
         await self.gate.wait()
         yield b"data: [DONE]\n\n"
+
+
+class Queued(httpx.AsyncByteStream):
+    """A streamed reply from a server that keeps a line, in the place lines
+    lmconman/relay.py describes: each of PLACES as a line, the first at once
+    and each after WAIT seconds, then ENDING, the reply's events or an error
+    line."""
+
+    def __init__(self, places: list[int], wait: float, ending: bytes):
+        self.places, self.wait, self.ending = places, wait, ending
+
+    async def __aiter__(self):
+        for n, place in enumerate(self.places):
+            if n:
+                await asyncio.sleep(self.wait)
+            yield f": queue-place {place}\n\n".encode()
+        yield self.ending
 
 
 class FakeServers:
@@ -362,6 +380,24 @@ class FakeServers:
         if request.headers.get("authorization") != f"Bearer {KEY}":
             return httpx.Response(401, json={"error": {"message": "Incorrect API key provided"}})
         return self.openai(request)
+
+    # An OpenAI-compatible server that keeps a line, as LMconman's place lines
+    # say: its request for queued-model waits two places, then is answered;
+    # its request for refused-model waits one, then fails at its turn.
+    def queued(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [{"id": "queued-model", "object": "model"},
+                                                                        {"id": "refused-model", "object": "model"}]})
+        if request.url.path == "/v1/chat/completions":
+            if json.loads(request.content)["model"] == "refused-model":
+                error = {"status": 400, "error": {"message": "prompt is too long", "code": "context_length_exceeded"}}
+                stream = Queued([1, 0], 0, f": queue-error {json.dumps(error)}\n\n".encode())
+            else:
+                stream = Queued([2, 1, 0], 0, sse({"object": "chat.completion.chunk",
+                                                   "choices": [{"index": 0, "delta": {"content": "Your turn"},
+                                                                "finish_reason": "stop"}]}))
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
+        return httpx.Response(404)
 
     def down(self, request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)

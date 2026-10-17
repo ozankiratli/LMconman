@@ -99,7 +99,7 @@ class OwnConnectionsTest(unittest.IsolatedAsyncioTestCase):
         household = await self.added(self.alex, "admin", "router", "http://router.example.lan/v1")
         mine = await self.added(self.sam, "own", "pi", LLAMA)
         qwen = await self.model_of(self.sam, mine)
-        change = {"name": "x", "base_url": LLAMA, "connect_timeout": 5, "answer_timeout": 5}
+        change = {"name": "x", "base_url": LLAMA, "connect_timeout": 5, "answer_timeout": 5, "requests_at_a_time": None}
         for other in (self.kim, self.alex):
             for response in (await other.put(f"/api/connections/{mine}", json=change),
                              await other.put(f"/api/connections/{mine}/key", json={"api_key": None}),
@@ -121,7 +121,7 @@ class OwnConnectionsTest(unittest.IsolatedAsyncioTestCase):
         vision = await self.added(self.sam, "own", "vision", "http://vision.example.lan/v1")
         response = await self.sam.put(f"/api/connections/{mine}",
                                       json={"name": "desk", "base_url": LLAMA, "connect_timeout": 7,
-                                            "answer_timeout": 70})
+                                            "answer_timeout": 70, "requests_at_a_time": None})
         self.assertEqual(response.status_code, 200, response.text)
         found = await self.sam.post(f"/api/connections/{vision}/find-out", json={"guess": 4096})
         self.assertEqual(found.status_code, 200, found.text)
@@ -189,7 +189,8 @@ class OwnConnectionsTest(unittest.IsolatedAsyncioTestCase):
                            403, "own_servers_closed")
         self.assertRefused(await self.sam.put(f"/api/connections/{mine}",
                                               json={"name": "pi", "base_url": "http://elsewhere.example.lan/v1",
-                                                    "connect_timeout": 5, "answer_timeout": 5}),
+                                                    "connect_timeout": 5, "answer_timeout": 5,
+                                                    "requests_at_a_time": None}),
                            403, "own_servers_closed")
         self.assertEqual((await self.sam.post(f"/api/connections/{mine}/check")).status_code, 200)
         self.assertEqual((await self.chat(self.sam, qwen)).status_code, 200)

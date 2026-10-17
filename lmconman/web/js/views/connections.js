@@ -94,10 +94,14 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
     connect.input.value = String(connection?.connect_timeout ?? defaults.connect_timeout);
     const answer = field("Answer timeout, seconds", { type: "number", min: "1", step: "1" });
     answer.input.value = String(connection?.answer_timeout ?? defaults.answer_timeout);
+    const atATime = field("Requests at a time", { type: "number", min: "1", step: "1" },
+      "Empty sends every request as it comes. A number lets that many through at once; the rest wait their turn, in the order they came.");
+    atATime.input.value = connection?.requests_at_a_time == null ? "" : String(connection.requests_at_a_time);
     const result = h("div", { class: "check-result", "aria-live": "polite" });
     const values = () => ({
       name: name.input.value.trim(), base_url: url.input.value.trim(), protocol: protocol.value || null,
       connect_timeout: Number(connect.input.value), answer_timeout: Number(answer.input.value),
+      requests_at_a_time: atATime.input.value.trim() === "" ? null : Number(atATime.input.value),
     });
 
     const check = h("button", {
@@ -170,6 +174,7 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
       h("div", { class: "field" }, h("label", { for: `${id}-protocol` }, "Protocol"), protocol),
       key.el, forget,
       h("div", { class: "fields-row fields-row-even" }, connect.el, answer.el),
+      atATime.el,
       inner.el, result, actions(check, save, remove, note.el));
   }
 

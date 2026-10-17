@@ -35,9 +35,13 @@ refused records nothing. Its outcome gives the window and the number of tries.
 A further test, whether a model describes audio, sending it the spoken text in
 a chat message, runs only while DESCRIBING is True, and what it finds is not
 recorded.
+
+Each test, and each try of a search, waits for its own turn in the
+connection's line (lmconman/line.py).
 """
 
 import base64
+import contextlib
 import difflib
 import random
 import re
@@ -228,11 +232,12 @@ async def describes(http: httpx.AsyncClient, target: dict, api_key: str | None) 
 
 
 async def window(http: httpx.AsyncClient, target: dict, api_key: str | None,
-                 guess: int) -> tuple[str | None, int | None, int]:
+                 guess: int, turn=contextlib.nullcontext) -> tuple[str | None, int | None, int]:
     """None when the search the module describes, from GUESS, finds the window
     of the model TARGET describes; otherwise the failure that ended it, the
     last client error when a try of one token was refused, or window_unbounded
-    when WINDOW_CEILING was taken. Then the window, and the number of tries."""
+    when WINDOW_CEILING was taken. Then the window, and the number of tries.
+    Each try is sent within TURN(), an async context manager."""
     tried, counts, refused = 0, {}, None
 
     async def taken(length: int) -> bool:
@@ -240,9 +245,11 @@ async def window(http: httpx.AsyncClient, target: dict, api_key: str | None,
         tried += 1
         count = None
         try:
-            async for item in relay.stream(http, target, api_key, [{"role": "user", "content": filler(length)}], 1):
-                if isinstance(item, relay.Usage):
-                    count = item.prompt_tokens
+            async with turn():
+                async for item in relay.stream(http, target, api_key, [{"role": "user", "content": filler(length)}],
+                                               1):
+                    if isinstance(item, relay.Usage):
+                        count = item.prompt_tokens
         except relay.RelayFailed as e:
             if not e.key.startswith("http_4"):
                 raise
@@ -321,6 +328,9 @@ async def find_out_connection(connection_id: int, request: Request, body: FindOu
 
     outcomes = []
 
+    def turn():
+        return request.app.state.lines.turn(connection_id, access["requests_at_a_time"])
+
     def report(model: dict, name: str, failure: str | None, **values) -> None:
         outcomes.append({"model_id": model["model_id"], "name": model["name"], "test": name,
                          "succeeded": failure is None, "answer": failure, "accuracy": None, "window": None,
@@ -341,7 +351,8 @@ async def find_out_connection(connection_id: int, request: Request, body: FindOu
             for name, test in tests:
                 if name in ("images", "describes") and "chat" in failed:
                     continue
-                failure, measured = await test(http, target, api_key)
+                async with turn():
+                    failure, measured = await test(http, target, api_key)
                 if name in found:
                     found[name] = verdict(failure)
                 if failure is not None:
@@ -356,7 +367,7 @@ async def find_out_connection(connection_id: int, request: Request, body: FindOu
             for model in await call(conn, "connection_models", token_hash, connection_id):
                 if (model["model_id"] in chosen and model["present"] and unknown(model, "context", again)
                         and known(model, "chat") is True):
-                    failure, found_window, tries = await window(http, target_of(model), api_key, body.guess)
+                    failure, found_window, tries = await window(http, target_of(model), api_key, body.guess, turn)
                     report(model, "context", failure, window=found_window, tries=tries)
                     if found_window is not None:
                         await call(conn, "record_tests", token_hash, model["model_id"], None, None, None,

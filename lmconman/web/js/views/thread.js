@@ -66,17 +66,19 @@ export function replyMessage(message, { onRegenerate, onRetry, onExport }) {
     ]);
 }
 
-// A reply as it streams from the model NAME: add() takes each piece of its
-// text and reasoning, and the reply is drawn again once per frame, after
-// which ON_DRAW is called.
+// A reply as it streams from the model NAME: place() takes the number of
+// requests ahead of it in a line, shown in place of the line being written
+// until it is 0; add() takes each piece of its text and reasoning, and the
+// reply is drawn again once per frame, after which ON_DRAW is called.
 export function liveReply(name, onDraw) {
   const summary = h("summary");
   const thought = h("div", { class: "reasoning-text" });
   const reasoning = h("details", { class: "reasoning", hidden: true }, summary, thought);
   const body = h("div", { class: "reply-body" });
   const placeholder = writing();
+  const inLine = h("p", { class: "quiet in-line", role: "status", hidden: true });
   const el = h("article", { class: "message reply live", "aria-label": `Reply from ${name || "the model"}`, "aria-busy": "true" },
-    modelName(name), reasoning, body, placeholder);
+    modelName(name), reasoning, body, placeholder, inLine);
   let content = "";
   let reasoningText = "";
   let drawing = false;
@@ -97,6 +99,12 @@ export function liveReply(name, onDraw) {
 
   return {
     el,
+    place(ahead) {
+      inLine.textContent = `In line, ${ahead} ahead`;
+      inLine.hidden = ahead === 0;
+      placeholder.hidden = ahead > 0;
+      onDraw();
+    },
     add(piece, reasoningPiece) {
       content += piece || "";
       reasoningText += reasoningPiece || "";

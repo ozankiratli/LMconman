@@ -81,6 +81,7 @@ class NewConnection(BaseModel):
     api_key: str | None = None
     connect_timeout: int = servers.CONNECT_TIMEOUT
     answer_timeout: int = servers.ANSWER_TIMEOUT
+    requests_at_a_time: int | None = None
 
 
 class ConnectionChange(BaseModel):
@@ -89,6 +90,7 @@ class ConnectionChange(BaseModel):
     protocol: str | None = None
     connect_timeout: int
     answer_timeout: int
+    requests_at_a_time: int | None
 
 
 class TryConnection(BaseModel):
@@ -153,10 +155,12 @@ async def own_connection_defaults(token_hash: bytes = Depends(sessions.current),
 async def created(function: str, body: NewConnection, request: Request, token_hash: bytes, conn) -> dict:
     """Adds a connection by the database function FUNCTION, its key
     encrypted, with its fingerprint. A protocol of null is detected at its
-    check; timeouts not given are the defaults."""
+    check; timeouts not given are the defaults, and requests at a time not
+    given, as many as come."""
     key, fingerprint = stored_key(request.app.state.config, body.api_key)
     connection_id = (await call(conn, function, token_hash, body.name, body.base_url, body.protocol, key, fingerprint,
-                                body.connect_timeout, body.answer_timeout))[0][function]
+                                body.connect_timeout, body.answer_timeout,
+                                body.requests_at_a_time))[0][function]
     return {"connection_id": connection_id}
 
 
@@ -265,9 +269,10 @@ async def admin_delete_member_connection(connection_id: int, token_hash: bytes =
 @router.put("/connections/{connection_id}")
 async def update_connection(connection_id: int, body: ConnectionChange,
                             token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
-    """Changes a connection's name, base URL, protocol and timeouts."""
+    """Changes a connection's name, base URL, protocol, timeouts and requests
+    at a time."""
     await call(conn, "update_connection", token_hash, connection_id, body.name, body.base_url,
-               body.protocol, body.connect_timeout, body.answer_timeout)
+               body.protocol, body.connect_timeout, body.answer_timeout, body.requests_at_a_time)
     return {"connection_id": connection_id}
 
 

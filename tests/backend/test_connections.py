@@ -278,19 +278,25 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         await self.alex.post(f"/api/connections/{llama}/check")
         response = await self.alex.put(f"/api/connections/{llama}",
                                        json={"name": "pi 5", "base_url": "http://llama.example.lan:8080/v1",
-                                             "connect_timeout": 90, "answer_timeout": 600})
+                                             "connect_timeout": 90, "answer_timeout": 600, "requests_at_a_time": 2})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual((await self.sam.get("/api/models")).json()[0]["connection_name"], "pi 5")
         listed = (await self.alex.get("/api/admin/connections")).json()[0]
-        self.assertEqual((listed["connect_timeout"], listed["answer_timeout"]), (90, 600))
+        self.assertEqual((listed["connect_timeout"], listed["answer_timeout"], listed["requests_at_a_time"]),
+                         (90, 600, 2))
         self.assertRefused(await self.alex.put(f"/api/connections/{llama}",
                                                json={"name": "pi 5", "base_url": "http://x.example.lan",
                                                      "protocol": "vllm", "connect_timeout": 90,
-                                                     "answer_timeout": 600}), 400, "protocol_invalid")
+                                                     "answer_timeout": 600, "requests_at_a_time": None}),
+                           400, "protocol_invalid")
+        self.assertRefused(await self.alex.put(f"/api/connections/{llama}",
+                                               json={"name": "pi 5", "base_url": "http://llama.example.lan:8080/v1",
+                                                     "connect_timeout": 90, "answer_timeout": 600,
+                                                     "requests_at_a_time": 0}), 400, "requests_at_a_time_invalid")
         response = await self.alex.put(f"/api/connections/{llama}",
                                        json={"name": "pi 5", "base_url": "http://llama.example.lan:8080/v1"})
         self.assertRefused(response, 400, "request_invalid")
-        self.assertEqual(response.json()["fields"], ["answer_timeout", "connect_timeout"])
+        self.assertEqual(response.json()["fields"], ["answer_timeout", "connect_timeout", "requests_at_a_time"])
         self.assertRefused(await self.alex.post("/api/admin/connections",
                                                 json={"name": "pi 5", "base_url": "http://y.example.lan"}),
                            409, "name_taken")

@@ -571,7 +571,8 @@ export async function chat(app, allModels) {
           added = true;
           images.clear(true);
           refreshList();
-        } else if (event.event === "delta") reply.live.add(event.data.content, event.data.reasoning);
+        } else if (event.event === "queue") reply.live.place(event.data.ahead);
+        else if (event.event === "delta") reply.live.add(event.data.content, event.data.reasoning);
         else if (event.event === "failed") outcome = "failed";
         else if (event.event === "done") outcome = "done";
         else if (event.event === "error") outcome = new ApiError(500, event.data);
