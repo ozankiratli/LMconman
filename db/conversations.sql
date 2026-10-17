@@ -586,3 +586,205 @@ BEGIN
 END
 $$;
 GRANT EXECUTE ON FUNCTION delete_file(bytea, bigint) TO :"app_user";
+
+
+-- Export and import -------------------------------------------------------------
+
+-- The conversation P_CONVERSATION as an export holds it: its title, times,
+-- system prompt and output limit; its model by its name and its connection's,
+-- or null; its leaf; and its messages in the order they were added, every
+-- version, or only P_MESSAGE_IDS when given, the leaf then the last of them.
+-- Each message has its id, its parent's id, null when the parent is left out,
+-- its role, content, reasoning, model's and connection's names, counts,
+-- state, error and time, and its images in order, each with its path in the
+-- account's folder, its name and its type.
+CREATE FUNCTION _exported(p_conversation conversations, p_message_ids bigint[]) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT jsonb_build_object(
+    'title', p_conversation.title,
+    'created_at', p_conversation.created_at,
+    'updated_at', p_conversation.updated_at,
+    'system_prompt', p_conversation.system_prompt,
+    'output_limit', p_conversation.output_limit,
+    'model', (SELECT jsonb_build_object('name', m.name, 'connection', c.name)
+              FROM models m JOIN connections c ON c.connection_id = m.connection_id
+              WHERE m.model_id = p_conversation.model_id),
+    'leaf', CASE WHEN p_message_ids IS NULL THEN p_conversation.leaf_id
+                 ELSE p_message_ids[array_upper(p_message_ids, 1)] END,
+    'messages', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+               'id', m.message_id,
+               'parent', CASE WHEN p_message_ids IS NULL OR m.parent_id = ANY (p_message_ids) THEN m.parent_id END,
+               'role', m.role, 'content', m.content, 'reasoning', m.reasoning,
+               'model', m.model_name, 'connection', m.connection_name,
+               'prompt_tokens', m.prompt_tokens, 'completion_tokens', m.completion_tokens,
+               'state', m.state, 'error', m.error, 'created_at', m.created_at,
+               'images', (SELECT coalesce(jsonb_agg(jsonb_build_object('path', f.path, 'name', f.name,
+                                                                       'mime_type', f.mime_type)
+                                                    ORDER BY mf.position), '[]'::jsonb)
+                          FROM message_files mf JOIN files f ON f.file_id = mf.file_id
+                          WHERE mf.message_id = m.message_id AND f.kind = 'image'))
+             ORDER BY m.message_id)
+      FROM messages m
+      WHERE m.conversation_id = p_conversation.conversation_id
+        AND (p_message_ids IS NULL OR m.message_id = ANY (p_message_ids))), '[]'::jsonb))
+$$;
+
+-- One's own conversations as an export holds them, as _exported gives each:
+-- those P_CONVERSATION_IDS names, or every one when it is NULL, the most
+-- recently changed first. Refuses an id that is not one of one's own.
+CREATE FUNCTION export_conversations(p_token_hash bytea, p_conversation_ids bigint[])
+RETURNS TABLE (conversation jsonb)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+  v_id bigint;
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  FOREACH v_id IN ARRAY coalesce(p_conversation_ids, '{}') LOOP
+    PERFORM _own_conversation(v_me.account_id, v_id);
+  END LOOP;
+  RETURN QUERY
+    SELECT _exported(c, NULL) FROM conversations c
+    WHERE c.account_id = v_me.account_id
+      AND (p_conversation_ids IS NULL OR c.conversation_id = ANY (p_conversation_ids))
+    ORDER BY c.updated_at DESC, c.conversation_id DESC;
+END
+$$;
+GRANT EXECUTE ON FUNCTION export_conversations(bytea, bigint[]) TO :"app_user";
+
+-- One message of one's own conversations, as an export holds a conversation,
+-- as _exported gives it: the message, after the person's message it answers
+-- when it is a reply. Refuses a message not in one of one's own.
+CREATE FUNCTION export_message(p_token_hash bytea, p_message_id bigint) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+  v_message messages;
+  v_conversation conversations;
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  SELECT m.* INTO v_message FROM messages m JOIN conversations c ON c.conversation_id = m.conversation_id
+    WHERE m.message_id = p_message_id AND c.account_id = v_me.account_id;
+  IF NOT FOUND THEN
+    PERFORM _refuse('no_such_message');
+  END IF;
+  SELECT * INTO v_conversation FROM conversations c WHERE c.conversation_id = v_message.conversation_id;
+  RETURN _exported(v_conversation, CASE WHEN v_message.role = 'assistant'
+                                        THEN ARRAY[v_message.parent_id, v_message.message_id]
+                                        ELSE ARRAY[v_message.message_id] END);
+END
+$$;
+GRANT EXECUTE ON FUNCTION export_message(bytea, bigint) TO :"app_user";
+
+-- Imports conversations: P_CONVERSATIONS is a JSON array of them as an export
+-- holds them, each image given as the file the backend has written into one's
+-- own folder, its path, name, type and size. Each becomes one of one's own
+-- conversations with its times; its messages keep theirs, their tree, their
+-- names of model and connection, and no model; the conversation takes the
+-- model one may use whose name and connection's name are its own, the
+-- household's first, or none. All of them or none: refuses them as
+-- import_invalid when one is not an array of objects, a message's id comes
+-- twice, its parent is not an earlier message of its conversation, the leaf
+-- is not one of them, or a value is not of its kind; and otherwise as the
+-- first rule broken. Returns the new conversations' ids, in order.
+CREATE FUNCTION import_conversations(p_token_hash bytea, p_conversations jsonb) RETURNS bigint[]
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+  v_item jsonb;
+  v_message jsonb;
+  v_image jsonb;
+  v_position bigint;
+  v_conversation_id bigint;
+  v_message_id bigint;
+  v_file_id bigint;
+  v_parent bigint;
+  v_ids jsonb;
+  v_leaf bigint;
+  v_result bigint[] := '{}';
+  v_constraint text;
+  v_column text;
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  IF jsonb_typeof(p_conversations) IS DISTINCT FROM 'array' THEN
+    PERFORM _refuse('import_invalid');
+  END IF;
+  BEGIN
+    FOR v_item IN SELECT value FROM jsonb_array_elements(p_conversations) LOOP
+      IF jsonb_typeof(v_item) <> 'object' OR jsonb_typeof(coalesce(v_item->'messages', '[]')) <> 'array' THEN
+        PERFORM _refuse('import_invalid');
+      END IF;
+      INSERT INTO conversations (account_id, title, system_prompt, output_limit, model_id, created_at, updated_at)
+        VALUES (v_me.account_id, coalesce(v_item->>'title', ''), coalesce(v_item->>'system_prompt', ''),
+                (v_item->>'output_limit')::integer,
+                (SELECT u.model_id FROM models(p_token_hash) u
+                 WHERE u.name = v_item->'model'->>'name' AND u.connection_name = v_item->'model'->>'connection'
+                 ORDER BY u.own LIMIT 1),
+                (v_item->>'created_at')::timestamptz,
+                coalesce((v_item->>'updated_at')::timestamptz, (v_item->>'created_at')::timestamptz))
+        RETURNING conversation_id INTO v_conversation_id;
+      v_ids := '{}'::jsonb;
+      v_message_id := NULL;
+      FOR v_message IN SELECT value FROM jsonb_array_elements(coalesce(v_item->'messages', '[]')) LOOP
+        IF jsonb_typeof(v_message) <> 'object' OR v_message->>'id' IS NULL OR v_ids ? (v_message->>'id')
+           OR jsonb_typeof(coalesce(v_message->'images', '[]')) <> 'array' THEN
+          PERFORM _refuse('import_invalid');
+        END IF;
+        v_parent := NULL;
+        IF coalesce(jsonb_typeof(v_message->'parent'), 'null') <> 'null' THEN
+          IF NOT v_ids ? (v_message->>'parent') THEN
+            PERFORM _refuse('import_invalid');
+          END IF;
+          v_parent := (v_ids->>(v_message->>'parent'))::bigint;
+        END IF;
+        IF v_parent IS NULL AND v_message->>'role' = 'assistant'
+           OR v_parent IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM messages m
+             WHERE m.message_id = v_parent AND m.role = CASE v_message->>'role' WHEN 'user' THEN 'assistant' ELSE 'user' END) THEN
+          PERFORM _refuse('parent_invalid');
+        END IF;
+        INSERT INTO messages (conversation_id, parent_id, role, content, reasoning, model_name, connection_name,
+                              prompt_tokens, completion_tokens, state, error, created_at)
+          VALUES (v_conversation_id, v_parent, v_message->>'role', coalesce(v_message->>'content', ''),
+                  v_message->>'reasoning', v_message->>'model', v_message->>'connection',
+                  (v_message->>'prompt_tokens')::integer, (v_message->>'completion_tokens')::integer,
+                  coalesce(v_message->>'state', 'complete'), v_message->>'error',
+                  (v_message->>'created_at')::timestamptz)
+          RETURNING message_id INTO v_message_id;
+        v_ids := v_ids || jsonb_build_object(v_message->>'id', v_message_id);
+        FOR v_image, v_position IN
+          SELECT value, ordinality FROM jsonb_array_elements(coalesce(v_message->'images', '[]')) WITH ORDINALITY
+        LOOP
+          INSERT INTO files (account_id, kind, path, name, size, mime_type)
+            VALUES (v_me.account_id, 'image', v_image->>'path', btrim(v_image->>'name'), (v_image->>'size')::bigint,
+                    v_image->>'mime_type')
+            RETURNING file_id INTO v_file_id;
+          INSERT INTO message_files (message_id, file_id, position) VALUES (v_message_id, v_file_id, v_position);
+        END LOOP;
+      END LOOP;
+      v_leaf := v_message_id;
+      IF coalesce(jsonb_typeof(v_item->'leaf'), 'null') <> 'null' THEN
+        IF NOT v_ids ? (v_item->>'leaf') THEN
+          PERFORM _refuse('import_invalid');
+        END IF;
+        v_leaf := (v_ids->>(v_item->>'leaf'))::bigint;
+      END IF;
+      UPDATE conversations c SET leaf_id = v_leaf WHERE c.conversation_id = v_conversation_id;
+      v_result := v_result || v_conversation_id;
+    END LOOP;
+  EXCEPTION
+    WHEN unique_violation OR check_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      PERFORM _refuse(v_constraint);
+    WHEN not_null_violation THEN
+      GET STACKED DIAGNOSTICS v_column = COLUMN_NAME;
+      PERFORM _refuse(v_column || '_invalid');
+    WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format
+         OR datetime_field_overflow THEN
+      PERFORM _refuse('import_invalid');
+  END;
+  RETURN v_result;
+END
+$$;
+GRANT EXECUTE ON FUNCTION import_conversations(bytea, jsonb) TO :"app_user";

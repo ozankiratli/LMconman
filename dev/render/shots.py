@@ -6,7 +6,8 @@
 
 With --flows, it takes no screenshots, and goes through signing in, out and
 up, a first password, and the chat: sending, regenerating, editing, stopping,
-retrying, the settings, renaming and deleting, images and speech; then
+retrying, the settings, renaming, exporting, deleting and importing, images
+and speech; then
 signing in through Nextcloud, the light and dark button, profile settings and
 administration, by the page's own controls, printing each step that passed
 and stopping at the first that fails.
@@ -44,7 +45,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from html import escape, unescape
 from urllib.parse import urlencode
@@ -192,7 +193,9 @@ class ShotServers(FakeServers):
 
 class Chromium:
     """A headless Chromium, driven over its DevTools pipe: fd 3 takes its
-    commands, fd 4 gives its answers and events, each JSON ended by a NUL."""
+    commands, fd 4 gives its answers and events, each JSON ended by a NUL. It
+    says it has a mouse, which headless Chromium otherwise does not, and
+    Page.size makes a phone's size a touch screen."""
 
     def __init__(self, profile: Path):
         commands_read, self.commands = os.pipe()
@@ -206,6 +209,7 @@ class Chromium:
         binary = shutil.which("chromium") or shutil.which("chromium-browser")
         self.process = subprocess.Popen(
             [binary, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={profile}",
+             "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
              "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-gpu",
              "--hide-scrollbars", "--mute-audio", "--use-fake-device-for-media-stream",
              "--use-fake-ui-for-media-stream", "about:blank"],
@@ -268,8 +272,19 @@ class Page:
         return self.chromium.send(method, params, self.session)
 
     def size(self, width: int, height: int, mobile: bool):
+        """The tab at WIDTH by HEIGHT; with MOBILE, a phone's screen, touched
+        rather than pointed at."""
         self.send("Emulation.setDeviceMetricsOverride",
                   {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile})
+        self.send("Emulation.setTouchEmulationEnabled", {"enabled": mobile, "maxTouchPoints": 5} if mobile else {"enabled": False})
+
+    def point(self, selector: str):
+        """Moves the mouse to the middle of the first element SELECTOR finds,
+        or, with None, to the window's top left corner."""
+        x, y = (0, 0) if selector is None else self.evaluate(
+            f'(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();'
+            ' return [r.x + r.width / 2, r.y + r.height / 2]; })()')
+        self.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
 
     def prefer(self, scheme: str):
         self.send("Emulation.setEmulatedMedia", {"features": [
@@ -306,6 +321,13 @@ class Page:
 
     def shot(self, path: Path):
         path.write_bytes(base64.b64decode(self.send("Page.captureScreenshot", {"format": "png"})["data"]))
+
+    def save_downloads(self, folder: Path):
+        """Saves what the page downloads into FOLDER, emptied first, under the
+        names the page gives."""
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        self.chromium.send("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(folder)})
 
     def choose_files(self, selector: str, paths: list[Path]):
         """Chooses PATHS in the file input SELECTOR finds, as a person would,
@@ -540,15 +562,20 @@ SAID = 'document.querySelector(".main > [role=status]").textContent'
 
 def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict, files: dict, name,
                  mobile: bool) -> None:
-    """The chat's screens, each a PNG at NAME(screen): a conversation, with its
-    reasoning unfolded, and with its last message being edited, and the list
-    as a drawer on a phone; the model picker open; the settings; deleting; a
-    failed reply; a new conversation; a reply waiting for its first word, and
+    """The chat's screens, each a PNG at NAME(screen): a conversation, with a
+    row of the list pointed at on a desktop, with its reasoning unfolded, and
+    with its last message being edited, and the list as a drawer on a phone; the model picker open; the settings; deleting;
+    exporting; a failed reply; a new conversation; a reply waiting for its first word, and
     halfway; a message with an image, and two images being attached; the
     microphone recording; and Transcribe, before and after, with FILES."""
     page.open(f"#/chat/{ids['coast']}")
     page.wait_for('!document.querySelector(".meter").hidden')
     page.shot(name("chat-thread"))
+    if not mobile:
+        page.point(".entry:not(.open)")
+        page.wait_for('getComputedStyle(document.querySelector(".entry:not(.open) .entry-actions")).opacity === "1"')
+        page.shot(name("chat-hover"))
+        page.point(None)
     page.evaluate('document.querySelector(".reasoning summary").click();'
                   ' document.querySelector(".reasoning").scrollIntoView()')
     page.shot(name("chat-reasoning"))
@@ -572,6 +599,10 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
     page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')
     page.shot(name("chat-delete"))
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    page.evaluate('document.querySelector(".entry.open [aria-label^=Export]").click()')
+    page.wait_for('document.querySelector("dialog[open] input[value=json]") !== null')
+    page.shot(name("chat-export"))
     page.evaluate('document.querySelector("dialog[open]").close()')
     page.open(f"#/chat/{ids['failed']}")
     page.shot(name("chat-failed"))
@@ -954,7 +985,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.open("#/chat")
     page.wait_for('document.querySelector(".picker-button") !== null')
     foot = page.evaluate('[...document.querySelector(".sidebar-foot").childNodes].map((n) => n.textContent)')
-    assert foot == ["Transcribe", "jamie"], foot
+    assert foot == ["jamie"], foot
     page.evaluate('document.querySelector(".picker-button").click()')
     groups =page.evaluate('[...document.querySelectorAll(".picker-group")].map((g) => [g.getAttribute("aria-label"),'
                            ' [...g.querySelectorAll(".picker-option-name")].map((o) => o.textContent)])')
@@ -1000,7 +1031,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.wait_for(f'{dialog} !== null')
     page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
     eventually(lambda: alex.get("/api/me").json()["role"] == "member", "alex a member")
-    page.wait_for('![...document.querySelectorAll(".foot-link")].some((l) => l.textContent === "Administration")')
+    page.wait_for('![...document.querySelectorAll(".side-link")].some((l) => l.textContent === "Administration")')
     page.open("#/admin/users")
     page.wait_for('location.hash === "#/profile"')
     yield "with another admin, giving up admin is confirmed and done; administration then opens profile settings"
@@ -1045,7 +1076,8 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
 
 def settings_screens(page: Page, name) -> None:
     """Profile settings' and administration's screens, each a PNG at
-    NAME(screen): profile settings' Account tab, at its top and its end;
+    NAME(screen): profile settings' Account tab, at its top, at Your chats
+    and at its end;
     deleting one's account, before and after its username is typed; giving up
     admin as the only admin; their Model servers tab; the users, at their top and at the
     accounts; resetting a password; the connections, with the first chosen,
@@ -1060,6 +1092,10 @@ def settings_screens(page: Page, name) -> None:
     button = '(text) => [...document.querySelectorAll(".settings button")].find((b) => b.textContent === text).click()'
     page.open("#/profile")
     page.shot(name("profile"))
+    page.evaluate('[...document.querySelectorAll(".settings-section h2")].find((t) => t.textContent === "Your chats")'
+                  '.parentElement.scrollIntoView({ block: "center" })')
+    page.evaluate(drawn)
+    page.shot(name("profile-chats"))
     page.evaluate(to_end)
     page.evaluate(drawn)
     page.shot(name("profile-end"))
@@ -1236,10 +1272,11 @@ def nextcloud_screens(page: Page, servers: ShotServers, cookie: str, back_as: st
     page.cookie(cookie, back_as)
 
 
-def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict) -> Iterator[str]:
+def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict, downloads: Path) -> Iterator[str]:
     """Goes through the chat by the page's own controls, as a person would,
-    with FILES to choose, checking each step against what the backend stored,
-    and gives each step as it passes. A step that fails raises."""
+    with FILES to choose and what it downloads saved into DOWNLOADS, checking
+    each step against what the backend stored, and gives each step as it
+    passes. A step that fails raises."""
     qwen = QWEN
 
     def reply(script: str) -> str:
@@ -1336,6 +1373,38 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert alex.get(f"/api/conversations/{opened}").json()["title"] == "Greetings"
     yield "Rename in the list changes the title"
 
+    def saved(name: str) -> bytes:
+        eventually(lambda: (downloads / name).exists(), f"{name} downloaded")
+        return (downloads / name).read_bytes()
+
+    def export(opener: str, format_: str) -> None:
+        page.evaluate(f'{opener}.click()')
+        page.wait_for('document.querySelector("dialog[open] input[value=json]") !== null')
+        page.evaluate(f'document.querySelector("dialog[open] input[value={format_}]").click();'
+                      ' document.querySelector("dialog[open] .button-main").click()')
+        page.wait_for('document.querySelector("dialog[open]") === null')
+
+    page.save_downloads(downloads)
+    row = 'document.querySelector(".entry.open [aria-label^=Export]")'
+    export(row, "json")
+    whole = json.loads(saved("greetings.json"))
+    stored = alex.get(f"/api/conversations/{opened}/export").json()
+    assert (whole["format"], whole["version"], whole["conversations"]) == (
+        "lmconman-conversations", 1, stored["conversations"]), whole
+    states = [m["state"] for m in whole["conversations"][0]["messages"]]
+    assert (states.count("stopped"), states.count("failed")) == (1, 1), states
+    export(row, "markdown")
+    text = saved("greetings.md").decode()
+    assert text.startswith("# Greetings\n\n**You**, ") and "*Stopped.*" in text and "failed" not in text, text
+    yield "Export in the list downloads the conversation as JSON, every version in it, or as Markdown, the path shown"
+
+    last = path()[-1]
+    export('[...document.querySelectorAll(".reply [aria-label=Export]")].pop()', "json")
+    pair = json.loads(saved(f"greetings-message-{last['message_id']}.json"))["conversations"][0]["messages"]
+    assert [(m["id"], m["parent"], m["role"]) for m in pair] == [
+        (last["parent_id"], None, "user"), (last["message_id"], last["parent_id"], "assistant")], pair
+    yield "Export under a reply downloads it with the message it answers"
+
     page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
     page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')
     focused = page.evaluate('document.activeElement.textContent')
@@ -1346,14 +1415,37 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert gone.status_code >= 400 and gone.json()["error"] == "no_such_conversation", gone.text
     yield "Delete asks first, with Cancel holding the focus, and the conversation goes"
 
+    page.open("#/profile")
+    page.choose_files(".settings input[type=file]", [downloads / "greetings.json"])
+    page.wait_for('[...document.querySelectorAll(".note")].some((n) => n.textContent === "Imported 1 conversation.")')
+    def shape(messages: list[dict]) -> list[dict]:
+        at = {m["id"]: n for n, m in enumerate(messages)}
+        return [{**m, "id": at[m["id"]], "parent": at.get(m["parent"])} for m in messages]
+
+    [back] = [c for c in alex.get("/api/conversations").json() if c["title"] == "Greetings"]
+    copy = alex.get(f"/api/conversations/{back['conversation_id']}/export").json()["conversations"]
+    assert shape(copy[0]["messages"]) == shape(whole["conversations"][0]["messages"]), copy
+    assert page.evaluate('[...document.querySelectorAll(".entry-link")].map((a) => a.textContent).includes("Greetings")')
+    scrolls = page.evaluate('[document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight,'
+                            ' document.querySelector(".settings").scrollHeight > document.querySelector(".settings").clientHeight]')
+    assert scrolls == [0, True], scrolls
+    yield ("the conversation deleted comes back from its JSON in profile settings, every message as it was, and is"
+           " listed; the settings scroll, and the page itself does not")
+
+    count = len(alex.get("/api/conversations").json())
+    page.choose_files(".settings input[type=file]", [downloads / "greetings.md"])
+    page.wait_for('document.querySelector(".settings .band") !== null')
+    assert page.evaluate('document.querySelector(".settings .band").textContent') == \
+        "That file is not one LMconman exported as JSON, or it was changed after."
+    assert len(alex.get("/api/conversations").json()) == count
+    page.evaluate('[...document.querySelectorAll(".settings button")].find((b) => b.textContent === "Export as JSON").click()')
+    everything = json.loads(saved(f"lmconman-conversations-{datetime.now(timezone.utc):%Y-%m-%d}.json"))
+    assert len(everything["conversations"]) == count, everything
+    page.open("#/chat")
+    yield "a file not exported as JSON is refused and adds nothing; Export as JSON downloads every conversation"
+
     def stored_files() -> list[dict]:
         return alex.get("/api/files").json()
-
-    def eventually(check, what: str):
-        deadline = time.monotonic() + 5
-        while not check():
-            assert time.monotonic() < deadline, what
-            time.sleep(0.05)
 
     def band() -> str:
         return page.evaluate('document.querySelector(".composer .band, .transcribe .band").textContent')
@@ -1438,6 +1530,33 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
         == ["closed", None]
     yield "the logo goes home, to a new chat, and closes the drawer"
 
+    opacities = '[...document.querySelectorAll(".entry")].map((e) => getComputedStyle(e.querySelector(".entry-actions")).opacity)'
+    newest = alex.get("/api/conversations").json()[0]["conversation_id"]
+    page.point(None)
+    page.open(f"#/chat/{newest}")
+    shown = page.evaluate(f'[{opacities}, [...document.querySelectorAll(".entry")].every((e) =>'
+                          ' e.querySelector(".entry-link").getBoundingClientRect().width === e.getBoundingClientRect().width)]')
+    assert set(shown[0]) == {"0"} and shown[1] is True, shown
+    page.point(".entry:not(.open)")
+    page.wait_for(f'{opacities}.filter((o) => o === "1").length === 1')
+    assert page.evaluate('getComputedStyle(document.querySelector(".entry:not(.open) .entry-actions")).opacity') == "1"
+    page.point(None)
+    page.size(390, 844, True)
+    page.open(f"#/chat/{newest}")
+    touched = page.evaluate(f'[{opacities}, [...document.querySelectorAll(".entry")].map((e) => e.classList.contains("open"))]')
+    assert [o == "1" for o in touched[0]] == touched[1] and touched[1].count(True) == 1, touched
+    page.size(1280, 800, False)
+    page.open("#/chat")
+    link = 'document.querySelector(".new-chat").nextElementSibling'
+    assert page.evaluate(f'{link}.textContent') == "Transcribe"
+    page.evaluate(f'{link}.click()')
+    page.wait_for(f'location.hash === "#/transcribe" && document.querySelector(".transcribe") !== null'
+                  f' && {link}.getAttribute("aria-current") === "page"')
+    page.evaluate('document.querySelector(".new-chat").click()')
+    page.wait_for(f'location.hash === "#/chat" && {link}.getAttribute("aria-current") === null')
+    yield ("the list's buttons are hidden, the open row's too, a title its row's width, and show over a row pointed at;"
+           " on a touch screen the open row's show; Transcribe, under New chat, opens its screen and is marked")
+
 
 def main(out: Path, only_flows: bool = False) -> None:
     out.mkdir(parents=True, exist_ok=True)
@@ -1469,7 +1588,7 @@ def main(out: Path, only_flows: bool = False) -> None:
                 print("passed:", step)
             setup_chat(alex, odd=True)
             page.cookie(cookie, alex.cookies[cookie])
-            for step in chat_flows(page, alex, servers, files):
+            for step in chat_flows(page, alex, servers, files, out / "downloads"):
                 print("passed:", step)
             for step in nextcloud_flows(page, cookie, servers):
                 print("passed:", step)

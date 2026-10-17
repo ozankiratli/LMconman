@@ -19,6 +19,8 @@ const WORDS = {
   no_such_model: "That model is not listed any more. Choose another above.",
   model_unavailable: "That model is not available any more. Choose another above.",
   no_such_conversation: "That conversation is not there any more.",
+  no_such_message: "That message is not there any more.",
+  import_invalid: "That file is not one LMconman exported as JSON, or it was changed after.",
   parent_invalid: "The conversation changed in the meantime. Open it again and retry.",
   message_empty: "Write a message first.",
   title_invalid: "A title is at most 200 characters.",
@@ -69,6 +71,16 @@ const WORDS = {
 
 export function refusal(key) {
   return WORDS[key] || `Something went wrong (${key}).`;
+}
+
+// What a refused import says, by its key: words of its own for an image in the
+// file that is not one; the usual words for the keys in AS_USUAL; and for any
+// other key, a rule of the database the file broke, import_invalid's.
+const AS_USUAL = new Set(["unreachable", "unexpected", "session_invalid", "origin_refused", "file_too_large"]);
+
+export function importRefusal(key) {
+  if (key === "file_type_invalid") return "An image in that file is not a PNG, JPEG or GIF image.";
+  return refusal(AS_USUAL.has(key) ? key : "import_invalid");
 }
 
 // Why a reply failed, by the key it was stored with: a key, then the

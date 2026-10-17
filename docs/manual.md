@@ -170,6 +170,17 @@ The admin adds the model servers LMconman uses. A connection has a name, a base 
 
 **Speech** is transcribed by a model on a server with the OpenAI-compatible transcription endpoint, `/audio/transcriptions` under its base URL; Ollama has none. A plain OpenAI-compatible server does not say which of its models transcribe, so the admin marks them, or lets Find out test them. A model marked as not transcribing, or on an Ollama connection, is not asked. Audio up to `storage.max_upload_mb` is taken as WAV, FLAC, Ogg, WebM, MP4 or MP3. A file transcribed on the *Transcribe* screen is kept with its transcript among the person's files; a recording made with the microphone in the chat box is transcribed into the message and not kept.
 
+## Exporting and importing chats
+
+*Export*, beside *Rename* and *Delete* in the list of conversations, which show on a conversation pointed at, or on a touch screen on the open one, downloads that conversation; *Export* under a reply downloads the reply with the message it answers; and *Your chats*, in profile settings, downloads every conversation at once. Each comes in two forms:
+
+- **JSON** holds every version of every message, the edited and regenerated ones too, each with its time, the names of its model and connection, its reasoning, and its images, inside the file. It is the form LMconman imports.
+- **Markdown** holds what the conversation shows: its title, and each message on the path shown, under who wrote it and when, in UTC, a reply's reasoning quoted before it. An image is named, not included.
+
+**Import**, in *Your chats*, takes a JSON file LMconman exported, here or on another LMconman, and adds each conversation in it to one's own as a new one; nothing already there is changed. The conversations and their messages keep their times, and are listed by when they last changed. Each conversation takes the model of the same name on a connection of the same name, the household's before one's own, when there is one; otherwise it has none until one is chosen in it. Replies keep the names of the models that wrote them. A reply's export comes back as a conversation of two messages. A file is imported whole or not at all.
+
+**The upload limit**, `storage.max_upload_mb`, applies to an import, and an image takes a third more room in a JSON export than on disk. An export of everything with many images can be larger than the limit, and is then refused. Conversations exported one at a time make smaller files, and a larger limit lets a larger file in.
+
 ## Signing in with Nextcloud
 
 People can sign in with their Nextcloud account, instead of a password or as well as one. To set it up:
@@ -191,7 +202,7 @@ How people use it:
 
 - **server:** the address and port the backend listens on, behind your reverse proxy (8642 by default); and `public_url`, the address people type to reach LMconman. It must be exactly the address in the browser's bar, scheme, host and port: LMconman refuses a change sent from a page at any other address.
 - **db:** where PostgreSQL is, the database's name (`dbname`), the app role (`user`, `password`), and the owner (`adminuser`, `adminpw`). The owner is the database's owner, not an LMconman admin account.
-- **storage:** `root_path`, the folder where people's files are kept: attached images, audio files sent to be transcribed, transcripts and exports. Each account gets a folder inside it, named by the account's id, and the dumps `install/build_schema.sh` makes go into `db/backups/` inside it. The folder must exist, and the user LMconman runs as must be able to write to it. `max_upload_mb` is the largest file one may upload, in megabytes, 25 when it is not set; a larger one is refused as it arrives. Images are taken as PNG, JPEG or GIF, recognized by their content rather than their names.
+- **storage:** `root_path`, the folder where people's files are kept: attached and imported images, audio files sent to be transcribed, and transcripts. Each account gets a folder inside it, named by the account's id, and the dumps `install/build_schema.sh` makes go into `db/backups/` inside it. The folder must exist, and the user LMconman runs as must be able to write to it. `max_upload_mb` is the largest file one may upload, in megabytes, 25 when it is not set; a larger one is refused as it arrives. Images are taken as PNG, JPEG or GIF, recognized by their content rather than their names.
 - **auth:**
   - `password_login` and `nextcloud_login` turn each way of signing in on or off. If both are off, password sign-in is turned on anyway, so that nobody is locked out. With Nextcloud sign-in on, password sign-in may be turned off.
   - `allow_auto_signup` is whether people may create their own accounts. It is only the starting value: once LMconman runs, the admin changes it in Administration.

@@ -235,6 +235,129 @@ SELECT pg_temp.ok('  until the person picks another',
 SELECT pg_temp.refused('switching to a model the last check did not find',
   format('SELECT set_conversation_model(pg_temp.t(%L), %s, %s)', 'alex', :untitled, :gone), 'model_unavailable');
 
+-- Export and import ------------------------------------------------------------
+
+-- An export of a conversation, as the backend sends it back in, each image a
+-- file of its own under imported/ in the account's folder, of one byte.
+CREATE FUNCTION pg_temp.rehomed(p_conversation jsonb) RETURNS jsonb
+LANGUAGE sql AS $$
+  SELECT jsonb_set(p_conversation, '{messages}', coalesce((
+    SELECT jsonb_agg(jsonb_set(m, '{images}', coalesce((
+             SELECT jsonb_agg(i || jsonb_build_object('path', format('imported/%s/%s/%s', k, n, i->>'path'), 'size', 1)
+                              ORDER BY n)
+             FROM jsonb_array_elements(m->'images') WITH ORDINALITY AS x(i, n)), '[]')) ORDER BY k)
+    FROM jsonb_array_elements(p_conversation->'messages') WITH ORDINALITY AS y(m, k)), '[]'))
+$$;
+
+SELECT add_file(pg_temp.t('alex'), 'image', 'images/sea.png', 'sea.png', 5, 'image/png') AS sea \gset
+SELECT add_user_message(pg_temp.t('alex'), :trip, :imported, 'Two pictures', ARRAY[:sea, :map]) AS u4 \gset
+SELECT choose_version(pg_temp.t('alex'), :r2);
+SELECT conversation AS trip_export FROM export_conversations(pg_temp.t('alex'), ARRAY[:trip]) \gset
+SELECT pg_temp.ok('an export holds a conversation''s every version, in the order they were added',
+  (SELECT array_agg((e->>'id')::bigint) FROM jsonb_array_elements((:'trip_export'::jsonb)->'messages') e)
+  = (SELECT array_agg(message_id ORDER BY message_id) FROM messages WHERE conversation_id = :trip));
+SELECT pg_temp.ok('  with its title',
+  (:'trip_export'::jsonb)->>'title' = (SELECT title FROM conversations WHERE conversation_id = :trip));
+SELECT pg_temp.ok('  its model by name and connection',
+  (:'trip_export'::jsonb)->'model' = '{"name": "qwen3-4b", "connection": "pi"}'::jsonb);
+SELECT pg_temp.ok('  and its leaf',
+  ((:'trip_export'::jsonb)->>'leaf')::bigint = (SELECT leaf_id FROM conversations WHERE conversation_id = :trip));
+SELECT pg_temp.ok('  each message with its parent, names, state and error',
+  (SELECT (m->>'parent')::bigint = :u2b AND m->>'state' = 'failed' AND m->>'error' = 'unreachable'
+          AND m->>'model' = 'qwen3-4b' AND m->>'connection' = 'pi'
+   FROM jsonb_array_elements((:'trip_export'::jsonb)->'messages') m WHERE (m->>'id')::bigint = :failed));
+SELECT pg_temp.ok('  and its images in order, by path, name and type',
+  (SELECT m->'images' = '[{"path": "images/sea.png", "name": "sea.png", "mime_type": "image/png"},
+                          {"path": "images/map.jpg", "name": "map.jpg", "mime_type": "image/jpeg"}]'::jsonb
+   FROM jsonb_array_elements((:'trip_export'::jsonb)->'messages') m WHERE (m->>'id')::bigint = :u4));
+SELECT pg_temp.ok('everything exported is every conversation of one''s own',
+  (SELECT count(*) FROM export_conversations(pg_temp.t('alex'), NULL))
+  = (SELECT count(*) FROM conversations WHERE account_id = :'alex_id'));
+SELECT pg_temp.refused('another person''s conversation is not exported',
+  format('SELECT export_conversations(pg_temp.t(%L), ARRAY[%s]::bigint[])', 'sam', :trip), 'no_such_conversation');
+SELECT pg_temp.ok('one reply is exported with the message it answers, which has no parent there',
+  (SELECT array_agg(array[(m->>'id')::bigint, (m->>'parent')::bigint]) = ARRAY[[:u2, NULL], [:r2, :u2]]::bigint[][]
+          AND (e->>'leaf')::bigint = :r2
+   FROM (SELECT export_message(pg_temp.t('alex'), :r2) AS e) x, jsonb_array_elements(e->'messages') m
+   GROUP BY e));
+SELECT pg_temp.ok('  and a person''s message alone',
+  (SELECT jsonb_array_length(export_message(pg_temp.t('alex'), :u2)->'messages')) = 1);
+SELECT pg_temp.refused('  but not another person''s',
+  format('SELECT export_message(pg_temp.t(%L), %s)', 'sam', :r2), 'no_such_message');
+
+SELECT (import_conversations(pg_temp.t('alex'), jsonb_build_array(pg_temp.rehomed(:'trip_export'::jsonb))))[1] AS copy \gset
+SELECT pg_temp.ok('an import gives back the conversation, its title, settings and times',
+  (SELECT row(c.title, c.system_prompt, c.output_limit, c.created_at, c.updated_at)
+          IS NOT DISTINCT FROM row(o.title, o.system_prompt, o.output_limit, o.created_at, o.updated_at)
+   FROM conversations c, conversations o WHERE c.conversation_id = :copy AND o.conversation_id = :trip));
+SELECT pg_temp.ok('  every message in its place, with its time, its names and no model',
+  (SELECT array_agg(row(role, content, reasoning, model_name, connection_name, state, error, created_at)::text
+                    ORDER BY message_id)
+   FROM messages WHERE conversation_id = :copy)
+  = (SELECT array_agg(row(role, content, reasoning, model_name, connection_name, state, error, created_at)::text
+                      ORDER BY message_id)
+     FROM messages WHERE conversation_id = :trip)
+  AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = :copy AND model_id IS NOT NULL));
+SELECT pg_temp.ok('  showing the same path, with the same versions',
+  (SELECT array_agg(row(role, content, version, versions)::text ORDER BY n)
+   FROM messages(pg_temp.t('alex'), :copy) WITH ORDINALITY AS r(message_id, parent_id, role, content, reasoning,
+     model_id, model_name, connection_name, prompt_tokens, completion_tokens, state, error, created_at, version,
+     versions, files, n))
+  = (SELECT array_agg(row(role, content, version, versions)::text ORDER BY n)
+     FROM messages(pg_temp.t('alex'), :trip) WITH ORDINALITY AS r(message_id, parent_id, role, content, reasoning,
+       model_id, model_name, connection_name, prompt_tokens, completion_tokens, state, error, created_at, version,
+       versions, files, n)));
+SELECT pg_temp.ok('  the model one may use of that name and connection',
+  (SELECT model_id FROM conversations WHERE conversation_id = :copy) = :qwen);
+SELECT pg_temp.ok('  and its images as files of one''s own, in order',
+  (SELECT array_agg(f.name ORDER BY mf.position) FILTER (WHERE f.path LIKE 'imported/%' AND f.account_id = :'alex_id')
+   FROM messages m JOIN message_files mf ON mf.message_id = m.message_id JOIN files f ON f.file_id = mf.file_id
+   WHERE m.conversation_id = :copy AND m.content = 'Two pictures')
+  = ARRAY['sea.png', 'map.jpg']);
+
+SELECT count(*) AS before_imports FROM conversations \gset
+SELECT pg_temp.refused('an import that is not a list',
+  $$SELECT import_conversations(pg_temp.t('alex'), '{}')$$, 'import_invalid');
+SELECT pg_temp.refused('a message whose parent is not an earlier one',
+  $$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "2026-01-01T00:00:00Z", "messages": [
+      {"id": 1, "parent": 9, "role": "user", "content": "x", "created_at": "2026-01-01T00:00:00Z"}]}]')$$,
+  'import_invalid');
+SELECT pg_temp.refused('a message id given twice',
+  $$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "2026-01-01T00:00:00Z", "messages": [
+      {"id": 1, "role": "user", "content": "x", "created_at": "2026-01-01T00:00:00Z"},
+      {"id": 1, "role": "user", "content": "y", "created_at": "2026-01-01T00:00:00Z"}]}]')$$, 'import_invalid');
+SELECT pg_temp.refused('a leaf that is none of its messages',
+  $$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "2026-01-01T00:00:00Z", "leaf": 2, "messages": [
+      {"id": 1, "role": "user", "content": "x", "created_at": "2026-01-01T00:00:00Z"}]}]')$$, 'import_invalid');
+SELECT pg_temp.refused('a time that is not one',
+  $$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "not a time", "messages": []}]')$$,
+  'import_invalid');
+SELECT pg_temp.refused('a reply that opens the conversation',
+  $$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "2026-01-01T00:00:00Z", "messages": [
+      {"id": 1, "role": "assistant", "content": "x", "model": "m", "created_at": "2026-01-01T00:00:00Z"}]}]')$$,
+  'parent_invalid');
+SELECT pg_temp.refused('a failed reply without its error',
+  $$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "2026-01-01T00:00:00Z", "messages": [
+      {"id": 1, "role": "user", "content": "x", "created_at": "2026-01-01T00:00:00Z"},
+      {"id": 2, "parent": 1, "role": "assistant", "model": "m", "state": "failed",
+       "created_at": "2026-01-01T00:00:00Z"}]}]')$$, 'error_invalid');
+SELECT pg_temp.refused('a title too long, after a conversation that would be imported',
+  format($$SELECT import_conversations(pg_temp.t('alex'), '[{"created_at": "2026-01-01T00:00:00Z", "messages": []},
+      {"title": "%s", "created_at": "2026-01-01T00:00:00Z", "messages": []}]')$$, repeat('x', 201)), 'title_invalid');
+SELECT pg_temp.ok('  and none of a refused import''s conversations is added',
+  (SELECT count(*) FROM conversations) = :before_imports);
+SELECT (import_conversations(pg_temp.t('sam'), '[{"title": "Dated", "created_at": "2025-05-05T05:05:05Z",
+  "messages": [{"id": 7, "role": "user", "content": "x", "created_at": "2025-05-05T05:05:06Z"}]}]'))[1] AS dated \gset
+SELECT pg_temp.ok('an imported message keeps its time',
+  (SELECT created_at FROM messages WHERE conversation_id = :dated) = '2025-05-05T05:05:06Z');
+SELECT (import_conversations(pg_temp.t('sam'),
+  '[{"title": "Empty", "created_at": "2025-05-05T05:05:05Z", "model": {"name": "qwen3-4b", "connection": "nowhere"}}]'))[1]
+  AS empty \gset
+SELECT pg_temp.ok('an import with no messages, no leaf and no model one may use is a conversation of its own, with its time',
+  (SELECT title = 'Empty' AND leaf_id IS NULL AND model_id IS NULL AND created_at = '2025-05-05T05:05:05Z'
+          AND updated_at = created_at AND account_id = :'sam_id'
+   FROM conversations WHERE conversation_id = :empty));
+
 -- Deleting -------------------------------------------------------------------
 
 SELECT delete_conversation(pg_temp.t('alex'), :trip);

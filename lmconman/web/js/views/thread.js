@@ -1,9 +1,9 @@
 // The messages of a conversation. The person's are on the right, their images
 // as thumbnails above them, the last one with Edit. Each reply is under the
 // name of the model that wrote it, with its reasoning folded away above it,
-// formatted, and with Copy, and Regenerate on the last; a reply that failed is
-// a band with Retry on the last. A reply still streaming holds a line being
-// written until its first word.
+// formatted, and with Copy, Regenerate on the last, and Export; a reply that
+// failed is a band with Retry on the last. A reply still streaming holds a
+// line being written until its first word.
 
 import { h, icon } from "../dom.js";
 import { formatted } from "../format.js";
@@ -43,8 +43,8 @@ export function personMessage(message, onEdit) {
 }
 
 // A stored reply; ON_REGENERATE and ON_RETRY are given for the last one, when
-// nothing is streaming.
-export function replyMessage(message, { onRegenerate, onRetry }) {
+// nothing is streaming, and ON_EXPORT for any.
+export function replyMessage(message, { onRegenerate, onRetry, onExport }) {
   const name = message.model_name || "a model no longer listed";
   return h("article", { class: "message reply", "aria-label": `Reply from ${name}` },
     modelName(message.model_name),
@@ -58,7 +58,11 @@ export function replyMessage(message, { onRegenerate, onRetry }) {
         onRegenerate ? h("button", {
           type: "button", class: "button button-icon button-quiet", "aria-label": "Regenerate", title: "Regenerate",
           onclick: () => onRegenerate(message),
-        }, icon("refresh")) : null),
+        }, icon("refresh")) : null,
+        onExport ? h("button", {
+          type: "button", class: "button button-icon button-quiet", "aria-label": "Export", title: "Export",
+          onclick: () => onExport(message),
+        }, icon("download")) : null),
     ]);
 }
 

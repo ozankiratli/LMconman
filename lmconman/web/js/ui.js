@@ -156,6 +156,16 @@ export function copyButton(text, label = "Copy", worded = false) {
   return button;
 }
 
+// Hands BLOB to the browser to save as NAME.
+export function saveFile(blob, name) {
+  const address = URL.createObjectURL(blob);
+  const link = h("a", { href: address, download: name, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(address), 60000);
+}
+
 let dialogs = 0;
 
 // A dialog over the dimmed page, in the form every dialog shares: its title

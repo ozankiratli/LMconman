@@ -3,11 +3,12 @@
 // Account holds one's own account, with its username, display name, role and
 // ways in; the password, with the checklist; Nextcloud, connected or not,
 // while Nextcloud sign-in is on or the account is connected; the theme;
-// signing out here or everywhere else; giving up admin; and deleting the
-// account, which its username typed again enables. Model servers holds one's
-// own. APP holds the account signed in; ON_CHANGE is given the account as the
-// backend gives it after a change, and ON_MODELS_CHANGE is called after a
-// change that may change one's models.
+// exporting and importing one's chats; signing out here or everywhere else;
+// giving up admin; and deleting the account, which its username typed again
+// enables. Model servers holds one's own. APP holds the account signed in;
+// ON_CHANGE is given the account as the backend gives it after a change,
+// ON_MODELS_CHANGE is called after a change that may change one's models, and
+// ON_CONVERSATIONS_CHANGE after an import.
 
 import { api } from "../api.js";
 import { waysIn } from "../describe.js";
@@ -16,6 +17,7 @@ import { refusal } from "../messages.js";
 import { THEMES, applyTheme } from "../theme.js";
 import { bandSlot, busy, dialog, field, noteSlot, passwordChecklist, passwordField, section } from "../ui.js";
 import { connectionsTab } from "./connections.js";
+import { chatsSection } from "./exports.js";
 
 const THEME_NAMES = {
   device: "Follow the device", dark: "Dark", light: "Light",
@@ -248,7 +250,7 @@ async function servers(onModelsChange) {
     h("p", { class: "quiet" }, "Your administrator has turned off adding servers of your own.")));
 }
 
-export async function profilePanel(app, tab, onChange, onModelsChange) {
+export async function profilePanel(app, tab, onChange, onModelsChange, onConversationsChange) {
   const link = (name, label, iconName) => h("a", {
     class: "button tab", href: `#/profile/${name}`, "aria-current": tab === name ? "page" : null,
   }, icon(iconName), label);
@@ -258,6 +260,6 @@ export async function profilePanel(app, tab, onChange, onModelsChange) {
     ...(tab === "servers" ? [await servers(onModelsChange)] : [
       account(app, onChange), password(app, onChange),
       app.options.nextcloud_login || app.me.identities?.nextcloud ? nextcloudSection(app, onChange) : null,
-      theme(app, onChange), sessions(app),
+      theme(app, onChange), chatsSection(onConversationsChange), sessions(app),
       app.me.role === "admin" ? administrator(onChange) : null, deletion(app)])));
 }

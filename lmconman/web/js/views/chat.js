@@ -1,6 +1,6 @@
-// The chat: the conversations by day in the sidebar, with new, rename and
-// delete, and at its foot Transcribe, Administration for an admin, and one's
-// own name, which opens profile settings; the top bar, with the model picker,
+// The chat: the conversations by day in the sidebar, with new, rename, export
+// and delete, Transcribe under New chat, and at its foot Administration for an
+// admin, and one's own name, which opens profile settings; the top bar, with the model picker,
 // the context meter, the light and dark button and the conversation's
 // settings; the open conversation; and the composer, with images to attach
 // while the model may be sent them, the microphone while a model is known to
@@ -21,6 +21,7 @@ import { applyTheme, flipped, isDark } from "../theme.js";
 import { bandSlot, brand, confirmDialog } from "../ui.js";
 import { adminPanel } from "./admin.js";
 import { attachments } from "./attachments.js";
+import { exportDialog } from "./exports.js";
 import { microphone } from "./microphone.js";
 import { modelPicker } from "./picker.js";
 import { profilePanel } from "./profile.js";
@@ -81,6 +82,8 @@ export async function chat(app, allModels) {
   }, icon("menu-2"));
 
   const list = h("nav", { class: "sidebar-list", "aria-label": "Conversations" });
+  const transcribeLink = h("a", { class: "button button-quiet side-link", href: "#/transcribe", onclick: () => setDrawer(false) },
+    icon("wave-sine"), "Transcribe");
   const foot = h("div", { class: "sidebar-foot" });
   const sidebar = h("aside", { id: "sidebar", class: "sidebar" },
     h("a", { class: "sidebar-brand", href: "#/chat", title: "Home", onclick: () => setDrawer(false) }, brand()),
@@ -94,22 +97,25 @@ export async function chat(app, allModels) {
         }
       },
     }, icon("plus"), "New chat"),
+    transcribeLink,
     list,
     foot);
 
-  // The sidebar's foot: Transcribe; Administration, for an admin; and one's
-  // own name, which opens profile settings, beside Sign out. The screen shown,
-  // PANEL, is marked.
-  function drawFoot(panel) {
-    const link = (hash, name, iconName, label) => h("a", {
-      class: "button button-quiet foot-link", href: hash, "aria-current": panel === name ? "page" : null,
-      onclick: () => setDrawer(false),
-    }, icon(iconName), label);
-    replace(foot, link("#/transcribe", "transcribe", "wave-sine", "Transcribe"),
-      app.me.role === "admin" ? link("#/admin", "admin", "users", "Administration") : null,
+  // The sidebar's links to the screens beside the list: Transcribe, under New
+  // chat; and at the foot Administration, for an admin, and one's own name,
+  // which opens profile settings, beside Sign out. The screen shown, PANEL, is
+  // marked.
+  function drawLinks(panel) {
+    if (panel === "transcribe") transcribeLink.setAttribute("aria-current", "page");
+    else transcribeLink.removeAttribute("aria-current");
+    replace(foot,
+      app.me.role === "admin" ? h("a", {
+        class: "button button-quiet side-link", href: "#/admin", "aria-current": panel === "admin" ? "page" : null,
+        onclick: () => setDrawer(false),
+      }, icon("users"), "Administration") : null,
       h("div", { class: "foot-row" },
         h("a", {
-          class: "button button-quiet foot-link who", href: "#/profile", title: `${app.me.username}, profile settings`,
+          class: "button button-quiet side-link who", href: "#/profile", title: `${app.me.username}, profile settings`,
           "aria-current": panel === "profile" ? "page" : null, onclick: () => setDrawer(false),
         }, icon("user"), h("span", { class: "who-name" }, app.me.display_name)),
         h("button", { type: "button", class: "button button-icon", "aria-label": "Sign out", title: "Sign out", onclick: () => app.signOut() },
@@ -138,6 +144,13 @@ export async function chat(app, allModels) {
           type: "button", class: "button button-icon button-quiet button-small", "aria-label": `Rename ${title}`, title: "Rename",
           onclick: () => rename(item, conversation),
         }, icon("pencil")),
+        h("button", {
+          type: "button", class: "button button-icon button-quiet button-small", "aria-label": `Export ${title}`, title: "Export",
+          onclick: () => exportDialog({
+            title: "Export this conversation", lines: [h("strong", {}, title)],
+            path: `conversations/${id}/export`, name: "conversation",
+          }),
+        }, icon("download")),
         h("button", {
           type: "button", class: "button button-icon button-quiet button-small", "aria-label": `Delete ${title}`, title: "Delete",
           onclick: () => remove(conversation),
@@ -353,7 +366,8 @@ export async function chat(app, allModels) {
     });
     const items = shown.map((message, n) => (message.role === "user"
       ? personMessage(message, !busy && n === lastPerson ? edit : null)
-      : replyMessage(message, !busy && n === shown.length - 1 ? { onRegenerate: regenerate, onRetry: regenerate } : {})));
+      : replyMessage(message, !busy && n === shown.length - 1
+        ? { onRegenerate: regenerate, onRetry: regenerate, onExport: exportReply } : { onExport: exportReply })));
     if (busy) {
       if (state.reply.person !== null) items.push(personMessage(state.reply.person, null));
       items.push(state.reply.live.el);
@@ -527,6 +541,13 @@ export async function chat(app, allModels) {
     converse("regenerate", { parent_id: message.message_id }, state.path, null);
   }
 
+  function exportReply(reply) {
+    exportDialog({
+      title: "Export this reply", lines: ["The reply, with the message it answers."],
+      path: `messages/${reply.message_id}/export`, name: "reply",
+    });
+  }
+
   // Streams the reply to KIND, "messages" or "regenerate", with BODY, showing
   // BASE, the person's message PERSON when there is one, and the reply as it
   // comes; then shows the conversation as stored. True when the backend added
@@ -696,7 +717,7 @@ export async function chat(app, allModels) {
     const before = app.me;
     app.me = me;
     applyTheme(me.theme);
-    drawFoot(state.panel);
+    drawLinks(state.panel);
     const fresh = themeButton();
     chatToggle.replaceWith(fresh);
     chatToggle = fresh;
@@ -710,7 +731,7 @@ export async function chat(app, allModels) {
 
   function showChat() {
     state.panel = null;
-    drawFoot(null);
+    drawLinks(null);
     if (main.firstChild === topbar) return;
     topbar.prepend(menu);
     main.replaceChildren(topbar, conversation, composer, status);
@@ -732,12 +753,12 @@ export async function chat(app, allModels) {
     state.panel = panel.name;
     state.conversation = null;
     state.path = [];
-    drawFoot(panel.name);
+    drawLinks(panel.name);
     drawList();
     let body;
     try {
       if (panel.name === "transcribe") body = transcribePanel(allModels, startChat);
-      else if (panel.name === "profile") body = await profilePanel(app, panel.tab, changed, () => { state.stale = true; });
+      else if (panel.name === "profile") body = await profilePanel(app, panel.tab, changed, () => { state.stale = true; }, refreshList);
       else body = await adminPanel(app, panel.tab, () => { state.stale = true; });
     } catch (error) {
       if (error instanceof ApiError && error.key === "session_invalid") return;

@@ -30,8 +30,15 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 ## Next, on Z's word
 
-1. **The rest of the backend** (`the-backend.md`): export and import, once designed. Its libraries are in `install/requirements.txt` and `.venv`, added at Z's word and under Z's review (`SOURCES.md`).
-2. **Serving streamed replies behind a reverse proxy**: the manual's part on deployment will need to say how the proxy passes a stream on as it comes, rather than holding it back.
+In Z's order, 2026-10-17: *"1. export/import 2. ticket queue system 3. the unexplained microphone and username flow failures 4. R-031's router facts 5. the polishing items 6. Reverse proxy 7. Not fully decided but considering: Instead of gists we will convert hailo-gw and llama-gw (renamed) into their own repos. (Let's not engage with this right now, we'll take care of it when we get there)"*
+
+1. **Export and import** (`the-backend.md` and `the-frontend.md`, 2026-10-17): built in the database, the backend and the interface, with the manual's section, and not committed, as Z chose: every version in the JSON with its images, the path shown in Markdown, times kept, downloaded at once.
+2. **A ticket queue in hailo-gw** (`hailo-gw.md`, 2026-10-17): requests answered in the order they come, as a guarantee rather than as Python's lock happened to give them; and the person shown that their request is in line, and how many are ahead of it. Z: *"I like a ticket queue system idea, we can also show if the user's request is in line and how many requests ahead of it."* Not designed: how the gateway would tell LMconman a request's place, and how the chat would show it.
+3. **The flows' failures** at the microphone and at the username step (`the-frontend.md`, 2026-10-15 and 2026-10-17). The microphone's is explained, not fixed: a run in an output folder used before starts with the speech model the last run's Transcribe remembered, which can be the made-up server that crashes (`the-frontend.md`, 2026-10-17, the list's buttons). The username step's is not explained.
+4. **The two router facts R-031 left open** (`the-backend.md`, 2026-10-15).
+5. **The polishing items**, under *Deferred by Z to the polishing* below.
+6. **Serving streamed replies behind a reverse proxy**: the manual's part on deployment will need to say how the proxy passes a stream on as it comes, rather than holding it back.
+7. **Considered, not decided:** hailo-gw and llama-serve, to be renamed llama-gw, as repositories of their own in place of the gists. Not engaged with until the work gets there, at Z's word.
 
 ## Deferred by Z to the polishing
 
@@ -53,7 +60,6 @@ Nothing now. The failure at *Stop*, deferred on 2026-10-14, was explained and fi
 - **Two gists, linked from the manual**: llama-serve, and Z's Hailo gateway with its manual rewritten (Z, 2026-10-12, `llama-serve.md`).
 - **A screen for each person's files**, where they manage their attachments, recordings, transcripts and exports. Z: *"we'll give the user a way to manage their files."* Not designed.
 - **Choosing an earlier version of a message**, which the database keeps as a tree, and supports with `choose_version()` and each message's version and count (`the-database.md`, 2026-10-12). How the conversation shows it is not designed.
-- **Export and import**: the format of an exported conversation, and how an import comes in, including whether it keeps the original times. The database takes an imported reply's model name without a model (`the-database.md`, 2026-10-12).
 - **No mobile app of any kind** for now (`product-brief.md`).
 - **Migrations of the schema**, when LMconman starts versioning; until then a change of the schema is a rebuild. Z, 2026-10-16: *"We will build a migration once we are ready to start versioning. It's just too early."*
 

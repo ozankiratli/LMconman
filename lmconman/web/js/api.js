@@ -83,6 +83,32 @@ export async function upload(path, blob) {
   return data;
 }
 
+// The name a Content-Disposition header DISPOSITION gives its file, or
+// FALLBACK when it names none.
+export function filenameOf(disposition, fallback) {
+  const named = /filename="([^"]+)"/.exec(disposition || "");
+  return named ? named[1] : fallback;
+}
+
+// The file GET api/PATH answers, as { blob, name }, NAME the one its answer
+// gives it, else FALLBACK; throws ApiError for a refusal or no answer.
+export async function download(path, fallback) {
+  let response;
+  try {
+    response = await fetch(new URL(`api/${path}`, document.baseURI), request("GET"));
+  } catch {
+    throw new ApiError(0, null);
+  }
+  if (!response.ok) throw refused(response.status, await answerOf(response));
+  let blob;
+  try {
+    blob = await response.blob();
+  } catch {
+    throw new ApiError(0, null);
+  }
+  return { blob, name: filenameOf(response.headers.get("Content-Disposition"), fallback) };
+}
+
 // Posts BODY to api/PATH and passes each event of the reply it streams to
 // ON_EVENT as it arrives. Throws ApiError for a refusal, or for an answer that
 // stops coming, and the AbortError of SIGNAL when the person stops it.
