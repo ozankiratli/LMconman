@@ -27,6 +27,7 @@ STATUS = {
     "password_change_required": 403,
     "deactivated": 403,
     "sign_up_closed": 403,
+    "own_servers_closed": 403,
     "password_login_off": 403,
     "nextcloud_login_off": 403,
     "origin_refused": 403,

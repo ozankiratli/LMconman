@@ -5,6 +5,7 @@
 // in the browser, where the microphone finds them too.
 
 import { upload } from "../api.js";
+import { connectionLabel } from "../describe.js";
 import { h, icon } from "../dom.js";
 import { size, speechModels } from "../media.js";
 import { failure, refusal } from "../messages.js";
@@ -83,7 +84,7 @@ export function transcribePanel(models, onStartChat) {
 
   const saved = remembered();
   const option = (model) => h("option", { value: model.model_id, selected: model.model_id === saved.model_id },
-    `${model.name} (${model.connection_name})`);
+    `${model.name} (${connectionLabel(model)})`);
   const select = h("select", { id: `${id}-model`, class: "input" },
     known.length ? h("optgroup", { label: "Speech models" }, known.map(option)) : null,
     unknown.length ? h("optgroup", { label: "Not known to transcribe" }, unknown.map(option)) : null);

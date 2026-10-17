@@ -1,9 +1,10 @@
 // The page: who is signed in decides the view, and the address after the #
 // picks among the views open to them. Each change of address to another view,
 // and each sign-in or sign-out, draws the page again; within the chat, the
-// chat follows the address itself.
+// chat follows the address itself. A session that ends, wherever an answer
+// says so, or when the page is seen again, sends the page to signing in.
 
-import { api } from "./api.js";
+import { api, onSessionLost } from "./api.js";
 import { h } from "./dom.js";
 import { refusal } from "./messages.js";
 import { route } from "./routes.js";
@@ -91,6 +92,22 @@ async function show() {
   document.body.dataset.ready = "true";
 }
 
+// An answer saying the session is gone, to a page that holds someone signed
+// in, sends it to signing in.
+onSessionLost(() => {
+  if (!app.me) return;
+  app.me = null;
+  app.go("#/sign-in");
+});
+
+// When the page is seen again, it asks after its session; one that ended
+// meanwhile sends it to signing in.
+function recheck() {
+  if (app.me && document.visibilityState === "visible") api("GET", "me").catch(() => {});
+}
+
 root.replaceChildren(h("div", { class: "boot" }, loader()));
 window.addEventListener("hashchange", show);
+window.addEventListener("focus", recheck);
+document.addEventListener("visibilitychange", recheck);
 show();

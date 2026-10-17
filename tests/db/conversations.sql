@@ -17,14 +17,14 @@ $$;
 
 SELECT sign_up_password('alex', NULL, 'salt-alex', pg_temp.pw('alex'), pg_temp.t('alex'), '1 hour', '1 day') AS alex_id \gset
 SELECT sign_up_password('sam', NULL, 'salt-sam', pg_temp.pw('sam'), pg_temp.t('sam'), '1 hour', '1 day') AS sam_id \gset
-SELECT admin_create_connection(pg_temp.t('alex'), 'pi', 'http://pi.example.lan:8080/v1', NULL, NULL, 60, 300) AS pi \gset
-SELECT admin_record_check(pg_temp.t('alex'), :pi, 'openai', NULL, '[{"name": "qwen3-4b", "chat": true}, {"name": "gone"}]');
-SELECT admin_record_check(pg_temp.t('alex'), :pi, 'openai', NULL, '[{"name": "qwen3-4b", "chat": true}]');
-SELECT model_id AS qwen FROM admin_models(pg_temp.t('alex'), :pi) WHERE name = 'qwen3-4b' \gset
-SELECT model_id AS gone FROM admin_models(pg_temp.t('alex'), :pi) WHERE name = 'gone' \gset
-SELECT admin_create_connection(pg_temp.t('alex'), 'box', 'http://box.example.lan', 'ollama', NULL, 60, 300) AS box \gset
-SELECT admin_record_check(pg_temp.t('alex'), :box, NULL, NULL, '[{"name": "llama3"}]');
-SELECT model_id AS llama FROM admin_models(pg_temp.t('alex'), :box) WHERE name = 'llama3' \gset
+SELECT admin_create_connection(pg_temp.t('alex'), 'pi', 'http://pi.example.lan:8080/v1', NULL, NULL, pg_temp.fp(NULL), 60, 300) AS pi \gset
+SELECT record_check(pg_temp.t('alex'), :pi, 'openai', NULL, '[{"name": "qwen3-4b", "chat": true}, {"name": "gone"}]');
+SELECT record_check(pg_temp.t('alex'), :pi, 'openai', NULL, '[{"name": "qwen3-4b", "chat": true}]');
+SELECT model_id AS qwen FROM connection_models(pg_temp.t('alex'), :pi) WHERE name = 'qwen3-4b' \gset
+SELECT model_id AS gone FROM connection_models(pg_temp.t('alex'), :pi) WHERE name = 'gone' \gset
+SELECT admin_create_connection(pg_temp.t('alex'), 'box', 'http://box.example.lan', 'ollama', NULL, pg_temp.fp(NULL), 60, 300) AS box \gset
+SELECT record_check(pg_temp.t('alex'), :box, NULL, NULL, '[{"name": "llama3"}]');
+SELECT model_id AS llama FROM connection_models(pg_temp.t('alex'), :box) WHERE name = 'llama3' \gset
 
 -- Conversations -------------------------------------------------------------
 
@@ -224,7 +224,7 @@ SELECT pg_temp.ok('  and detaches it from its messages, which stay',
 -- A connection removed ---------------------------------------------------------
 
 SELECT set_conversation_model(pg_temp.t('alex'), :untitled, :llama);
-SELECT admin_delete_connection(pg_temp.t('alex'), :box);
+SELECT delete_connection(pg_temp.t('alex'), :box);
 SELECT pg_temp.ok('removing a connection leaves its replies, with their model''s and connection''s names',
   (SELECT model_id IS NULL AND model_name = 'llama3' AND connection_name = 'box' FROM messages WHERE message_id = :r2b));
 SELECT pg_temp.ok('  and a conversation that used one of its models has none',

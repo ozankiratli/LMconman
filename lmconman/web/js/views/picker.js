@@ -1,9 +1,11 @@
 // The model picker in the top bar: a button showing the model and its
-// connection, opening a list of MODELS grouped by connection, the chosen one
-// ticked, with a chip on each that reads images, and, when SPEECH is true, a
-// line saying speech models are under Transcribe. ON_CHOOSE is given the model
-// picked. The arrow keys move through the list, Escape closes it.
+// connection, opening a list of MODELS grouped by connection, one's own marked,
+// the chosen one ticked, with a chip on each that reads images, and, when
+// SPEECH is true, a line saying speech models are under Transcribe. ON_CHOOSE
+// is given the model picked. The arrow keys move through the list, Escape
+// closes it.
 
+import { connectionLabel } from "../describe.js";
 import { h, icon } from "../dom.js";
 
 export function modelPicker(models, onChoose, speech = false) {
@@ -22,20 +24,22 @@ export function modelPicker(models, onChoose, speech = false) {
   function draw() {
     const groups = new Map();
     for (const model of models) {
-      if (!groups.has(model.connection_name)) groups.set(model.connection_name, []);
-      groups.get(model.connection_name).push(model);
+      if (!groups.has(model.connection_id)) groups.set(model.connection_id, []);
+      groups.get(model.connection_id).push(model);
     }
-    panel.replaceChildren(...[...groups].map(([connection, list]) => h("div", { class: "picker-group", role: "group", "aria-label": connection },
-      h("p", { class: "picker-connection" }, connection),
-      list.map((model) => h("button", {
-        type: "button", class: "picker-option", role: "menuitemradio", "aria-checked": String(model.model_id === chosen),
-        onclick: () => {
-          close(true);
-          onChoose(model);
-        },
-      }, h("span", { class: "picker-tick" }, model.model_id === chosen ? icon("check") : null),
-      h("span", { class: "picker-option-name" }, model.name),
-      model.images ? h("span", { class: "chip" }, "images") : null)))));
+    panel.replaceChildren(...[...groups.values()].map((list) => h("div", {
+      class: "picker-group", role: "group", "aria-label": connectionLabel(list[0]),
+    },
+    h("p", { class: "picker-connection" }, connectionLabel(list[0])),
+    list.map((model) => h("button", {
+      type: "button", class: "picker-option", role: "menuitemradio", "aria-checked": String(model.model_id === chosen),
+      onclick: () => {
+        close(true);
+        onChoose(model);
+      },
+    }, h("span", { class: "picker-tick" }, model.model_id === chosen ? icon("check") : null),
+    h("span", { class: "picker-option-name" }, model.name),
+    model.images ? h("span", { class: "chip" }, "images") : null)))));
     if (speech) {
       panel.append(h("p", { class: "picker-foot" }, "Speech models are under ",
         h("a", { href: "#/transcribe", onclick: () => close(false) }, "Transcribe"), "."));
@@ -87,7 +91,7 @@ export function modelPicker(models, onChoose, speech = false) {
     show(model, missingName) {
       chosen = model ? model.model_id : null;
       name.textContent = model ? model.name : missingName || "Choose a model";
-      where.textContent = model ? model.connection_name : missingName ? "not available" : "";
+      where.textContent = model ? connectionLabel(model) : missingName ? "not available" : "";
       button.classList.toggle("picker-missing", !model);
     },
     disable(off) {

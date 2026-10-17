@@ -1,11 +1,15 @@
-// The Connections tab of administration: every connection, with its protocol,
-// whether it has a key and its last check, and Refresh, which checks them all.
-// Beside the list, the editor of the connection chosen, or of a new one, with
-// Check, which tries the editor's values and records nothing, Save, which
-// saves them and then checks the connection, and Remove. Under it, the
-// connection's models: what each can do and its window, as the server
-// reported them unless the admin sets them. ON_MODELS_CHANGE is called after
-// a change that may change the models anyone can use.
+// The connections of SCOPE: "admin", the household's, in administration's
+// Connections tab, or "own", one's own, in profile settings. Every
+// connection, with its protocol, whether it has a key and its last check, and
+// Refresh all, which checks them all. Beside the list, the editor of the
+// connection chosen, or of a new one, with Check,
+// which tries the editor's values and records nothing, Save, which saves them
+// and then checks the connection, and Remove. Under it, the connection's
+// models: what each can do and its window, as the server reported them unless
+// set here. ON_MODELS_CHANGE is called after a change that may change the
+// models anyone can use. One's own sit under a card of their own; while one
+// may not add them, Add is left out and the card says so, and with none to
+// show, there is nothing, null.
 
 import { api } from "../api.js";
 import {
@@ -22,9 +26,13 @@ function actions(...children) {
   return h("div", { class: "section-actions" }, ...children);
 }
 
-export async function connectionsTab(onModelsChange) {
-  const defaults = await api("GET", "admin/connections/defaults");
-  let connections = await api("GET", "admin/connections");
+export async function connectionsTab(onModelsChange, scope = "admin") {
+  const listing = (path = "") => `${scope}/connections${path}`;
+  const own = scope === "own";
+  const defaults = await api("GET", listing("/defaults"));
+  let connections = await api("GET", listing());
+  const closed = own && !defaults.open;
+  if (closed && connections.length === 0) return null;
   let chosen = connections[0]?.connection_id ?? null;
   const band = bandSlot();
   const list = h("ul", { class: "connections" });
@@ -40,12 +48,13 @@ export async function connectionsTab(onModelsChange) {
     chosen = id;
     drawList();
     const connection = connections.find((c) => c.connection_id === id) || null;
-    const [edited, listed] = await Promise.all([editor(connection), connection ? models(connection, outcomes) : null]);
-    editorSlot.replaceChildren(edited);
+    const [edited, listed] = await Promise.all([connection || !closed ? editor(connection) : null,
+      connection ? models(connection, outcomes) : null]);
+    editorSlot.replaceChildren(...(edited ? [edited] : []));
     modelsSlot.replaceChildren(...(listed ? [listed] : []));
   };
   const reread = async (id) => {
-    connections = await api("GET", "admin/connections");
+    connections = await api("GET", listing());
     await show(id);
     onModelsChange();
   };
@@ -98,7 +107,7 @@ export async function connectionsTab(onModelsChange) {
         result.replaceChildren();
         try {
           const tried = values();
-          const found = await api("POST", "admin/connections/try", {
+          const found = await api("POST", listing("/try"), {
             ...tried, api_key: key.input.value || null, connection_id: connection?.connection_id ?? null,
           });
           result.replaceChildren(found.error
@@ -119,14 +128,14 @@ export async function connectionsTab(onModelsChange) {
         try {
           let target = connection?.connection_id;
           if (target === undefined) {
-            target = (await api("POST", "admin/connections", { ...values(), api_key: key.input.value || null })).connection_id;
+            target = (await api("POST", listing(), { ...values(), api_key: key.input.value || null })).connection_id;
           } else {
-            await api("PUT", `admin/connections/${target}`, values());
+            await api("PUT", `connections/${target}`, values());
             if (key.input.value || removeKey) {
-              await api("PUT", `admin/connections/${target}/key`, { api_key: removeKey ? null : key.input.value });
+              await api("PUT", `connections/${target}/key`, { api_key: removeKey ? null : key.input.value });
             }
           }
-          await api("POST", `admin/connections/${target}/check`);
+          await api("POST", `connections/${target}/check`);
           await reread(target);
         } catch (error) {
           inner.show(refusal(error.key));
@@ -140,12 +149,13 @@ export async function connectionsTab(onModelsChange) {
         const sure = await confirmDialog({
           title: "Remove this connection?", icon: "trash", action: "Remove",
           lines: [h("strong", {}, connection.name),
-            "Its models disappear for everyone. Conversations keep their messages, and can go on with another model."],
+            own ? "Its models leave your list. Conversations keep their messages, and can go on with another model."
+              : "Its models disappear for everyone. Conversations keep their messages, and can go on with another model."],
         });
         if (!sure) return;
         try {
-          await api("DELETE", `admin/connections/${connection.connection_id}`);
-          connections = await api("GET", "admin/connections");
+          await api("DELETE", `connections/${connection.connection_id}`);
+          connections = await api("GET", listing());
           await show(connections[0]?.connection_id ?? null);
           onModelsChange();
         } catch (error) {
@@ -166,7 +176,7 @@ export async function connectionsTab(onModelsChange) {
   async function models(connection, outcomes) {
     const inner = bandSlot();
     const note = noteSlot();
-    const found = await api("GET", `admin/connections/${connection.connection_id}/models`);
+    const found = await api("GET", `connections/${connection.connection_id}/models`);
     const card = (...children) => h("section", { class: "card settings-section models" },
       h("h2", {}, `Models of ${connection.name}`), ...children);
     if (found.length === 0) return card(h("p", { class: "quiet" }, "No models found yet. Check the connection."));
@@ -216,9 +226,9 @@ export async function connectionsTab(onModelsChange) {
       inner.clear();
       await saving;
       try {
-        const answer = await api("POST", `admin/connections/${connection.connection_id}/find-out`,
+        const answer = await api("POST", `connections/${connection.connection_id}/find-out`,
           model ? { model_id: model.model_id, guess: chosen } : { guess: chosen });
-        connections = await api("GET", "admin/connections");
+        connections = await api("GET", listing());
         await show(connection.connection_id, answer.tests);
         onModelsChange();
       } catch (error) {
@@ -251,7 +261,7 @@ export async function connectionsTab(onModelsChange) {
         inner.clear();
         try {
           const sent = modelSettings(model, settings);
-          await api("PUT", `admin/models/${model.model_id}`, sent);
+          await api("PUT", `models/${model.model_id}`, sent);
           Object.assign(model, { set_chat: sent.chat, set_images: sent.images, set_speech: sent.speech, set_context: sent.context });
           note.show(`${model.name} is saved.`);
           onModelsChange();
@@ -266,7 +276,7 @@ export async function connectionsTab(onModelsChange) {
       saving = saving.then(async () => {
         inner.clear();
         try {
-          await api("PUT", `admin/models/${model.model_id}/enabled`, { enabled: on });
+          await api("PUT", `models/${model.model_id}/enabled`, { enabled: on });
           model.enabled = on;
           row.classList.toggle("model-off", !on);
           note.show(`${model.name} is ${on ? "on" : "off"}.`);
@@ -292,8 +302,8 @@ export async function connectionsTab(onModelsChange) {
         inner.clear();
         await saving;
         try {
-          await api("DELETE", `admin/models/${model.model_id}`);
-          connections = await api("GET", "admin/connections");
+          await api("DELETE", `models/${model.model_id}`);
+          connections = await api("GET", listing());
           await show(connection.connection_id);
           onModelsChange();
         } catch (error) {
@@ -346,7 +356,7 @@ export async function connectionsTab(onModelsChange) {
     onclick: () => busy(refresh, async () => {
       band.clear();
       try {
-        connections = await api("POST", "admin/connections/check-all");
+        connections = await api("POST", listing("/check-all"));
         await show(chosen);
         onModelsChange();
       } catch (error) {
@@ -354,10 +364,18 @@ export async function connectionsTab(onModelsChange) {
       }
     }),
   }, icon("refresh"), "Refresh all");
-  const add = h("button", { type: "button", class: "button", onclick: () => show(null) }, icon("plus"), "Add a connection");
+  const add = closed ? null
+    : h("button", { type: "button", class: "button", onclick: () => show(null) }, icon("plus"), "Add a connection");
 
   await show(chosen);
-  return h("div", { class: "connections-tab" },
-    h("div", { class: "connections-side" }, actions(add, refresh), band.el, list),
-    editorSlot, modelsSlot);
+  const side = [actions(add, refresh), band.el, list];
+  return own
+    ? h("div", { class: "connections-tab" },
+      h("section", { class: "card settings-section connections-side" }, h("h2", {}, "Personal model servers"),
+        h("p", { class: "hint" }, closed
+          ? "Your administrator has turned off adding servers of your own. The ones you have still work."
+          : "Servers of your own, which only you see and use. Their models join the household's in your list."),
+        ...side),
+      editorSlot, modelsSlot)
+    : h("div", { class: "connections-tab" }, h("div", { class: "connections-side" }, ...side), editorSlot, modelsSlot);
 }

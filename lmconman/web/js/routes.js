@@ -21,12 +21,19 @@ export function conversationOf(hash) {
   return match ? Number(match[1]) : null;
 }
 
+// The tabs of the screens that have them, the first shown when none is named.
+const TABS = { profile: ["account", "servers"], admin: ["users", "connections"] };
+
 // The screen the address shows beside the list in place of a conversation:
-// { name: "transcribe" } for #/transcribe, { name: "profile" } for #/profile,
-// and { name: "admin", tab } for #/admin, #/admin/users and
+// { name: "transcribe" } for #/transcribe; { name: "profile", tab } for
+// #/profile, #/profile/account and #/profile/servers, TAB "account" or
+// "servers"; and { name: "admin", tab } for #/admin, #/admin/users and
 // #/admin/connections, TAB "users" or "connections"; null for a conversation.
 export function panelOf(hash) {
-  const match = /^#\/?(transcribe|profile|admin)(?:\/(users|connections))?$/.exec(hash || "");
-  if (!match || (match[2] && match[1] !== "admin")) return null;
-  return match[1] === "admin" ? { name: "admin", tab: match[2] || "users" } : { name: match[1] };
+  const match = /^#\/?(transcribe|profile|admin)(?:\/([a-z]+))?$/.exec(hash || "");
+  if (!match) return null;
+  const tabs = TABS[match[1]];
+  if (!tabs) return match[2] ? null : { name: match[1] };
+  if (match[2] && !tabs.includes(match[2])) return null;
+  return { name: match[1], tab: match[2] || tabs[0] };
 }

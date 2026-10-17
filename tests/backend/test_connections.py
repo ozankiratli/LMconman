@@ -36,6 +36,14 @@ class KeysTest(unittest.TestCase):
     def test_the_stored_bytes_do_not_hold_the_key(self):
         self.assertNotIn(b"sk-made-up", keys.encrypt("secret", "sk-made-up"))
 
+    def test_a_keys_fingerprint_is_its_own_under_one_secret(self):
+        same = keys.fingerprint("secret", "sk-made-up")
+        self.assertEqual(len(same), 32)
+        self.assertEqual(keys.fingerprint("secret", "sk-made-up"), same)
+        self.assertNotEqual(keys.fingerprint("secret", "sk-made-up2"), same)
+        self.assertNotEqual(keys.fingerprint("another secret", "sk-made-up"), same)
+        self.assertNotIn(b"sk-made-up", same)
+
     def test_another_secret_does_not_open_it(self):
         with self.assertRaises(keys.UndecryptableKey):
             keys.decrypt("another secret", keys.encrypt("secret", "sk-made-up"))
@@ -179,7 +187,7 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_admin_adds_and_checks_a_connection_and_members_see_its_models(self):
         ollama = await self.add("box", "http://ollama.example.lan:11434")
-        response = await self.alex.post(f"/api/admin/connections/{ollama}/check")
+        response = await self.alex.post(f"/api/connections/{ollama}/check")
         self.assertEqual(response.status_code, 200, response.text)
         checked = response.json()
         self.assertEqual((checked["connection"]["detected_protocol"], checked["connection"]["check_error"],
@@ -194,16 +202,16 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         locked = await self.add("gateway", "http://locked.example.lan/v1", f"  {KEY}\n")
         listing = await self.alex.get("/api/admin/connections")
         self.assertTrue(listing.json()[0]["has_key"])
-        checked = await self.alex.post(f"/api/admin/connections/{locked}/check")
+        checked = await self.alex.post(f"/api/connections/{locked}/check")
         self.assertIsNone(checked.json()["connection"]["check_error"])
-        for response in (listing, checked, await self.alex.get(f"/api/admin/connections/{locked}/models"),
+        for response in (listing, checked, await self.alex.get(f"/api/connections/{locked}/models"),
                          await self.sam.get("/api/models")):
             self.assertNotIn(KEY, response.text)
         stored = bytes(scratch.owner_query("SELECT api_key FROM connections WHERE connection_id = %s", locked)[0][0])
         self.assertNotIn(KEY.encode(), stored)
         self.assertEqual(keys.decrypt(self.config.encryption_key, stored), KEY)
-        await self.alex.put(f"/api/admin/connections/{locked}/key", json={"api_key": None})
-        checked = await self.alex.post(f"/api/admin/connections/{locked}/check")
+        await self.alex.put(f"/api/connections/{locked}/key", json={"api_key": None})
+        checked = await self.alex.post(f"/api/connections/{locked}/check")
         self.assertEqual(checked.json()["connection"]["check_error"], "unauthorized")
         self.assertFalse(checked.json()["connection"]["has_key"])
 
@@ -211,7 +219,7 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         locked = await self.add("gateway", "http://locked.example.lan/v1", KEY)
         changed = self.browser(self.make_app(dataclasses.replace(self.config, encryption_key="another secret")))
         await changed.post("/api/auth/sign-in", json={"username": "alex", "password": STRONG})
-        checked = await changed.post(f"/api/admin/connections/{locked}/check")
+        checked = await changed.post(f"/api/connections/{locked}/check")
         self.assertEqual(checked.json()["connection"]["check_error"], "key_undecryptable")
 
     async def test_checking_every_connection_at_once(self):
@@ -227,66 +235,66 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_admin_sets_what_a_model_can_do_and_its_window(self):
         ollama = await self.add("box", "http://ollama.example.lan:11434")
-        await self.alex.post(f"/api/admin/connections/{ollama}/check")
-        gemma = next(m for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()
+        await self.alex.post(f"/api/connections/{ollama}/check")
+        gemma = next(m for m in (await self.alex.get(f"/api/connections/{ollama}/models")).json()
                      if m["name"] == "gemma4")
-        response = await self.alex.put(f"/api/admin/models/{gemma['model_id']}", json={"context": 4096})
+        response = await self.alex.put(f"/api/models/{gemma['model_id']}", json={"context": 4096})
         self.assertEqual(response.status_code, 200, response.text)
         seen = next(m for m in (await self.sam.get("/api/models")).json() if m["name"] == "gemma4")
         self.assertEqual(seen["context"], 4096)
-        self.assertRefused(await self.alex.put(f"/api/admin/models/{gemma['model_id']}", json={"context": 0}),
+        self.assertRefused(await self.alex.put(f"/api/models/{gemma['model_id']}", json={"context": 0}),
                            400, "context_invalid")
 
     async def test_the_admin_disables_enables_and_removes_a_model(self):
         ollama = await self.add("box", "http://ollama.example.lan:11434")
-        await self.alex.post(f"/api/admin/connections/{ollama}/check")
-        gemma = next(m for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()
+        await self.alex.post(f"/api/connections/{ollama}/check")
+        gemma = next(m for m in (await self.alex.get(f"/api/connections/{ollama}/models")).json()
                      if m["name"] == "gemma4")
         self.assertTrue(gemma["enabled"])
         chat = (await self.sam.post("/api/conversations", json={"title": "", "model_id": gemma["model_id"]})).json()
-        self.assertRefused(await self.sam.put(f"/api/admin/models/{gemma['model_id']}/enabled", json={"enabled": False}),
+        self.assertRefused(await self.sam.put(f"/api/models/{gemma['model_id']}/enabled", json={"enabled": False}),
                            403, "not_admin")
-        response = await self.alex.put(f"/api/admin/models/{gemma['model_id']}/enabled", json={"enabled": False})
+        response = await self.alex.put(f"/api/models/{gemma['model_id']}/enabled", json={"enabled": False})
         self.assertEqual(response.json(), {"model_id": gemma["model_id"], "enabled": False})
         self.assertNotIn("gemma4", [m["name"] for m in (await self.sam.get("/api/models")).json()])
         self.assertRefused(await self.sam.post(f"/api/conversations/{chat['conversation_id']}/messages",
                                                json={"content": "Hello"}), 400, "model_unavailable")
-        await self.alex.put(f"/api/admin/models/{gemma['model_id']}/enabled", json={"enabled": True})
+        await self.alex.put(f"/api/models/{gemma['model_id']}/enabled", json={"enabled": True})
         self.assertIn("gemma4", [m["name"] for m in (await self.sam.get("/api/models")).json()])
-        self.assertRefused(await self.sam.delete(f"/api/admin/models/{gemma['model_id']}"), 403, "not_admin")
-        self.assertEqual((await self.alex.delete(f"/api/admin/models/{gemma['model_id']}")).status_code, 200)
-        self.assertNotIn("gemma4", [m["name"] for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()])
+        self.assertRefused(await self.sam.delete(f"/api/models/{gemma['model_id']}"), 403, "not_admin")
+        self.assertEqual((await self.alex.delete(f"/api/models/{gemma['model_id']}")).status_code, 200)
+        self.assertNotIn("gemma4", [m["name"] for m in (await self.alex.get(f"/api/connections/{ollama}/models")).json()])
         conversation = (await self.sam.get(f"/api/conversations/{chat['conversation_id']}")).json()
         self.assertIsNone(conversation["model_id"])
-        self.assertRefused(await self.alex.delete(f"/api/admin/models/{gemma['model_id']}"), 404, "no_such_model")
-        await self.alex.post(f"/api/admin/connections/{ollama}/check")
-        back = next(m for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()
+        self.assertRefused(await self.alex.delete(f"/api/models/{gemma['model_id']}"), 404, "no_such_model")
+        await self.alex.post(f"/api/connections/{ollama}/check")
+        back = next(m for m in (await self.alex.get(f"/api/connections/{ollama}/models")).json()
                     if m["name"] == "gemma4")
         self.assertNotEqual(back["model_id"], gemma["model_id"])
         self.assertTrue(back["enabled"])
 
     async def test_changing_and_removing_a_connection(self):
         llama = await self.add("pi", "http://llama.example.lan:8080/v1")
-        await self.alex.post(f"/api/admin/connections/{llama}/check")
-        response = await self.alex.put(f"/api/admin/connections/{llama}",
+        await self.alex.post(f"/api/connections/{llama}/check")
+        response = await self.alex.put(f"/api/connections/{llama}",
                                        json={"name": "pi 5", "base_url": "http://llama.example.lan:8080/v1",
                                              "connect_timeout": 90, "answer_timeout": 600})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual((await self.sam.get("/api/models")).json()[0]["connection_name"], "pi 5")
         listed = (await self.alex.get("/api/admin/connections")).json()[0]
         self.assertEqual((listed["connect_timeout"], listed["answer_timeout"]), (90, 600))
-        self.assertRefused(await self.alex.put(f"/api/admin/connections/{llama}",
+        self.assertRefused(await self.alex.put(f"/api/connections/{llama}",
                                                json={"name": "pi 5", "base_url": "http://x.example.lan",
                                                      "protocol": "vllm", "connect_timeout": 90,
                                                      "answer_timeout": 600}), 400, "protocol_invalid")
-        response = await self.alex.put(f"/api/admin/connections/{llama}",
+        response = await self.alex.put(f"/api/connections/{llama}",
                                        json={"name": "pi 5", "base_url": "http://llama.example.lan:8080/v1"})
         self.assertRefused(response, 400, "request_invalid")
         self.assertEqual(response.json()["fields"], ["answer_timeout", "connect_timeout"])
         self.assertRefused(await self.alex.post("/api/admin/connections",
                                                 json={"name": "pi 5", "base_url": "http://y.example.lan"}),
                            409, "name_taken")
-        await self.alex.delete(f"/api/admin/connections/{llama}")
+        await self.alex.delete(f"/api/connections/{llama}")
         self.assertEqual((await self.sam.get("/api/models")).json(), [])
 
     async def test_timeouts_default_are_set_by_the_admin_and_used_by_the_check(self):
@@ -299,7 +307,7 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
             "name": "slow pi", "base_url": "http://ollama.example.lan:11434",
             "connect_timeout": 120, "answer_timeout": 1800})
         slow = response.json()["connection_id"]
-        await self.alex.post(f"/api/admin/connections/{slow}/check")
+        await self.alex.post(f"/api/connections/{slow}/check")
         sent = {r.extensions["timeout"]["connect"] for r in self.fakes.requests if r.url.host.startswith("ollama.")}
         self.assertEqual(sent, {120.0})
         self.assertRefused(await self.alex.post("/api/admin/connections", json={
@@ -342,7 +350,7 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         self.assertRefused(await self.sam.post("/api/admin/connections",
                                                json={"name": "x", "base_url": "http://x.example.lan"}),
                            403, "not_admin")
-        self.assertRefused(await self.sam.post(f"/api/admin/connections/{llama}/check"), 403, "not_admin")
+        self.assertRefused(await self.sam.post(f"/api/connections/{llama}/check"), 403, "not_admin")
         self.assertRefused(await self.sam.post("/api/admin/connections/check-all"), 403, "not_admin")
         self.assertRefused(await self.sam.post("/api/admin/connections/try",
                                                json={"base_url": "http://llama.example.lan:8080/v1"}),

@@ -297,3 +297,48 @@ The failure at *Stop* recorded above was the backend's: a reply stopped while th
 Z: *"can we add a link to the logo at the top right that takes the user to home screen (From a UI experience stand point it just feels logical)."* The only logo in the chat's frame is at the top of the sidebar, on the left, so the agent read *"top right"* as that one and asked Z about it. Home is `#/chat`, a new chat, where *New chat* goes too. The logo is now a link there, with the title *Home*, and closes the drawer on a phone as the sidebar's other links do; it keeps the logo's look, with no underline on hover, and its area is the logo's width. A flow step opens the drawer from *Transcribe*, presses the logo, and checks that a new chat shows and the drawer is closed; a copy with the logo as plain text fails it. The flows' 50 steps pass.
 
 Z, asked: *"Top right is correct right now."*
+
+## Added 2026-10-17, against `82ff1bb`: servers of one's own, and profile settings in tabs
+
+Z, after reviewing the database and backend stage (`the-backend.md`, 2026-10-17): *"OK. I reviewed the work. We can move on to developing the UI."*
+
+**What was built.**
+
+- **The connections view takes a scope**, `admin` or `own`, and with it the paths of its list, defaults, adding, trying and checking all; the paths of one connection or model are the same for both. One's own sit under a card, *Your model servers*, with a line on what they are. While adding is closed, *Add a connection* is left out, the card says so, and no empty editor is opened; with none and adding closed, the view is nothing, and the tab says adding is turned off. Removing one's own says its models leave one's list, not everyone's.
+- **The picker groups models by connection**, not by its name, so that a household *pi* and one's own *pi* stay apart; one's own come after the household's, as `models()` orders them. The label is `connectionLabel`, in `describe.js`, used by the picker's groups, its button and *Transcribe*'s list. It first read *pi, yours*; Z: *"Instead of yours it should maybe say [Personal]"*, and it reads *pi [Personal]*.
+- **Administration's Connections tab** has, under the household's connections, *Members' own servers*: the switch, *Members can add their own model servers*, and a table of every account's servers, member, server, address and models, with *Remove*, which asks first.
+- **Profile settings are in two tabs.** The section of one's servers was first placed in the page's column of 640 pixels, its list, editor and models stacked. Z then asked, while the agent worked: *"Can you render the tabs of profile settings?"* The agent took it for a request to look at the page, said profile settings had no tabs, and rendered it, which showed the models table cut off at the column's edge, its *On*, *Find out* and *Remove* behind a sideways scroll. Z: *"They look good but I don't see the buttons to switch them on these."* The agent read *"switch them"* as the models' *On* and tried to let the section run wider than the column, which instead stretched every card of the page past its right edge, and reverted it. Z: *"The same design with the admin page would be nice"*, and the agent read the three together as tabs, as administration has. *Account* holds what profile settings held, at `#/profile` and `#/profile/account`; *Model servers*, at `#/profile/servers`, holds one's servers laid out as administration's Connections tab, the list beside the editor and the models table at full width. Both tabs are at administration's width, 1100 pixels, as its two are. `panelOf` gives a profile tab as it gives an admin one; leaving profile settings after a change to one's servers draws the chat again, as leaving administration does.
+- **The manual's** *Connections* has *Servers of one's own*: where they are added, who sees and uses them, how names are kept apart, the admin's list and removal, and the switch, with the fact that while it is on anyone signed in can have LMconman's machine send requests to an address they type.
+
+**How it was checked.** Node's tests, 46, cover the label and the profile tabs' addresses. Two flow steps, 53 in all: jamie opens the *Model servers* tab, adds a server named *pi*, as a household one is, sees its models, and finds them in the picker's last group, *pi [Personal]*, apart from the household's *pi*; then alex sees it among members' servers, turns adding off, jamie's tab then saying so without *Add*, turns it on again, and removes it after asking. The screens, 312, add *profile-servers* and *admin-members* in every theme and at both widths; alex's own server shows in the picker's screens. Copies that fail: the picker grouping by name, which merged the two *pi* groups; adding never shown closed; profile settings without tabs; and the mark left off. The flows' server was renamed from *attic* to *pi* so that the first of these could show.
+
+**Not checked:** profile settings in tabs against any browser but the machine's headless Chromium.
+
+## Added later on 2026-10-17, against `82ff1bb`: a session gone under an open page, and *null* in the sidebar
+
+Z: *"Your model servers -> Personal model servers. Other than that good so far. One bug I found, when a page is open and the db is rebuilt and reseeded the user should be automatically sent to login screen, but it does not."* The card reads *Personal model servers*.
+
+**The session, measured first.** A scratch script served the interface on 8644 with the render script's own server and browser, signed alex in, opened a screen, rebuilt and seeded the scratch database under it, and then used the page, one way at a time, each from a fresh sign-in:
+
+| Use after the rebuild | Before | After |
+| --- | --- | --- |
+| left alone for 5 s | stayed | stayed |
+| the page seen again, a focus event | (not tried) | signing in |
+| a conversation opened | signing in | signing in |
+| a conversation renamed | signing in | signing in |
+| another model chosen for a new chat | stayed | stayed |
+| a message sent | signing in | signing in |
+| profile settings' name changed and saved | (not tried) | signing in |
+| the theme chosen | stayed, *"You were signed out. Sign in again."* | signing in |
+| a tab of administration opened | signing in | signing in |
+| *Transcribe* opened | stayed | stayed |
+
+Only sending and opening a screen went to signing in before: each other use showed the refusal in its own place, or nothing. Every refusal of a lost session is `session_invalid`; `api.js` now makes every refusal in one place, and on that key calls what the page set with `onSessionLost`, which, while someone is signed in, forgets them and goes to `#/sign-in`. The two places that went there themselves now leave it to that. When the page is seen again, on focus or on becoming visible, it asks the backend who is signed in, so that a session ended meanwhile sends it to signing in. What stays is what asks the backend nothing: a page left alone, choosing a model for a chat not started, and opening *Transcribe*. The agent did not add a check on a timer, and told Z why: every check marks the session as used, so a timer would keep an open page's session from ever ending for idleness.
+
+**null in the sidebar.** Z: *"One more thing in a non admin account there between transcribe and profile buttons it displays "null". It should not display anything at all."* The sidebar's foot was drawn with the browser's `replaceChildren`, given `null` for *Administration* when the account is not an admin, which the browser draws as the text *null*; `h` skips a null, `replaceChildren` does not. A scan of every `replaceChildren`, `append` and `prepend` given an argument that can be null found one more: Nextcloud's refusal that cannot be tried again drew *null* before *Back to signing in*. `dom.js` has `replace`, which replaces an element's children as `h` adds them, and both use it.
+
+**How it was checked.** Node's tests, 48: `api.test.mjs`, with a made-up `fetch`, finds the page told of a lost session from `api`, `upload` and `stream`, and not of a wrong password, a refusal for not being an admin, an answer, or no answer. A flow step, 54 in all: jamie's session ended by another sign-in's *Sign out everywhere else* while profile settings are open, and a focus event sends the page to signing in; signed in again and ended again, choosing a theme does. Two flow checks: a member's sidebar holds *Transcribe* and their name and nothing between, and Nextcloud's refusal holds no *null*. Copies that fail: the page never told, in Node's tests; no check when the page is seen again, at the new step; and each *null* drawn again, at its check, the second showing *"...an account.nullBack to signing in"*.
+
+**Left unexplained.** Run through the agent's scratch runner, which applies one change to a copy and runs the flows from Python's `subprocess`, the flows failed at the microphone's dictation five times since the session change, with and without the runner's narrowed environment; run directly in a shell, the same copies passed that step every time, three runs, and the copies with one change failed where their change was. The flows' failures at the microphone, unexplained since 2026-10-15, are still open.
+
+**Not checked:** the screens were not rendered again after the card's name changed; the flows read it.

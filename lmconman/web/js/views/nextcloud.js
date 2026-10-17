@@ -6,7 +6,7 @@
 // settings.
 
 import { api } from "../api.js";
-import { h, icon } from "../dom.js";
+import { h, icon, replace } from "../dom.js";
 import { refusal } from "../messages.js";
 import { failedOf } from "../routes.js";
 import { bandSlot, brand, busy, cardPage, field, loader } from "../ui.js";
@@ -26,7 +26,7 @@ export function nextcloud(app) {
   // can mend it, and the way back.
   const stop = (key) => {
     band.show(refusal(key));
-    body.replaceChildren(
+    replace(body,
       RETRY.includes(key)
         ? h("a", { class: "button", href: app.me ? "auth/nextcloud?link=1" : "auth/nextcloud" },
           icon("nextcloud"), h("span", {}, "Try again"))

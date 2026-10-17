@@ -16,6 +16,21 @@ export class ApiError extends Error {
   }
 }
 
+// What the page does when an answer says its session is gone.
+let sessionLost = () => {};
+
+export function onSessionLost(handler) {
+  sessionLost = handler;
+}
+
+// The refusal an answer of STATUS with BODY makes, after telling the page
+// when it says the session is gone.
+function refused(status, body) {
+  const error = new ApiError(status, body);
+  if (error.key === "session_invalid") sessionLost();
+  return error;
+}
+
 function request(method, body, signal) {
   return {
     method,
@@ -45,7 +60,7 @@ export async function api(method, path, body) {
     throw new ApiError(0, null);
   }
   const data = await answerOf(response);
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) throw refused(response.status, data);
   return data;
 }
 
@@ -64,7 +79,7 @@ export async function upload(path, blob) {
     throw new ApiError(0, null);
   }
   const data = await answerOf(response);
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) throw refused(response.status, data);
   return data;
 }
 
@@ -79,7 +94,7 @@ export async function stream(path, body, signal, onEvent) {
     if (error.name === "AbortError") throw error;
     throw new ApiError(0, null);
   }
-  if (!response.ok) throw new ApiError(response.status, await answerOf(response));
+  if (!response.ok) throw refused(response.status, await answerOf(response));
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const events = eventReader();

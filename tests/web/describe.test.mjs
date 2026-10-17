@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  accountStatus, capability, checkError, checkResult, connectionProtocol, modelSettings, outcome, reported, waysIn,
-  windowHint,
+  accountStatus, capability, checkError, checkResult, connectionLabel, connectionProtocol, modelSettings, outcome,
+  reported, waysIn, windowHint,
 } from "../../lmconman/web/js/describe.js";
 
 test("a connection's protocol, as set, as detected, or not yet", () => {
@@ -76,6 +76,13 @@ test("a window search's line gives the window and the tries, or that none was fo
     outcome({ name: "e", test: "context", succeeded: false, answer: "window_unbounded", window: null, tries: 5 }),
     outcome({ name: "f", test: "context", succeeded: false, answer: "http_500", window: null, tries: 1 }),
   ], ["l: window 2026 tokens, tested (7 tries)", "e: no window found (5 tries)", "f: no window found (1 try)"]);
+});
+
+test("a model's connection is named, and marked when it is one's own", () => {
+  assert.deepEqual([
+    connectionLabel({ connection_name: "pi", own: false }),
+    connectionLabel({ connection_name: "pi", own: true }),
+  ], ["pi", "pi [Personal]"]);
 });
 
 test("a window not set reads as the server reported it, or else as testing found it", () => {

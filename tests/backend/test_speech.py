@@ -93,7 +93,7 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
             "/api/transcriptions", params={"model_id": model_id or self.whisper, **params}, content=content)
 
     async def test_a_transcription_keeps_the_audio_and_its_transcript(self):
-        await self.alex.put(f"/api/admin/connections/{self.connections['gateway']}/key", json={"api_key": KEY})
+        await self.alex.put(f"/api/connections/{self.connections['gateway']}/key", json={"api_key": KEY})
         response = await self.transcribe(WAV, language="en", name="meeting.wav")
         self.assertEqual(response.status_code, 200, response.text)
         answer = response.json()
@@ -133,9 +133,9 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_model_that_does_not_transcribe_is_refused_before_the_audio(self):
         self.assertRefused(await self.transcribe(WAV, self.models["gemma4"]), 400, "model_does_not_transcribe")
-        await self.alex.put(f"/api/admin/models/{self.models['gemma4']}", json={"speech": True})
+        await self.alex.put(f"/api/models/{self.models['gemma4']}", json={"speech": True})
         self.assertRefused(await self.transcribe(WAV, self.models["gemma4"]), 400, "model_does_not_transcribe")
-        await self.alex.put(f"/api/admin/models/{self.whisper}", json={"speech": False})
+        await self.alex.put(f"/api/models/{self.whisper}", json={"speech": False})
         self.assertRefused(await self.transcribe(WAV), 400, "model_does_not_transcribe")
         self.assertRefused(await self.alex.post("/api/dictations", params={"model_id": self.whisper}, content=WAV),
                            400, "model_does_not_transcribe")

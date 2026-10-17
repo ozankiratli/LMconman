@@ -1,5 +1,5 @@
-"""Finding out what a connection's models can do, where neither their server
-reported it nor the admin set it: whether a model chats, by asking it for a
+"""Finding out what the models of a connection one manages can do, where
+neither their server reported it nor it was set: whether a model chats, by asking it for a
 reply of one token; whether it reads images, by asking it the color of two
 plain pictures of different colors, one after the other, each sent before the
 question; and, on the OpenAI-compatible protocol, whether it transcribes, by
@@ -130,7 +130,7 @@ def accuracy(transcript: str) -> int:
 
 def known(model: dict, name: str, again: bool = False) -> bool | int | None:
     """What is known of NAME, chat, images, speech or context, of MODEL, a row
-    of admin_models: what the admin set, else what the server reported, else,
+    of connection_models: what was set, else what the server reported, else,
     unless AGAIN, what a test found; else None."""
     tested = () if again else (model[f"tested_{name}"],)
     return next((v for v in (model[f"set_{name}"], model[f"reported_{name}"], *tested) if v is not None), None)
@@ -138,8 +138,8 @@ def known(model: dict, name: str, again: bool = False) -> bool | int | None:
 
 def unknown(model: dict, name: str, again: bool = False) -> bool:
     """Whether NAME, chat, images, speech or context, is not known of MODEL, a
-    row of admin_models: neither reported, nor set, nor, unless AGAIN, found
-    by a test."""
+    row of connection_models: neither reported, nor set, nor, unless AGAIN,
+    found by a test."""
     return known(model, name, again) is None
 
 
@@ -281,11 +281,11 @@ class FindOut(BaseModel):
     guess: int | None = None
 
 
-@router.post("/admin/connections/{connection_id}/find-out")
-async def admin_find_out(connection_id: int, request: Request, body: FindOut | None = None,
-                         token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
-    """Tests the connection's models for what is not known of them, or the
-    one model_id names for what its server does not report and the admin has
+@router.post("/connections/{connection_id}/find-out")
+async def find_out_connection(connection_id: int, request: Request, body: FindOut | None = None,
+                              token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
+    """Tests the models of a connection one manages for what is not known of
+    them, or the one model_id names for what its server does not report and is
     not set, tested before or not; records what the tests found, checks the
     connection again, and then, given a guess, in tokens, searches from it for
     the windows still unknown;
@@ -297,7 +297,7 @@ async def admin_find_out(connection_id: int, request: Request, body: FindOut | N
     if body.guess is not None and body.guess < 1:
         raise Refused("guess_invalid")
     config = request.app.state.config
-    access = (await call(conn, "admin_connection_access", token_hash, connection_id))[0]
+    access = (await call(conn, "connection_access", token_hash, connection_id))[0]
     protocol = access["protocol"] or access["detected_protocol"]
     if protocol is None:
         raise Refused("protocol_unknown")
@@ -307,7 +307,7 @@ async def admin_find_out(connection_id: int, request: Request, body: FindOut | N
             api_key = keys.decrypt(config.encryption_key, access["api_key"])
         except keys.UndecryptableKey:
             raise Refused("key_undecryptable") from None
-    models = [m for m in await call(conn, "admin_models", token_hash, connection_id) if m["present"]]
+    models = [m for m in await call(conn, "connection_models", token_hash, connection_id) if m["present"]]
     again = body.model_id is not None
     if again:
         models = [m for m in models if m["model_id"] == body.model_id]
@@ -348,20 +348,18 @@ async def admin_find_out(connection_id: int, request: Request, body: FindOut | N
                     failed.add(name)
                 report(model, name, failure, accuracy=measured)
             if any(value is not None for value in found.values()):
-                await call(conn, "admin_record_tests", token_hash, model["model_id"], found["chat"], found["speech"],
+                await call(conn, "record_tests", token_hash, model["model_id"], found["chat"], found["speech"],
                            found["images"], None)
         result = await check_connection(config, http, access)
-        await call(conn, "admin_record_check", token_hash, connection_id, *recorded(result))
+        await call(conn, "record_check", token_hash, connection_id, *recorded(result))
         if protocol == "openai" and body.guess is not None:
-            for model in await call(conn, "admin_models", token_hash, connection_id):
+            for model in await call(conn, "connection_models", token_hash, connection_id):
                 if (model["model_id"] in chosen and model["present"] and unknown(model, "context", again)
                         and known(model, "chat") is True):
                     failure, found_window, tries = await window(http, target_of(model), api_key, body.guess)
                     report(model, "context", failure, window=found_window, tries=tries)
                     if found_window is not None:
-                        await call(conn, "admin_record_tests", token_hash, model["model_id"], None, None, None,
+                        await call(conn, "record_tests", token_hash, model["model_id"], None, None, None,
                                    found_window)
-    connection = next(c for c in await call(conn, "admin_connections", token_hash)
-                      if c["connection_id"] == connection_id)
-    return {"tests": outcomes, "connection": connection,
-            "models": await call(conn, "admin_models", token_hash, connection_id)}
+    return {"tests": outcomes, "connection": (await call(conn, "managed_connection", token_hash, connection_id))[0],
+            "models": await call(conn, "connection_models", token_hash, connection_id)}

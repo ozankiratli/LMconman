@@ -12,7 +12,7 @@
 
 import { ApiError, api, stream } from "../api.js";
 import { byDay } from "../days.js";
-import { h, icon } from "../dom.js";
+import { h, icon, replace } from "../dom.js";
 import { readsImages, speechModels } from "../media.js";
 import { failure, refusal } from "../messages.js";
 import { meterParts } from "../meter.js";
@@ -105,7 +105,7 @@ export async function chat(app, allModels) {
       class: "button button-quiet foot-link", href: hash, "aria-current": panel === name ? "page" : null,
       onclick: () => setDrawer(false),
     }, icon(iconName), label);
-    foot.replaceChildren(link("#/transcribe", "transcribe", "wave-sine", "Transcribe"),
+    replace(foot, link("#/transcribe", "transcribe", "wave-sine", "Transcribe"),
       app.me.role === "admin" ? link("#/admin", "admin", "users", "Administration") : null,
       h("div", { class: "foot-row" },
         h("a", {
@@ -468,11 +468,10 @@ export async function chat(app, allModels) {
 
   // Sending and the replies -----------------------------------------------------------
 
+  // Says why a request failed, in the band; a session gone is left to app.js,
+  // which sends the page to signing in.
   function failed(error) {
-    if (error instanceof ApiError && error.status === 401) {
-      app.go("#/sign-in");
-      return;
-    }
+    if (error instanceof ApiError && error.key === "session_invalid") return;
     if (!(error instanceof ApiError)) band.show(refusal("unexpected"));
     else if (error.key === "transcription_failed" && error.body.reason) band.show(failure(error.body.reason));
     else band.show(refusal(error.key));
@@ -724,7 +723,7 @@ export async function chat(app, allModels) {
   async function showPanel(panel) {
     if (panel.name === "admin" && app.me.role !== "admin") {
       history.replaceState(null, "", "#/profile");
-      await showPanel({ name: "profile" });
+      await showPanel({ name: "profile", tab: "account" });
       return;
     }
     leave();
@@ -738,13 +737,10 @@ export async function chat(app, allModels) {
     let body;
     try {
       if (panel.name === "transcribe") body = transcribePanel(allModels, startChat);
-      else if (panel.name === "profile") body = profilePanel(app, changed);
+      else if (panel.name === "profile") body = await profilePanel(app, panel.tab, changed, () => { state.stale = true; });
       else body = await adminPanel(app, panel.tab, () => { state.stale = true; });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        app.go("#/sign-in");
-        return;
-      }
+      if (error instanceof ApiError && error.key === "session_invalid") return;
       const trouble = bandSlot();
       trouble.show(refusal(error instanceof ApiError ? error.key : "unexpected"));
       body = h("div", { class: "settings" }, h("div", { class: "settings-inner" }, trouble.el));
@@ -767,11 +763,11 @@ export async function chat(app, allModels) {
   }
 
   // Follows the address: a screen beside the list, or a conversation. Leaving
-  // administration after a change to the models draws the chat again, with the
-  // models as they now are.
+  // administration or profile settings after a change to the models draws the
+  // chat again, with the models as they now are.
   async function follow(hash) {
     const panel = panelOf(hash);
-    if (state.stale && panel?.name !== "admin") {
+    if (state.stale && panel?.name !== "admin" && panel?.name !== "profile") {
       app.redraw();
       return;
     }

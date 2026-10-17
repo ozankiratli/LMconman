@@ -129,18 +129,21 @@ BEGIN
 END
 $$;
 
--- Refuses a model id with no model, and a model the last check did not find
--- or the admin disabled. NULL passes: no model chosen.
-CREATE FUNCTION _usable_model(p_model_id bigint) RETURNS void
+-- Refuses a model id with no model, a model on a connection another account
+-- owns as having none, and a model the last check did not find or that is
+-- disabled. NULL passes: no model chosen.
+CREATE FUNCTION _usable_model(p_model_id bigint, p_account_id text) RETURNS void
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
   v_present boolean;
+  v_owner text;
 BEGIN
   IF p_model_id IS NULL THEN
     RETURN;
   END IF;
-  SELECT m.present AND m.enabled INTO v_present FROM models m WHERE m.model_id = p_model_id;
-  IF NOT FOUND THEN
+  SELECT m.present AND m.enabled, c.owner INTO v_present, v_owner
+    FROM models m JOIN connections c ON c.connection_id = m.connection_id WHERE m.model_id = p_model_id;
+  IF NOT FOUND OR v_owner <> p_account_id THEN
     PERFORM _refuse('no_such_model');
   END IF;
   IF NOT v_present THEN
@@ -269,7 +272,7 @@ DECLARE
   v_column text;
 BEGIN
   v_me := _acting(p_token_hash, false);
-  PERFORM _usable_model(p_model_id);
+  PERFORM _usable_model(p_model_id, v_me.account_id);
   BEGIN
     INSERT INTO conversations (account_id, title, model_id)
       VALUES (v_me.account_id, btrim(p_title), p_model_id)
@@ -309,7 +312,7 @@ DECLARE
 BEGIN
   v_me := _acting(p_token_hash, false);
   PERFORM _own_conversation(v_me.account_id, p_conversation_id);
-  PERFORM _usable_model(p_model_id);
+  PERFORM _usable_model(p_model_id, v_me.account_id);
   UPDATE conversations c SET model_id = p_model_id, updated_at = now()
     WHERE c.conversation_id = p_conversation_id;
 END

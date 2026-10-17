@@ -143,6 +143,10 @@ Then open the address in `server.public_url` in a browser. The page asks for an 
 
 The admin adds the model servers LMconman uses. A connection has a name, a base URL, a key if the server takes one, and a protocol, which LMconman detects when it is left empty.
 
+**Servers of one's own.** Anyone signed in can also add model servers of their own, in profile settings' *Model servers* tab, such as a Raspberry Pi at their desk. Each is a connection like the household's, with the same check, models table and *Find out*, which only its owner sees and uses. Its models follow the household's in the owner's model picker, marked *[Personal]*, and are in no one else's list, the admin's included. Names are kept apart within each: two people may each have a *pi*, and so may the household. An account's servers go with it when it is deleted, and the scheduled refresh checks them with the household's. In *Administration*, under *Connections*, *Members' own servers* lists every account's servers with their owner, address and models, never the key, and *Remove* takes one away after asking; the admin cannot change one. Its switch, *Members can add their own model servers*, is on from the start. LMconman's machine is what connects to a server, so while it is on, anyone signed in can have it send requests to an address they type. While it is off, people keep checking, testing, using and removing the servers they have, but cannot add one, try one, or change one's address.
+
+**One server, more than one connection.** A server can be added more than once, by the household and by people as their own, as long as each connection has a key of its own or none; llama.cpp's server takes several keys. A second connection does not make a server answer more at once: how many models it keeps loaded, and how many requests each answers at the same time, are the server's own settings, such as llama.cpp's `--models-max` and `--parallel`.
+
 **The base URL** is what the protocol's paths are added to:
 
 - **an OpenAI-compatible server**, llama.cpp's among them: the address its API is under, which usually ends in `/v1`, such as `http://pi.example.lan:8080/v1`;
@@ -150,7 +154,7 @@ The admin adds the model servers LMconman uses. A connection has a name, a base 
 
 **Two timeouts**, in seconds, which the admin sets for each connection: how long LMconman waits for the server to accept a connection, 60 by default, and how long it waits for each answer, 300 by default. A server on a small machine, or one that loads a model before it answers, may need more.
 
-**The key** is sent to the server as a bearer token. LMconman stores it encrypted with `connections.encryption_key`, and never shows it again; it can be replaced or removed. If that secret changes, every saved key has to be entered again.
+**The key** is sent to the server as a bearer token. LMconman stores it encrypted with `connections.encryption_key`, and never shows it again; it can be replaced or removed. If that secret changes, every saved key has to be entered again. A key can be in one connection only, the household's or anyone's own, whatever address it is given with: one already in use is refused when a connection is added and when a key is changed, and is free again once its connection has another key or is removed. LMconman tells keys apart by a fingerprint it keeps beside each, made with the same secret, without opening them.
 
 **What a model can do**, chat, read images, or transcribe speech, and its context window, come from the server where it says: Ollama reports what each model can do, and llama.cpp which models read images and their windows, for the model a server was started with, or, for a router, for each model it has loaded when the connection is checked. What a server reported stays when a later check finds it says nothing, as a router says nothing of a model it has since unloaded. The admin sets the rest, and can override anything the server reports.
 

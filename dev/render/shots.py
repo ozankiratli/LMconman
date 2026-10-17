@@ -381,6 +381,14 @@ def account(username: str, admin: httpx.Client | None = None) -> httpx.Client:
     return client
 
 
+def own_server(client: httpx.Client, name: str) -> None:
+    """A connection of CLIENT's own, named NAME, to the made-up llama.cpp
+    server, checked."""
+    made = client.post("/api/own/connections", json={"name": name, "base_url": "http://llama.example.lan:8080/v1"})
+    made.raise_for_status()
+    client.post(f"/api/connections/{made.json()['connection_id']}/check").raise_for_status()
+
+
 def signed_in(username: str, password: str) -> httpx.Client:
     """A client signed in as USERNAME with PASSWORD."""
     client = httpx.Client(base_url=BASE, headers={"Origin": BASE})
@@ -503,7 +511,7 @@ def setup_chat(alex: httpx.Client, odd: bool = False) -> dict:
         alex.post("/api/admin/connections", json={"name": name, "base_url": base_url}).raise_for_status()
     alex.post("/api/admin/connections/check-all").raise_for_status()
     models = {m["name"]: m["model_id"] for m in alex.get("/api/models").json()}
-    alex.put(f"/api/admin/models/{models['whisper-1']}", json={"chat": False, "speech": True}).raise_for_status()
+    alex.put(f"/api/models/{models['whisper-1']}", json={"chat": False, "speech": True}).raise_for_status()
     image = alex.post("/api/files", params={"name": "harbor.png"}, content=png(320, 240)).json()["file_id"]
     photo = conversation(alex, models[QWEN], "What is in this picture?", (image,))
     for title, days in (("Book list for winter", 9), ("Fix the router config", 2), ("Recipe for lentil soup", 1)):
@@ -755,7 +763,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.evaluate(f'{{ const r = {qwen_row}; const s = r.querySelector("select"); s.value = "no"; s.dispatchEvent(new Event("change"));'
                   ' const w = r.querySelector("input"); w.value = "4096"; w.dispatchEvent(new Event("change")); }')
     eventually(lambda: (lambda m: (m["set_chat"], m["set_context"]) == (False, 4096))(next(
-        m for m in alex.get(f"/api/admin/connections/{spare['connection_id']}/models").json() if m["name"] == "qwen3-4b")),
+        m for m in alex.get(f"/api/connections/{spare['connection_id']}/models").json() if m["name"] == "qwen3-4b")),
         "qwen3-4b set not to chat, with a window of 4096")
     page.evaluate('document.querySelector(".shell").dataset.before = "admin"; location.hash = "#/chat"')
     page.wait_for('document.querySelector(".shell") !== null && document.querySelector(".shell").dataset.before === undefined'
@@ -806,7 +814,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
 
     def pi_model() -> dict:
         pi = next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "pi")
-        return alex.get(f"/api/admin/connections/{pi['connection_id']}/models").json()[0]
+        return alex.get(f"/api/connections/{pi['connection_id']}/models").json()[0]
 
     def found_out(label: str) -> list:
         page.evaluate(f'[...document.querySelectorAll(".model-find button")]'
@@ -868,7 +876,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
 
     def gateway_models() -> dict:
         gateway = next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "gateway")
-        return {m["name"]: m for m in alex.get(f"/api/admin/connections/{gateway['connection_id']}/models").json()}
+        return {m["name"]: m for m in alex.get(f"/api/connections/{gateway['connection_id']}/models").json()}
 
     def listed() -> list:
         return [m["name"] for m in alex.get("/api/models").json() if m["connection_name"] == "gateway"]
@@ -896,7 +904,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
            " and Refresh all brings it back as new")
 
     vision = alex.post("/api/admin/connections", json={"name": "vision", "base_url": "http://vision.example.lan/v1"})
-    alex.post(f"/api/admin/connections/{vision.json()['connection_id']}/check").raise_for_status()
+    alex.post(f"/api/connections/{vision.json()['connection_id']}/check").raise_for_status()
     page.open("#/admin/connections")
     page.wait_for('document.querySelector(".connection") !== null')
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("vision")).click()')
@@ -928,6 +936,65 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     yield ("Find out's guess for a window starts at 4096, and one of 0 is refused in the dialog, with nothing sent;"
            " a window found reads as tested")
 
+    jamie = signed_in("jamie", PASSWORD)
+    own = 'document.querySelector(".own-servers")'
+    page.cookie(cookie, jamie.cookies[cookie])
+    page.open("#/profile")
+    page.evaluate('[...document.querySelectorAll(".tab")].find((t) => t.textContent === "Model servers").click()')
+    page.wait_for(f'location.hash === "#/profile/servers"'
+                  f' && {own}?.querySelector(".connection-editor h2")?.textContent === "A new connection"')
+    assert page.evaluate('document.querySelector(".tab[aria-current=page]").textContent') == "Model servers"
+    assert page.evaluate(f'[{own}.querySelector("h2").textContent, {own}.querySelector(".connections").textContent]') == [
+        "Personal model servers", "No connections yet."]
+    page.evaluate(f'({fill})("Name", "pi"); ({fill})("Base URL", "http://llama.example.lan:8080/v1");'
+                  f' {own}.querySelector(".button-main").click()')
+    page.wait_for(f'{own}.querySelector(".connection-models h2")?.textContent === "Models of pi"')
+    assert [c["name"] for c in jamie.get("/api/own/connections").json()] == ["pi"]
+    assert len([c for c in alex.get("/api/admin/connections").json() if c["name"] == "pi"]) == 1
+    page.open("#/chat")
+    page.wait_for('document.querySelector(".picker-button") !== null')
+    foot = page.evaluate('[...document.querySelector(".sidebar-foot").childNodes].map((n) => n.textContent)')
+    assert foot == ["Transcribe", "jamie"], foot
+    page.evaluate('document.querySelector(".picker-button").click()')
+    groups =page.evaluate('[...document.querySelectorAll(".picker-group")].map((g) => [g.getAttribute("aria-label"),'
+                           ' [...g.querySelectorAll(".picker-option-name")].map((o) => o.textContent)])')
+    assert groups[-1] == ["pi [Personal]", [QWEN]], groups
+    assert ["pi", [QWEN]] in groups[:-1] and all(not label.endswith(" [Personal]") for label, _ in groups[:-1]), groups
+    yield ("a member adds a model server of their own in profile settings, named as a household one; its models"
+           " follow the household's in the picker, apart and marked as theirs, and in no one else's list")
+
+    page.cookie(cookie, alex.cookies[cookie])
+    page.open("#/admin/connections")
+    members ='[...document.querySelectorAll(".member-servers tbody tr")].map((r) => [...r.children].map((c) => c.textContent))'
+    page.wait_for('document.querySelector(".member-servers") !== null')
+    assert page.evaluate(members) == [["jamie", "pi", "http://llama.example.lan:8080/v1", QWEN, "Remove"]], \
+        page.evaluate(members)
+    switch = '[...document.querySelectorAll(".switch-input")].find((s) => s.closest("section").querySelector("h2").textContent === "Members\' own servers")'
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: next(s for s in alex.get("/api/admin/settings").json()
+                            if s["key"] == "allow_own_servers")["value"] is False, "adding closed")
+    page.cookie(cookie, jamie.cookies[cookie])
+    page.open("#/profile/servers")
+    page.wait_for(f'{own}?.querySelector(".connection-models") !== null')
+    shown = page.evaluate(f'[{own}.querySelector(".hint").textContent,'
+                          f' [...{own}.querySelectorAll("button")].some((b) => b.textContent === "Add a connection")]')
+    assert shown == ["Your administrator has turned off adding servers of your own. The ones you have still work.",
+                     False], shown
+    page.cookie(cookie, alex.cookies[cookie])
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".member-servers") !== null')
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: next(s for s in alex.get("/api/admin/settings").json()
+                            if s["key"] == "allow_own_servers")["value"] is True, "adding open again")
+    page.evaluate('document.querySelector("[aria-label=\'Remove: pi of jamie\']").click()')
+    page.wait_for(f'{dialog} !== null')
+    assert page.evaluate("document.activeElement.textContent") == "Cancel"
+    page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    page.wait_for('document.querySelector(".member-servers") === null')
+    assert jamie.get("/api/own/connections").json() == []
+    yield ("the admin sees members' servers, closes adding them, which a member's profile then says, opens it again,"
+           " and removes one after asking")
+
     page.open("#/profile")
     page.evaluate(f'({click})("Give up admin")')
     page.wait_for(f'{dialog} !== null')
@@ -937,6 +1004,24 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.open("#/admin/users")
     page.wait_for('location.hash === "#/profile"')
     yield "with another admin, giving up admin is confirmed and done; administration then opens profile settings"
+
+    signed_out = 'location.hash === "#/sign-in" && document.querySelector(".card-page form") !== null'
+    jamie = signed_in("jamie", PASSWORD)
+    page.cookie(cookie, jamie.cookies[cookie])
+    page.open("#/profile")
+    page.wait_for('document.querySelectorAll("input[type=radio]").length > 0')
+    other = signed_in("jamie", PASSWORD)
+    other.post("/api/me/sign-out-others").raise_for_status()
+    page.evaluate('window.dispatchEvent(new Event("focus"))')
+    page.wait_for(signed_out)
+    page.cookie(cookie, other.cookies[cookie])
+    page.open("#/profile")
+    page.wait_for('document.querySelectorAll("input[type=radio]").length > 0')
+    signed_in("jamie", PASSWORD).post("/api/me/sign-out-others").raise_for_status()
+    page.evaluate('document.querySelectorAll("input[type=radio]")[1].click()')
+    page.wait_for(signed_out)
+    yield ("a session ended under an open page sends it to signing in, when the page is seen again, and when it next"
+           " asks the backend anything")
 
     jamie = signed_in("jamie", PASSWORD)
     page.cookie(cookie, jamie.cookies[cookie])
@@ -960,14 +1045,14 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
 
 def settings_screens(page: Page, name) -> None:
     """Profile settings' and administration's screens, each a PNG at
-    NAME(screen): profile settings, at their top and their end; deleting one's
-    account, before and after its username is typed; giving up admin as the only
-    admin; the users, at their top and at
-    the accounts; resetting a password; the connections, with the first
-    chosen, and its models; removing a connection; and Find out on pi, asked
-    and done, after which what it found is forgotten again, so that every
-    theme's screens show the same. A shot after a scroll waits two frames,
-    until the scroll is drawn."""
+    NAME(screen): profile settings' Account tab, at its top and its end;
+    deleting one's account, before and after its username is typed; giving up
+    admin as the only admin; their Model servers tab; the users, at their top and at the
+    accounts; resetting a password; the connections, with the first chosen,
+    and its models; removing a connection; members' own servers; and Find out
+    on pi, asked and done, after which what it found is forgotten again, so
+    that every theme's screens show the same. A shot after a scroll waits two
+    frames, until the scroll is drawn."""
     to_end = 'document.querySelector(".settings").scrollTop = document.querySelector(".settings").scrollHeight'
     drawn = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))'
     dialog = 'document.querySelector("dialog[open]") !== null'
@@ -989,6 +1074,9 @@ def settings_screens(page: Page, name) -> None:
     page.wait_for(dialog)
     page.shot(name("profile-give-up"))
     page.evaluate(close)
+    page.open("#/profile/servers")
+    page.wait_for('document.querySelector(".own-servers .connection-models h2") !== null')
+    page.shot(name("profile-servers"))
     page.open("#/admin/users")
     page.wait_for('document.querySelector(".accounts") !== null')
     page.shot(name("admin-users"))
@@ -1009,6 +1097,9 @@ def settings_screens(page: Page, name) -> None:
     page.wait_for(dialog)
     page.shot(name("admin-remove"))
     page.evaluate(close)
+    page.evaluate('document.querySelector(".member-servers").scrollIntoView({ block: "center" })')
+    page.evaluate(drawn)
+    page.shot(name("admin-members"))
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("pi")).click()')
     page.wait_for('document.querySelector(".connection-editor h2").textContent === "pi"'
                   ' && document.querySelector(".model-table") !== null')
@@ -1092,6 +1183,8 @@ def nextcloud_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[s
     through_nextcloud(page, sign_in_with, f'({band}) !== ""')
     assert page.evaluate(band) == ("No account here is connected to that Nextcloud account, and sign-up is closed."
                                    " Ask your administrator for an account."), page.evaluate(band)
+    shown = page.evaluate('document.querySelector(".card").textContent')
+    assert "null" not in shown, shown
     assert "lee" not in {a["username"] for a in alex.get("/api/admin/accounts").json()}
     alex.put("/api/admin/settings/allow_auto_signup", json={"value": True}).raise_for_status()
     yield "with sign-up closed, a Nextcloud user with no account is told to ask the administrator"
@@ -1418,6 +1511,8 @@ def main(out: Path, only_flows: bool = False) -> None:
                     page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
                     page.shot(name("chat-drawer"))
         ids = setup_chat(alex)
+        own_server(alex, "attic")
+        own_server(account("lee"), "desk")
         connect_nextcloud(alex, servers, "nc-alex")
         page.cookie(cookie, alex.cookies[cookie])
         newcomers = 0

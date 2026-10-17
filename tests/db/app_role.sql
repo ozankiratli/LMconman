@@ -39,9 +39,11 @@ DECLARE
     'sign_in_password', 'sign_out', 'sign_out_others', 'sign_up_identity', 'sign_up_open',
     'sign_up_password', 'unlink_identity',
     -- connections
-    'admin_confirm', 'admin_connection_access', 'admin_connections', 'admin_create_connection',
-    'admin_delete_connection', 'admin_models', 'admin_record_check', 'admin_record_tests', 'admin_set_connection_key',
-    'admin_set_model', 'admin_set_model_enabled', 'admin_delete_model', 'admin_update_connection', 'model_access', 'models',
+    'admin_confirm', 'connection_access', 'admin_connections', 'admin_create_connection',
+    'admin_delete_member_connection', 'admin_member_connections', 'managed_connection',
+    'own_confirm', 'own_connections', 'own_create_connection', 'own_servers_open',
+    'delete_connection', 'connection_models', 'record_check', 'record_tests', 'set_connection_key',
+    'set_model', 'set_model_enabled', 'delete_model', 'update_connection', 'model_access', 'models',
     'refresh_record_check', 'refresh_targets',
     -- conversations
     'add_file', 'add_reply', 'add_user_message', 'choose_version', 'conversation', 'conversations',

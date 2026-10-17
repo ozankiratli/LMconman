@@ -74,6 +74,12 @@ export function reported(value, tested = null) {
   return "Not reported";
 }
 
+// The connection of MODEL, a row of the models one may use, by name, marked
+// when it is one's own.
+export function connectionLabel(model) {
+  return model.own ? `${model.connection_name} [Personal]` : model.connection_name;
+}
+
 // What stands in MODEL's window field while the admin has set none: the
 // window its server reported, or else the one a test found, or that neither
 // says.

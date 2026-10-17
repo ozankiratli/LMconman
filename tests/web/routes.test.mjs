@@ -33,11 +33,14 @@ test("a conversation is opened by its number after #/chat/", () => {
 test("Transcribe, profile and administration are screens within the chat's view", () => {
   for (const hash of ["#/transcribe", "#/profile", "#/admin", "#/admin/connections"]) assert.equal(route(hash), "chat", hash);
   assert.deepEqual(panelOf("#/transcribe"), { name: "transcribe" });
-  assert.deepEqual(panelOf("#profile"), { name: "profile" });
+  assert.deepEqual(panelOf("#profile"), { name: "profile", tab: "account" });
+  assert.deepEqual(panelOf("#/profile/account"), { name: "profile", tab: "account" });
+  assert.deepEqual(panelOf("#/profile/servers"), { name: "profile", tab: "servers" });
   assert.deepEqual(panelOf("#/admin"), { name: "admin", tab: "users" });
   assert.deepEqual(panelOf("#/admin/users"), { name: "admin", tab: "users" });
   assert.deepEqual(panelOf("#/admin/connections"), { name: "admin", tab: "connections" });
-  for (const hash of ["", "#/chat", "#/chat/1", "#/transcribe/1", "#/transcriber", "#/profile/users", "#/admin/other"]) {
+  for (const hash of ["", "#/chat", "#/chat/1", "#/transcribe/1", "#/transcribe/servers", "#/transcriber",
+    "#/profile/users", "#/admin/servers", "#/admin/other"]) {
     assert.equal(panelOf(hash), null, hash);
   }
 });

@@ -274,7 +274,7 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
         self.assertRefused(response, 403, "sign_up_closed")
         settings = (await alex.get("/api/admin/settings")).json()
         self.assertEqual([(s["key"], s["value"], s["changed_by"]) for s in settings],
-                         [("allow_auto_signup", False, "alex")])
+                         [("allow_auto_signup", False, "alex"), ("allow_own_servers", True, None)])
         self.assertRefused(await alex.put("/api/admin/settings/allow_auto_signup", json={"value": "no"}),
                            400, "setting_invalid")
         self.assertRefused(await alex.put("/api/admin/settings/no_such_setting", json={"value": True}),

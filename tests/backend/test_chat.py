@@ -165,7 +165,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((answer["content"], answer["reasoning"], answer["prompt_tokens"], answer["completion_tokens"]),
                          ("Hi there", "Thinking.", 20, 3))
         self.assertNotIn("options", self.fakes.bodies("/api/chat")[0])
-        await self.alex.put(f"/api/admin/models/{self.models['gemma4']}", json={"context": 8192})
+        await self.alex.put(f"/api/models/{self.models['gemma4']}", json={"context": 8192})
         await self.alex.put(f"/api/conversations/{chat}/settings", json={"system_prompt": "", "output_limit": 100})
         await self.send(chat, "Again", parent_id=answer["message_id"])
         self.assertEqual(self.fakes.bodies("/api/chat")[1]["options"], {"num_ctx": 8192, "num_predict": 100})
@@ -192,7 +192,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_server_that_does_not_answer(self):
         chat = await self.conversation(self.qwen)
-        await self.alex.put(f"/api/admin/connections/{self.connections['pi']}",
+        await self.alex.put(f"/api/connections/{self.connections['pi']}",
                             json={"name": "pi", "base_url": "http://down.example.lan:8080/v1",
                                   "connect_timeout": 60, "answer_timeout": 300})
         streamed = await self.send(chat, "Hello")
@@ -233,10 +233,10 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertRefused(await self.alex.post(f"/api/conversations/{chat}/messages", json={"content": "Hi"}),
                            400, "no_model")
         gone = await self.conversation(self.models["gemma4"])
-        await self.alex.put(f"/api/admin/connections/{self.connections['box']}",
+        await self.alex.put(f"/api/connections/{self.connections['box']}",
                             json={"name": "box", "base_url": "http://openai.example.lan/v1",
                                   "connect_timeout": 60, "answer_timeout": 300})
-        checked = await self.alex.post(f"/api/admin/connections/{self.connections['box']}/check")
+        checked = await self.alex.post(f"/api/connections/{self.connections['box']}/check")
         self.assertIsNone(checked.json()["connection"]["check_error"])
         self.assertRefused(await self.alex.post(f"/api/conversations/{gone}/messages", json={"content": "Hi"}),
                            400, "model_unavailable")
@@ -252,7 +252,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
     async def test_an_openai_compatible_servers_reasoning(self):
         think = await self.alex.post("/api/admin/connections",
                                      json={"name": "think", "base_url": "http://thinker.example.lan/v1"})
-        await self.alex.post(f"/api/admin/connections/{think.json()['connection_id']}/check")
+        await self.alex.post(f"/api/connections/{think.json()['connection_id']}/check")
         models = {m["name"]: m["model_id"] for m in (await self.alex.get("/api/models")).json()}
         chat = await self.conversation(models["thinking-model"])
         streamed = await self.send(chat, "Hello")
@@ -272,7 +272,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         return response.json()
 
     async def test_the_meter_counts_exactly_where_the_server_counts(self):
-        await self.alex.put(f"/api/admin/connections/{self.connections['pi']}/key", json={"api_key": KEY})
+        await self.alex.put(f"/api/connections/{self.connections['pi']}/key", json={"api_key": KEY})
         chat = await self.conversation(self.qwen)
         await self.alex.put(f"/api/conversations/{chat}/settings",
                             json={"system_prompt": "Answer briefly.", "output_limit": 256})
@@ -310,7 +310,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(draft), len(draft.encode())), (10, 13))
         self.assertEqual(await self.count(chat, draft),
                          {"tokens": 4, "exact": False, "window": 4096, "window_assumed": True, "images_left_out": 0})
-        await self.alex.put(f"/api/admin/models/{self.models['gemma4']}", json={"context": 8192})
+        await self.alex.put(f"/api/models/{self.models['gemma4']}", json={"context": 8192})
         self.assertEqual(await self.count(chat, draft),
                          {"tokens": 4, "exact": False, "window": 8192, "window_assumed": False, "images_left_out": 0})
         plain = await self.conversation(self.models["broken-model"])
@@ -321,7 +321,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_meter_estimates_when_the_server_gives_no_count(self):
         chat = await self.conversation(self.qwen)
-        await self.alex.put(f"/api/admin/connections/{self.connections['pi']}",
+        await self.alex.put(f"/api/connections/{self.connections['pi']}",
                             json={"name": "pi", "base_url": "http://down.example.lan:8080/v1",
                                   "connect_timeout": 60, "answer_timeout": 300})
         self.assertEqual(await self.count(chat, "Hello"),
@@ -377,7 +377,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_model_known_not_to_read_images(self):
         chat = await self.conversation(self.qwen)
         first = events(await self.send_with(chat, "What is this?", [await self.image()]))
-        await self.alex.put(f"/api/admin/models/{self.qwen}", json={"images": False})
+        await self.alex.put(f"/api/models/{self.qwen}", json={"images": False})
         self.assertRefused(await self.send_with(chat, "Another", [await self.image()],
                                                 first[-1][1]["message_id"]), 400, "model_reads_no_images")
         self.assertEqual(len(await self.path(chat)), 2)
@@ -466,7 +466,7 @@ class StopTest(ChatTest):
         the request has ended."""
         response = await self.alex.post("/api/admin/connections",
                                         json={"name": "halting", "base_url": "http://halting.example.lan/v1"})
-        await self.alex.post(f"/api/admin/connections/{response.json()['connection_id']}/check")
+        await self.alex.post(f"/api/connections/{response.json()['connection_id']}/check")
         models = {m["name"]: m["model_id"] for m in (await self.alex.get("/api/models")).json()}
         chat = await self.conversation(models["halting-model"])
         public = urlsplit(self.config.server.public_url)

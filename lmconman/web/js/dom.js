@@ -28,6 +28,12 @@ export function append(element, children) {
   return element;
 }
 
+// Replaces ELEMENT's children with CHILDREN, added as append adds them.
+export function replace(element, ...children) {
+  element.replaceChildren();
+  return append(element, children);
+}
+
 // The icon NAME, drawn in the color of the text around it; hidden from screen
 // readers unless LABEL names it.
 export function icon(name, label) {

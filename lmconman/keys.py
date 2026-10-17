@@ -1,11 +1,15 @@
 """The connections' keys, encrypted with connections.encryption_key: AES-256-GCM
 from the cryptography library, with the AES key derived from the configured
-text by HKDF-SHA256. The database keeps only what encrypt returns.
+text by HKDF-SHA256. The database keeps what encrypt returns, and a key's
+fingerprint, by which it finds a key stored twice without opening either.
 
 A stored key is one version byte, a 12-byte nonce, and the ciphertext with its
-16-byte tag.
+16-byte tag. A fingerprint is the HMAC-SHA256 of the key under another key
+HKDF-SHA256 derives from the configured text.
 """
 
+import hashlib
+import hmac
 import os
 
 from cryptography.exceptions import InvalidTag
@@ -17,6 +21,9 @@ VERSION = b"\x01"
 # Part of every stored key's encryption, in the project's former name; changed,
 # it leaves every key already stored unreadable.
 PURPOSE = b"aiconman connection key"
+# What a fingerprint's key is derived for; changed, it gives every key a
+# fingerprint unlike the one stored.
+FINGERPRINT = b"lmconman connection key fingerprint"
 NONCE = 12
 TAG = 16
 
@@ -37,6 +44,13 @@ def encrypt(secret: str, key: str) -> bytes:
     nonce."""
     nonce = os.urandom(NONCE)
     return VERSION + nonce + _cipher(secret).encrypt(nonce, key.encode(), PURPOSE)
+
+
+def fingerprint(secret: str, key: str) -> bytes:
+    """The fingerprint of KEY, a server's API key, under SECRET: the same for
+    the same key and secret, 32 bytes."""
+    derived = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=FINGERPRINT).derive(secret.encode())
+    return hmac.new(derived, key.encode(), hashlib.sha256).digest()
 
 
 def decrypt(secret: str, stored: bytes) -> str:

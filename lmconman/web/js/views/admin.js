@@ -4,8 +4,9 @@
 // accounts, each with its role, ways in and status, and what the admin may do
 // with it: make it an admin, reset its password, deactivate or reactivate it,
 // and delete it. One's own account, and another admin's beyond its password,
-// are left to their owner. ON_MODELS_CHANGE is called after a change that may
-// change the models anyone can use.
+// are left to their owner. Connections holds the household's connections and,
+// under them, members' own servers. ON_MODELS_CHANGE is called after a change
+// that may change the models anyone can use.
 
 import { api } from "../api.js";
 import { accountStatus, waysIn } from "../describe.js";
@@ -167,6 +168,58 @@ async function usersTab(app) {
   return h("div", { class: "settings-stack" }, signUp(settings), create(app, listed.reload), listed.el);
 }
 
+// Members' own model servers: the switch that lets members add them, and each
+// member's, with its owner, address and models, and Remove, which asks first.
+async function memberServers() {
+  const [settings, first] = await Promise.all([api("GET", "admin/settings"), api("GET", "admin/member-connections")]);
+  const band = bandSlot();
+  const note = noteSlot();
+  const open = settings.find((setting) => setting.key === "allow_own_servers");
+  const toggle = switchField("Members can add their own model servers", Boolean(open?.value),
+    "When off, members keep the servers they have and cannot add others.");
+  toggle.input.addEventListener("change", async () => {
+    band.clear();
+    try {
+      await api("PUT", "admin/settings/allow_own_servers", { value: toggle.input.checked });
+      note.show(toggle.input.checked ? "Members can add servers." : "Members cannot add servers.");
+    } catch (error) {
+      toggle.input.checked = !toggle.input.checked;
+      band.show(refusal(error.key));
+    }
+  });
+  const slot = h("div", {});
+  const draw = (rows) => slot.replaceChildren(rows.length === 0
+    ? h("p", { class: "quiet" }, "No member has a server of their own.")
+    : h("div", { class: "table-scroll" }, h("table", { class: "model-table member-servers" },
+      h("thead", {}, h("tr", {}, ["Member", "Server", "Address", "Models"].map((label) => h("th", { scope: "col" }, label)),
+        h("td", {}))),
+      h("tbody", {}, rows.map((row) => h("tr", {},
+        h("td", {}, row.owner_username), h("th", { scope: "row" }, row.name), h("td", {}, row.base_url),
+        h("td", {}, row.models.join(", ") || "None found"),
+        h("td", { class: "model-find" }, h("button", {
+          type: "button", class: "button button-small", "aria-label": `Remove: ${row.name} of ${row.owner_username}`,
+          onclick: () => remove(row),
+        }, "Remove"))))))));
+  const remove = async (row) => {
+    const sure = await confirmDialog({
+      title: "Remove this server?", icon: "trash", action: "Remove",
+      lines: [h("strong", {}, `${row.name}, of ${row.owner_username}`),
+        "Its models leave the member's list. Their conversations keep their messages, and can go on with another model."],
+    });
+    if (!sure) return;
+    band.clear();
+    try {
+      await api("DELETE", `admin/member-connections/${row.connection_id}`);
+      draw(await api("GET", "admin/member-connections"));
+      note.show(`${row.name} is removed.`);
+    } catch (error) {
+      band.show(refusal(error.key));
+    }
+  };
+  draw(first);
+  return section("Members' own servers", toggle.el, band.el, note.el, slot);
+}
+
 export async function adminPanel(app, tab, onModelsChange) {
   const link = (name, label, iconName) => h("a", {
     class: "button tab", href: `#/admin/${name}`, "aria-current": tab === name ? "page" : null,
@@ -174,5 +227,5 @@ export async function adminPanel(app, tab, onModelsChange) {
   return h("div", { class: "settings" }, h("div", { class: "settings-inner settings-wide" },
     h("nav", { class: "tabs", "aria-label": "Administration" }, link("users", "Users", "users"),
       link("connections", "Connections", "server")),
-    tab === "users" ? await usersTab(app) : await connectionsTab(onModelsChange)));
+    ...(tab === "users" ? [await usersTab(app)] : [await connectionsTab(onModelsChange), await memberServers()])));
 }

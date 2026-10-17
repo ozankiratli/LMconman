@@ -47,6 +47,12 @@ LANGUAGE sql IMMUTABLE AS $$
   SELECT sha256(convert_to('token:' || p_name, 'UTF8'))
 $$;
 
+-- A made-up fingerprint of the key P_KEY, its SHA-256, or NULL for no key.
+CREATE FUNCTION pg_temp.fp(p_key bytea) RETURNS bytea
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT sha256(p_key)
+$$;
+
 -- A made-up password hash named P_NAME.
 CREATE FUNCTION pg_temp.pw(p_name text) RETURNS bytea
 LANGUAGE sql IMMUTABLE AS $$

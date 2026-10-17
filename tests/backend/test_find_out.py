@@ -161,12 +161,12 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
         """A connection the admin added and checked; its id."""
         response = await self.alex.post("/api/admin/connections", json={"name": name, "base_url": base_url})
         connection_id = response.json()["connection_id"]
-        response = await self.alex.post(f"/api/admin/connections/{connection_id}/check")
+        response = await self.alex.post(f"/api/connections/{connection_id}/check")
         self.assertIsNone(response.json()["connection"]["check_error"], response.text)
         return connection_id
 
     async def find_out(self, connection_id: int, **body) -> dict:
-        response = await self.alex.post(f"/api/admin/connections/{connection_id}/find-out", json=body or None)
+        response = await self.alex.post(f"/api/connections/{connection_id}/find-out", json=body or None)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -194,7 +194,7 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_on_a_router_chat_is_found_by_testing_and_what_a_loaded_model_reports_is_recorded(self):
         router = await self.checked("router", "http://router.example.lan/v1")
-        before = self.by_name((await self.alex.get(f"/api/admin/connections/{router}/models")).json())
+        before = self.by_name((await self.alex.get(f"/api/connections/{router}/models")).json())
         self.assertEqual((before["c"]["reported_images"], before["c"]["reported_context"]), (None, None))
         found = await self.find_out(router)
         chat = {t["name"]: t["succeeded"] for t in found["tests"] if t["test"] == "chat"}
@@ -265,8 +265,8 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(t["name"], t["test"]) for t in found["tests"]], [("old-model", "chat")])
         self.assertFalse(found["tests"][0]["succeeded"])
         llama = await self.checked("pi", "http://llama.example.lan:8080/v1")
-        model = (await self.alex.get(f"/api/admin/connections/{llama}/models")).json()[0]
-        await self.alex.put(f"/api/admin/models/{model['model_id']}", json={"speech": False})
+        model = (await self.alex.get(f"/api/connections/{llama}/models")).json()[0]
+        await self.alex.put(f"/api/models/{model['model_id']}", json={"speech": False})
         found = await self.find_out(llama)
         self.assertEqual([(t["test"], t["succeeded"]) for t in found["tests"]], [("chat", True)])
         self.assertEqual((await self.find_out(llama))["tests"], [])
@@ -302,14 +302,14 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
         seen = self.by_name((await self.sam.get("/api/models")).json())
         self.assertEqual((seen["sees"]["context"], seen["blind"]["context"]), (2867, 2867))
         self.assertEqual(self.windows(await self.find_out(vision, guess=4096)), {})
-        response = await self.alex.post(f"/api/admin/connections/{vision}/find-out",
+        response = await self.alex.post(f"/api/connections/{vision}/find-out",
                                         json={"model_id": models["sees"]["model_id"], "guess": 100})
         self.assertEqual(self.windows(response.json()), {"sees": (True, None, 2992, 11)})
         self.assertEqual(self.tries("vision", "sees")[6:], [100, 600, 3600, 21600, 12600, 8100, 5850, 4725, 4162,
                                                             3881, 3740])
         self.assertEqual(self.by_name(response.json()["models"])["sees"]["tested_context"], 2992)
-        await self.alex.put(f"/api/admin/models/{models['sees']['model_id']}", json={"context": 4096})
-        response = await self.alex.post(f"/api/admin/connections/{vision}/find-out",
+        await self.alex.put(f"/api/models/{models['sees']['model_id']}", json={"context": 4096})
+        response = await self.alex.post(f"/api/connections/{vision}/find-out",
                                         json={"model_id": models["sees"]["model_id"], "guess": 4096})
         self.assertEqual(self.windows(response.json()), {})
 
@@ -332,14 +332,14 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_guess_below_one_is_refused(self):
         vision = await self.checked("vision", "http://vision.example.lan/v1")
         sent = len(self.fakes.requests)
-        self.assertRefused(await self.alex.post(f"/api/admin/connections/{vision}/find-out", json={"guess": 0}),
+        self.assertRefused(await self.alex.post(f"/api/connections/{vision}/find-out", json={"guess": 0}),
                            400, "guess_invalid")
         self.assertEqual(len(self.fakes.requests), sent)
 
     async def test_a_model_that_does_not_chat_is_not_shown_a_picture(self):
         gateway = await self.checked("gateway", "http://openai.example.lan/v1")
-        models = self.by_name((await self.alex.get(f"/api/admin/connections/{gateway}/models")).json())
-        await self.alex.put(f"/api/admin/models/{models['whisper-1']['model_id']}", json={"chat": False})
+        models = self.by_name((await self.alex.get(f"/api/connections/{gateway}/models")).json())
+        await self.alex.put(f"/api/models/{models['whisper-1']['model_id']}", json={"chat": False})
         found = await self.find_out(gateway)
         self.assertEqual(sorted((t["name"], t["test"]) for t in found["tests"]),
                          [("qwen3-4b", "chat"), ("qwen3-4b", "speech"), ("whisper-1", "speech")])
@@ -357,19 +357,19 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
         router = await self.checked("router", "http://router.example.lan/v1")
         await self.find_out(router)
         self.assertEqual((await self.find_out(router))["tests"], [])
-        models = self.by_name((await self.alex.get(f"/api/admin/connections/{router}/models")).json())
-        response = await self.alex.post(f"/api/admin/connections/{router}/find-out",
+        models = self.by_name((await self.alex.get(f"/api/connections/{router}/models")).json())
+        response = await self.alex.post(f"/api/connections/{router}/find-out",
                                         json={"model_id": models["b"]["model_id"]})
         self.assertEqual([(t["name"], t["test"]) for t in response.json()["tests"]], [("b", "chat"), ("b", "speech")])
-        await self.alex.put(f"/api/admin/models/{models['a']['model_id']}", json={"chat": True})
-        response = await self.alex.post(f"/api/admin/connections/{router}/find-out",
+        await self.alex.put(f"/api/models/{models['a']['model_id']}", json={"chat": True})
+        response = await self.alex.post(f"/api/connections/{router}/find-out",
                                         json={"model_id": models["a"]["model_id"]})
         self.assertEqual([(t["name"], t["test"]) for t in response.json()["tests"]], [("a", "speech")])
 
     async def test_one_model_is_found_out_alone(self):
         router = await self.checked("router", "http://router.example.lan/v1")
-        models = self.by_name((await self.alex.get(f"/api/admin/connections/{router}/models")).json())
-        response = await self.alex.post(f"/api/admin/connections/{router}/find-out",
+        models = self.by_name((await self.alex.get(f"/api/connections/{router}/models")).json())
+        response = await self.alex.post(f"/api/connections/{router}/find-out",
                                         json={"model_id": models["b"]["model_id"]})
         self.assertEqual(response.status_code, 200, response.text)
         found = response.json()
@@ -377,20 +377,20 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
         tested = self.by_name(found["models"])
         self.assertEqual([tested[n]["tested_chat"] for n in "abc"], [None, True, None])
         gateway = await self.checked("gateway", "http://openai.example.lan/v1")
-        elsewhere = (await self.alex.get(f"/api/admin/connections/{gateway}/models")).json()[0]["model_id"]
-        self.assertRefused(await self.alex.post(f"/api/admin/connections/{router}/find-out",
+        elsewhere = (await self.alex.get(f"/api/connections/{gateway}/models")).json()[0]["model_id"]
+        self.assertRefused(await self.alex.post(f"/api/connections/{router}/find-out",
                                                 json={"model_id": elsewhere}), 404, "no_such_model")
 
     async def test_a_member_cannot_find_out(self):
         router = await self.checked("router", "http://router.example.lan/v1")
-        self.assertRefused(await self.sam.post(f"/api/admin/connections/{router}/find-out"), 403, "not_admin")
+        self.assertRefused(await self.sam.post(f"/api/connections/{router}/find-out"), 403, "not_admin")
         self.assertEqual([r for r in self.fakes.requests if r.url.path == "/v1/chat/completions"], [])
 
     async def test_a_connection_never_checked_has_no_protocol_to_test_with(self):
         response = await self.alex.post("/api/admin/connections",
                                         json={"name": "new", "base_url": "http://router.example.lan/v1"})
         connection_id = response.json()["connection_id"]
-        self.assertRefused(await self.alex.post(f"/api/admin/connections/{connection_id}/find-out"),
+        self.assertRefused(await self.alex.post(f"/api/connections/{connection_id}/find-out"),
                            400, "protocol_unknown")
 
 
