@@ -422,3 +422,272 @@ Z: *"Now the stop error."* The failure is the one `the-frontend.md` recorded on 
 - The flows pass 47 steps, three runs in a row.
 
 **Not explained still:** the flows' failures at the microphone's dictation and at saving the username twice, on 2026-10-15; neither recurred.
+
+## Added 2026-10-16, against `c2423d5`: a model on, off or removed, and the model table at full width
+
+Z, after committing: *"What is the solution for Find out"*, about the column out of sight below 1440 px, *"YEs to image test"*, and *"We need to allow enable/disable or remove of each model from the model list."* The agent put four questions, each with its recommendation. Z chose: the model table in a card of its own at full width; Find out asking about a picture for images; a disabled model hidden and refused; and, against the agent's recommendation of removing only models not found at the last check, *"Any model. Refresh all brings it back."*
+
+**What was built** (the image test is next, as a change of its own).
+
+- **The schema:** `models.enabled`, true when a model is first found, and kept by later checks. `models()` leaves out a disabled model; `model_access` and `_usable_model` refuse it with `model_unavailable`, the key a model not found already had, whose words, *"That model is not available any more. Choose another above."*, fit both. `admin_models` returns it. `admin_set_model_enabled` turns a model on or off, and `admin_delete_model` removes it; conversations and messages keep its name and lose it as their model, by the foreign keys' `ON DELETE SET NULL`. A later check that finds it adds it as new.
+- **The endpoints:** `PUT /api/admin/models/{id}/enabled` with `{"enabled": ...}`, and `DELETE /api/admin/models/{id}`.
+- **The interface:** the models leave the editor's card for a card of their own, *Models of* the connection, under both the list and the editor; a phone stacks it under the editor, and its table scrolls sideways. Each model has an *On* checkbox, and *Remove* beside *Find out*, after a confirmation. A model that is off is muted. The manual's Connections has *On, and Remove*.
+
+**What the agent decided, for Z to keep or change:**
+
+- **A disabled model can still be found out about**, since the admin may want to know what it does before turning it on.
+- **Remove's confirmation says a check brings the model back**, rather than the usual *This cannot be undone.*, which would be false for a model its server still lists.
+- **The view draws the editor and the models together**, once both are fetched. The flows found a moment in which the editor showed one connection and the table another's models, which a person would see too.
+
+**How it was checked.**
+
+- `tests/db/connections.sql`, a section *Enabling and removing models*, 14 checks: a member refused, a model that does not exist, enabled when found, off leaving the members' list but not the admin's, refused for a request and for a conversation, kept off by a check, on again; removing refused to a member, a model that does not exist, the model leaving both lists, its conversation kept with no model, and a check adding it again as new, enabled, with nothing set. 295 pass. Three copies of the schema each fail a check: `models()` listing a disabled model, `model_access` sending to one, and a conversation taking one.
+- `test_connections.py`, `test_the_admin_disables_enables_and_removes_a_model`; the backend's 156 tests pass.
+- The flows, 48 steps, twice: one new, turning `qwen3-4b` off and on, and removing `whisper-1`, which *Refresh all* brings back with a new id and nothing set. They first failed twice, on the agent's own code: a row whose cells were appended as an array, which the page turned into text, and the editor and the table of different connections at once.
+- 296 screens; at 1280 px the whole table is in sight, *On* and the buttons included.
+
+**The schema's change and `lmcm_db`.** Z asked whether the database needs a rebuild. It does: until then, Z's server on 8642, running the new code, shows every model as off, and *On* and *Remove* fail. A rebuild empties the database after dumping it. The agent offered a one-off migration that would keep the data. Z: *"How do I migrate? Did we build that? if not don't build."* None was built, and LMconman still changes its schema only by a rebuild. Z then: *"We will build a migration once we are ready to start versioning. It's just too early."*
+
+## Added later on 2026-10-16, against `c2423d5`: Find out's image test
+
+Z: *"Image test."* As Z chose, from the agent's proposal: a model is asked about a picture, rather than counted as reading images when its server accepts one, which holds only where a server is known to refuse a picture a model cannot read.
+
+**What was built.**
+
+- **The test** (`find_out.py`): a 64 by 64 PNG of one plain color, made by the module, sent with *"What color is this picture? Answer with one word."*, a reply of at most 32 tokens; then again with another color. The two colors are drawn at random from red, green, blue and yellow. A model whose replies name both, as words, in any case, reads images; the first that does not ends the test. A failure is the server's, as a reply records it, or `image_unseen`, with what the model said.
+- **Which models are asked:** those whose images are not known, but not one known not to chat, nor one whose chat test failed in the same run, since neither could answer.
+- **The schema:** `models.tested_images`, counted after the admin's value and the server's report in `models()` and `model_access`; `admin_models` returns it; `admin_record_tests` takes it, a fifth argument.
+- **The interface:** a line for each image test, *reads images* or *did not read the pictures*, with *"The model did not name the color of the picture it was sent."* and what it said; the confirmation says what the test sends. The manual's Find out says how it works.
+- **The made-up servers:** `picture_color` in `fake_servers.py` reads the first pixel of a request's PNG and names the nearest of the test's colors. The router's models that take images name it; a new plain server, `vision`, has `sees`, which names it, and `blind`, which drops the picture and says *Hi*.
+
+**What the agent decided, for Z to keep or change:**
+
+- **Two pictures, of four colors**, so that a model that cannot see and guesses at random names both at most once in twelve times: one in four for the first, and one in three for the second if it never repeats a color. A blind model more often says it cannot see, or answers something else.
+- **32 tokens for each reply**, since a model may say more than one word, or think first.
+- **The color is matched as a word in the reply's text**, not in its reasoning, which may name colors without having seen.
+- **Ollama is tested too, where its report does not say**, since the relay sends it pictures as it sends the chat's.
+
+**How it was checked.**
+
+- `tests/db/connections.sql`: what a test found of images counts where nothing else says, the server's report wins over it, and the admin sees it. 295 pass.
+- `test_find_out.py`, 9 tests, two new: `sees` found to read images and `blind` not, with *"image_unseen: Hi"*, the question as sent, two pictures of different colors; and on the plain gateway, a model whose chat test fails and one the admin set not to chat are not sent a picture. The router's `c`, whose images were unknown, is shown two pictures and found to read them, and its requests are counted apart from the chat test's. The backend's 158 tests pass.
+- Node: the image test's two lines. The flows, 49 steps, one new: Find out all on `vision`, its lines and words, and `sees`' *Reads images* reading *Yes, tested*. 296 screens.
+- Four copies with a rule broken each fail: any answer taken, a model known not to chat shown pictures, one color asked twice, and `models()` ignoring what the test found.
+
+**Not checked:** a real model given the pictures; whether a 2B vision model names a plain color is a fact of the model, and Z's servers would show it.
+
+**The lines' words, and a first run on Z's gateway.** Z ran Find out on hailo-gw and pasted what it showed for `qwen2-vl-2b-instruct`: *chats*, *transcribes*, *transcribes*. The second line was the image test's: Z's page had been loaded before the lines' words changed, and the earlier words named every test but chat *transcribes*. Z asked for *transcribes images* and *transcribes audio*, then: *"reads iimages is better"*. The lines are now *reads images* and *transcribes audio*, and *did not read images* and *did not transcribe audio*. Z's run also shows the image test passed for a real vision model.
+
+It shows too that every hailo-gw model passes the audio test: the gateway's transcription endpoint takes the request's `model` only for compatibility, and always transcribes with its Whisper. So LMconman records each of its models as transcribing, which is true of what a request naming one gets, and misleading. The agent offered to have hailo-gw refuse a transcription naming a model other than its Whisper, as it refuses a chat for a model it does not have; it is Z's to decide.
+
+**A second run, after Z restarted LMconman.** Z pasted what Find out showed for `qwen3-vl-2b-instruct`: *chats*; *did not transcribe*, with *The reply failed (image_unseen)* and the model's answer, which is not recorded here; and *transcribes*. Z: *"I think something is not right"*.
+
+- **The page was older than the code.** The words were the earlier scripts', which the browser still ran: a restart of the server does not reach a page already loaded, and the files were served with no `Cache-Control`, which leaves a browser free to reuse them unasked, by its own reckoning, for hours in the case of a page two days unchanged. Every answer now carries `Cache-Control: no-cache`, so that a browser asks before reusing a file, and an update reaches the next load. `test_web.py` checks it of the page's files, and fails on a copy without it.
+- **The image test failed a model that reads images.** `qwen3-vl-2b-instruct` did not name the color, where `qwen2-vl-2b-instruct` named both. The agent's guess was that a picture of one plain color has nothing in it, and a model may say so. The agent proposed two changes, a colored circle on white with *"What color is the circle?"*, and the picture before the question, which the relay sends after it, and offered Z a script to settle them on the gateway with data. Nothing is changed of the test yet.
+
+**The script, and audio.** Z: *"Write the script and we can test it."* It is `.tmp/probes/image_probe.py`, for Z to run against the gateway, with Python's standard library alone: for each model, four ways, a plain picture or a circle of the color on white, the question before the picture, as LMconman sends it, or after; a few tries of each with a color drawn at random; each answer printed, then how often each way named the color. The key is read from a file and never printed. The agent tried it against a stand-in server of its own on 8644, which names the color only when the question comes first; it counted both outcomes.
+
+On audio, Z: *"It should not if the model can really transcribe. vlms can describe an audio I think. That is the test, if it can process audio but not transcribe it, it should be its own category."* The agent read it as: a model passes the audio test only if it really transcribes; and a model that takes audio in a chat without transcribing it is a capability of its own. It set out three changes for Z to choose among and order: hailo-gw refusing a transcription that names a model other than its Whisper, since its vision models take pictures and not sound; an audio test that sends a spoken word and checks the transcript holds it, as the image test checks the color; and *hears audio*, a model that takes audio inside a chat message, as the OpenAI protocol's audio part allows, which needs the reference's audio part, unprinted in R-024, and llama.cpp's documentation on audio input read first, and a way for the chat to send audio to such a model.
+
+**What the probe found.** Z ran it against hailo-gw, three tries of each way for each of its vision models. How many tries named the color:
+
+| Model | Plain, question first | Plain, picture first | Circle, question first | Circle, picture first |
+| --- | --- | --- | --- | --- |
+| `qwen2-vl-2b-instruct` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| `qwen3-vl-2b-instruct` | 0 of 3 | 3 of 3 | 0 of 3 | 2 of 3 |
+
+So the order decides it, and the agent's guess about the plain picture was wrong: with the picture first, `qwen3-vl-2b-instruct` named a plain picture's color every time, and a circle's two times in three. The image test now sends the picture before the question, and keeps the plain picture. The relay takes a message's `images_first`, which Find out alone sets; a chat's images still follow its text, as before. `test_find_out.py` checks the order, and a copy that sends the question first fails it. The backend's 158 tests and the flows' 49 steps pass.
+
+Whether a chat's images should come before its text too is Z's to decide: the probe asked one question, and showed one of two models answering it only with the picture first.
+
+**A slip, found and mended before any commit.** The section *A second run* above first held the agent's translation of what `qwen3-vl-2b-instruct` answered, and log row 0100 a paraphrase of it. `CLAUDE.md` keeps what anyone says to a real model out of the repository, unless Z approves it by name. Both were taken out before a commit; the probe's answers are not recorded, only their counts, and neither is the gateway's address.
+
+## Added later on 2026-10-16, against `c2423d5`: *No, tested*, and a model tested again
+
+Z ran Find out on hailo-gw: `qwen3-1.7b-instruct`, a text model, *did not read images*, the gateway answering HTTP 400 that the model does not accept images. Z: *"It says this but does not set the value to "No, tested""*. That was the agent's decision of 2026-10-15, that a test records only what a model does, since a failure can be the server's or the network's. The agent asked which failures should record no, and whether Find out should test again what it recorded as no; Z chose the agent's recommendations, and then added: *"One thing we should allow is if the user wants to test a tested model again "Find out" button of the model should redo the test."*
+
+**What was built.**
+
+- **What a test records** (`find_out.py`, `verdict`): yes when it succeeds; no when the server refuses the request, with HTTP 400, 404, 405, 415 or 422, or the model names a picture's color wrongly, `REFUSALS`; and nothing for any other failure, a server out of reach, a timeout, a key refused, too many requests, or a server error. A later test's yes or no replaces an earlier one; nothing keeps it.
+- **Which tests run:** *Find out all* tests only what nothing says yet, so a no stays, as Z chose. A model's own *Find out* tests again whatever its server does not report and the admin has not set, what was tested before included, as Z added.
+- **The interface:** a choice left to the server reads *No, tested* where a test found no. The confirmations say which way a run tests, and what is recorded. The manual's Find out says it all.
+- **A consequence:** a model tested not to chat now leaves the chat's model picker, and one tested not to transcribe leaves *Transcribe*, as one reported or set so does.
+
+**How it was checked.** `test_find_out.py`, 11 tests, two new: a server's error, HTTP 500, records nothing, and a second run tests the same again; and a model's own Find out tests again what was tested, but not what the admin set or the server reported, while *Find out all* tests nothing more. The tests that saw the server refuse now expect *no*. `tests/db/connections.sql`: a test's no replaces a yes found before; 296 pass. Node: *No, tested*. The flows' step on `pi` now finds *No, tested* for transcribing, the model's own Find out finding the same again, and *Find out all* finding nothing left; 49 steps pass. Three copies with a rule broken fail: failures recording nothing, a server error taken for a refusal, and a model's own Find out not testing again. The backend's 160 tests pass; 296 screens.
+
+## Added later on 2026-10-16, against `c2423d5`: images first in every chat, and the audio test set out
+
+Asked whether a chat's images should come before its text too, as the image test's now do, Z: *"Yes."* The relay now sends every OpenAI-compatible message's images before its text, and the `images_first` switch, which only the image test set, is gone. `test_chat.py`'s two tests of an image's parts expect the image first; a copy that sends the text first fails them and the image test's check of the order. The backend's 160 tests pass.
+
+On audio, Z: *"For audio, we should use a 30 second paragraph. Starts with: "Summarize this:" If the model transcribes it close to same, it transcribes. If it instead explains it, then the model can describe audio."*
+
+**What the agent set out, for Z to decide, before anything is built:**
+
+- **The clip:** a paragraph spoken by `espeak-ng`, installed on Z's machine, at 150 words a minute, made 16 kHz mono WAV with `ffmpeg`; carried with LMconman as a file. The agent's draft, 76 words, measured 29.8 s and 953 KB: *"Summarize this: The village library opened a new reading room last spring. It has tall windows that face the river, twelve wooden tables, and a quiet corner with soft chairs for children. On weekday mornings, retired teachers read stories aloud there. In the afternoons, students come in to study after school. The librarian says that visits have doubled since the room opened, and the town now plans to keep it open in the evenings next year."*
+- **Where it goes:** to the transcription endpoint, on the OpenAI-compatible protocol, as the silence goes now; and, to see whether a model describes audio, in a chat message, once R-034 and R-035, written for Z to clear, give the audio part's form and whether llama.cpp takes it.
+- **How a reply is judged:** *close to the same* as the paragraph's words, in order, compared without case or punctuation, for *transcribes audio*; not close, but naming several of its words of substance, such as *library*, *river*, *children* and *students*, for *describes audio*; neither, for a failure.
+- **Describes audio** as a capability of its own, beside *Transcribes*, with nothing in the chat yet that sends a model audio.
+- **hailo-gw**, still open: refusing a transcription that names a model other than its Whisper, without which its vision models pass as transcribing.
+
+**What Z decided, and the probe.** Z cleared R-034 and R-035, and: *"1. Paragraph sounds great. 2. Let's test both with a script first for all models? 3. Agreed. 80% sounds good. For the rest, let's see the data first. 4. Can be in the audio column as a value "Not reported,Transcribes, Decribes, Both, No"? 5. Transcriptions should only be sent to transcribe models."*
+
+- **The reads:** R-034, the OpenAI reference's audio part: `{"type": "input_audio", "input_audio": {"data": <base64>, "format": "wav" or "mp3"}}`. R-035, llama.cpp's documentation: its server takes audio, through `libmtmd`, on `/chat/completions`, for a model loaded with its multimodal projector, and lists Ultravox, Voxtral, Qwen3-ASR, and Qwen2.5 and Qwen3 Omni and Gemma 4 among the models that take it. It does not say in what part a request carries the audio, nor whether the model list says a model takes it.
+- **The probe,** `.tmp/probes/audio_probe.py`, for Z to run: it makes the clip from the paragraph it holds, with `--make-clip`, so the text and the clip come from one source; then sends it to every model a server lists, or those named, at the transcription endpoint and in a chat message as the audio part alone. For each answer it gives how much of the paragraph it covers, the paragraph's words found in it in order as a share of all its words, and which of six key words it names. Against a stand-in of the agent's own, a transcript with a few words wrong covered 96% and named all six; a summary covered 17% and named all six; refusals showed as such.
+- **The Audio column**, one choice for both kinds, *Not reported*, *Transcribes*, *Describes*, *Both* or *No*, waits for the probe's data, as the judging of a description does. Z's *Decribes* is read as *Describes*.
+- **hailo-gw** now refuses a transcription naming a model other than its Whisper, as the agent read Z's 5 (`hailo-gw.md`).
+
+**What the audio probe found.** Z ran it against hailo-gw, as deployed before that change, and against llama-serve, a llama.cpp router with three text models. The models' answers are not recorded here; what each way answered is:
+
+| Server | Transcription endpoint | Chat, the clip as an audio part |
+| --- | --- | --- |
+| hailo-gw, every model, Whisper's included | 200, covering 91% of the paragraph, naming all six key words | 400, *"unsupported content part 'input_audio'"* |
+| llama-serve, each of its three models | 501, *"The current model does not support audio input."* | 500, *"audio input is not supported"*, with a hint that the model may need its projector |
+
+- **A real transcript clears 80% with room:** Whisper's, of `espeak-ng`'s voice, covered 91%.
+- **No model took audio in a chat**, so there is no data yet for *describes*. On hailo-gw, the 400 is a refusal and would record no; on llama.cpp, the 500 is a server error, and would record nothing.
+- **llama.cpp's server answers the transcription endpoint**, refusing it, 501, for a model without audio input. The manual's *Speech* said *"Ollama and llama.cpp have none"*; *"and llama.cpp"* is taken out, and nothing is claimed of what it does with an audio model. Its 501 is not among the refusals that record no.
+
+Z then: *"Should we try with something else: "Explain this: encyclopedia""*, *"Between the vlms and whisper"*, *"I'll apply the new code"*, and *"Can you give me specific instructions?"* The agent wrote the steps to deploy hailo-gw's new code, the key moved to its file first where the environment still held it, and how to check that a vision model's transcription is refused, 404, and Whisper's answered, 200. On the short clip, it answered that a transcriber would give the phrase back and a model that hears would explain the word, but that neither server has a model taking audio in a chat, so describing needs an audio model, such as one llama.cpp lists, loaded with its projector.
+
+Z: *"It was the right code on the server. 1) fine. 2) vlm should be describing it but it doesn't that's why we should try short test too."*
+
+- **HTTP 501 records no** (`REFUSALS`), llama.cpp's answer for a model without audio input; its 500 for audio in a chat still records nothing. `test_find_out.py`'s `VerdictTest` sets out what each failure records, and a copy without 501 fails it.
+- **The short clip** is in the probe, `--clip explain`: *"Explain this: encyclopedia."*, 2.7 s, with the words an explanation would likely name, *reference*, *knowledge*, *information*, *book*, *article*, *topic* and *subject*. On made-up answers, a transcript covers all of the phrase and names none of them; an explanation covers a third and names five.
+- **The vision models and audio.** The agent told Z that Qwen2-VL and Qwen3-VL take text and pictures, R-035 listing them among the vision models and the audio models apart, and that hailo-gw's chat refuses an audio part before any model sees it, so a shorter clip would not change their answer; hailo-gw could instead transcribe an audio part with Whisper and give the model the text, which would again be Whisper hearing.
+- **The code on the gateway.** The probe got 200 from hailo-gw's transcription endpoint for every vision model, which the code with row 010F's change answers with 404. The agent gave Z two commands to see which code the gateway runs and whether it restarted after it was installed.
+
+**With the new code on the gateway.** Z ran the probe with the short clip: every hailo-gw model but Whisper was refused at the transcription endpoint, 404; Whisper's transcript covered the whole phrase and named none of the key words; and every model refused the clip in a chat, 400, which hailo-gw's own reading of a message gives for any part but text and an image, before a model is asked. Z: *"This doesn't sound right"*; the agent set out why the gateway answers so, and that its vision models take pictures and its text models text. Z: *"OK! No actually I'm wrong it is correct. For microphone, we will always use whisper to convert it to text and the text entry will be the input for the model. This actually makes sense."*
+
+That is how the microphone already works: a dictation is transcribed by a model that transcribes, and its text goes into the message box. The agent proposed, for Z to decide: Find out's audio test sending the short clip in place of silence, a transcript covering at least 80% of the phrase recording *Transcribes, tested*, and a refusal *No, tested*; and *describes* left out, nothing in LMconman sending a model audio in a chat, and no model on Z's servers taking it.
+
+## Added later on 2026-10-16, against `c2423d5`: the audio test, built
+
+Z: *"Yeah "describes" is out and we should disable those, we should still keep it as code for later deployment. Let's write a medium length text between short and long. Decrease the value to 50% and report accuracy during the test."*
+
+**The text and the clip.** The agent wrote the text, without numbers, since a transcriber may write a number as figures: *"Explain this: A lighthouse stands on the rocks at the harbor entrance. Its lamp turns all night, and ships use the light to find the safe channel into the port."* It is 30 words, between the phrase's 3 and the paragraph's 76, and the clip is 10.8 s and 346 KB, against 2.7 s and 29.8 s. The agent's reply to Z gave it as 28 words; with *"Explain this:"* it is 30, as `find_out.words` counts it. *"Explain this:"* stays at its head, so that the same clip serves the describing test if it is turned on. The text is `SPEECH` in `find_out.py`; `dev/speech/speak.py` speaks it into `lmconman/find_out.wav` the way the probe made its clips, `espeak-ng` at 150 words a minute and `ffmpeg` to 16 kHz mono 16-bit, and writes the text into the file as its comment. A test reads that comment back and compares it with `SPEECH`, so the clip cannot fall behind its text unnoticed; the probe's clips carried `ffmpeg`'s own LIST chunk, and hailo-gw's Whisper read them, so the chunk is not new to it. Neither tool is installed by LMconman; they are needed only to speak the clip again. The clip has not been sent to a real server; Whisper's accuracy on it is Z's to see.
+
+**The rule.** Accuracy is the share of the text's words a transcript has in their order, lowercased and without punctuation, as `difflib`'s matching blocks count them, the probe's measure; it is a whole percentage, rounded down, so that a line never shows 50% for a transcript that failed. At 50% or more the model transcribes, *Yes, tested*; below, the failure is `speech_unheard`, with the transcript after it, and records *No, tested*, as a picture's color named wrongly does. A refusal gives no transcript and so no accuracy. Each outcome now carries `accuracy`, and the line reads, for instance, *"whisper-1: transcribes audio (93% accurate)"*. The made-up gateway's whisper-1 hears the clip with two words wrong, 93%; its qwen3-4b gives the first two words, 6%, and is said not to transcribe, with the reason.
+
+**Describing, kept and off.** `describes()` sends the clip alone in a chat message, as an `input_audio` part (R-034), and takes an answer with less than half of the text's words that names at least two of a list of word starts, *lighthouse*, *ship*, *harbo*, *coast*, *beacon*, *navigat*, *guid* and *sailor*, as describing it. The list and the two are the agent's, with no data behind them, since no model on Z's servers took audio in a chat. It runs only while `DESCRIBING` is `True`; it is `False`, and nothing in the schema records what it finds. The relay's OpenAI-compatible message takes `audio` beside `images` for it; a chat sends none. A test turns it on against a made-up server whose models answer about the clip, give its words back, refuse the part or drop it.
+
+**Checked.** The backend's 165 tests, Node's 43, and the flows' 49 steps pass. Nine copies, each with one change, fail: 50% refused; words counted in any order; describing on; a poor transcript recording nothing; any transcript taken; the text changed without the clip spoken again; an answer naming no key words taken as describing; the audio part in another form; and a line without its accuracy. A screenshot of the gateway's findings, from a scratch copy of the flows, shows both of qwen3-4b's lines, the second with its accuracy and the transcript.
+
+**Not checked:** the clip against any real server, and the describing test against any model that takes audio.
+
+## Added later on 2026-10-16, against `c2423d5`: finding a model's window by testing, set out
+
+Z asked for *"a calculated context window check"* in Find out, then: *"Is context window something we can claculate for each model?"* The agent answered that it is not the model's alone: the server runs a model with a window its owner chose, llama.cpp's `--ctx-size`, Ollama's `num_ctx` or its default, a Hailo model's capacity compiled into its file. So a window can be read where a server reports it, as LMconman does from llama.cpp's `/props`, or measured by testing where a server refuses a prompt longer than it; a plain OpenAI-compatible server, hailo-gw among them, reports none. hailo-gw refuses such a prompt, HTTP 400 `context_length_exceeded`, when it leaves fewer than 32 tokens for the answer, from the capacity HailoRT gives for the loaded file. How llama.cpp and other servers answer at the limit is not known from any read or data.
+
+Z then: *"sending growing requests is one idea. I think there are better search algorithms. We can use an algorithm where the user guesses a value, the model first goes and checks 1x if it passes, it looks at maybe something like 6x, if it still passes it checks 36x, if 6x fails it checks 2x. (so at every passing state 6x growth, and at every fail 3x shrink). Until there is one passing and one failing value. Then takes average of the two. until the difference between the two values are less than 10% of the original x value."* And: *"For Hailo models can we find the information online?"*
+
+**The search, simulated.** The agent simulated it in its scratchpad, with no server: a try passes when its length is no more than the window. Windows of 512, 2016 (hailo-gw's 2048 less its 32), 4096, 8192, 32768 and 131072, against guesses of 512, 2048, 4096 and 32768, 24 cases in all:
+
+| Variant | Tries | Found over the window | Worst error |
+| --- | --- | --- | --- |
+| As Z set it: x6 on a pass and /3 on a failure until bracketed, then averages; stops when the two are less than 10% of the guess apart; gives the average | 4 to 19 | 11 of 24 | +58%, a guess of 32768 for a window of 512 |
+| The same, going on with x6 and /3 while the next try falls between the pass and the failure, which is how the agent read *"if 6x fails it checks 2x"* | 4 to 18 | 17 of 24 | +58% |
+| Bracketed as Z set it; stops when the two are less than 10% of the pass apart; gives the largest pass | 5 to 11 | 0 of 24 | -8.6% |
+
+What the agent read from it: the average of a pass and a failure can lie above the window, and a window recorded too large lets the meter show room the server refuses; and a tolerance of 10% of the guess makes the answer coarse when the guess is high and the tries many when it is low, where 10% of the pass is the same share whatever the guess. Going on with x6 and /3 inside the bracket did not save tries. The largest try is up to six times the window, the x6 step past it. Not settled by the simulation: lengths are LMconman's estimate of tokens except where a server counts them; a failure must be told apart from other refusals, which record no for chat today; and a server that cuts a long prompt short rather than refusing it would pass every try.
+
+**The Hailo read.** Z's smoke tests of 2026-10-09 and 2026-10-10 found every text and vision model with a fixed window of 2048 tokens, input and output together; they did not cover Qwen2.5-Coder-1.5B-Instruct, added later. The agent wrote R-036, Hailo's listing of its generative models, for Z to clear, and told Z that hailo-gw already reads each loaded file's exact capacity from HailoRT, a listing online being a second source that may not match the files deployed.
+
+Z: *"Let's work on the context window. The shape you describe is the shape I was thinking of, stopped short of describing which model to use. Simple question if we decrease the error rate to 5% from 10%, how many more tries do we add? Also would using 4x-1/2x or other multipliers decrease the number of tries?"* The agent took the shape as the third row above: bracketed by multipliers, then averaged until the pass and the failure are less than a share of the pass apart, the pass recorded.
+
+**Tolerance and multipliers, simulated.** 2,000 windows, log-uniform from 256 to 262144 tokens, each searched from two kinds of guess: any length in the same range, and one within 4 times of the window either way. Tries, as mean, 95th percentile and most:
+
+| Up, down | Any guess, 10% | Any guess, 5% | Guess within 4x, 10% | Guess within 4x, 5% |
+| --- | --- | --- | --- | --- |
+| x6, /3 | 7.8, 10, 12 | 8.7, 11, 13 | 6.7, 8, 8 | 7.6, 9, 9 |
+| x4, /2 | 8.0, 12, 15 | 8.9, 13, 16 | 6.2, 7, 8 | 7.1, 8, 9 |
+| x4, /4 | 7.7, 10, 11 | 8.6, 11, 12 | 6.5, 7, 8 | 7.4, 8, 9 |
+| x3, /3 | 7.7, 11, 13 | 8.7, 12, 14 | 6.4, 8, 8 | 7.3, 9, 9 |
+| x2, /2 | 8.3, 13, 15 | 9.2, 14, 16 | 5.9, 7, 8 | 6.9, 8, 9 |
+| x6, /2 | 8.0, 12, 15 | 9.0, 13, 16 | 6.5, 8, 8 | 7.5, 9, 9 |
+| x8, /2 | 8.1, 12, 15 | 9.1, 13, 16 | 6.8, 8, 9 | 7.7, 9, 10 |
+| x8, /4 | 7.8, 10, 12 | 8.8, 11, 13 | 7.1, 8, 9 | 8.0, 9, 10 |
+| x16, /4 | 8.0, 10, 12 | 9.0, 11, 13 | 7.6, 10, 10 | 8.6, 11, 11 |
+
+- **5% adds one try at most**, 0.93 to 0.98 on average, for every pair: each average halves the gap, so halving the tolerance takes one more halving or none. Every recorded window lay within the tolerance below the real one. How close LMconman's estimate of tokens comes to a server's own count has not been measured, which bounds what 5% means where the server does not count.
+- **The multipliers move the mean by less than one try.** How far the guess is matters more: about 8 tries from any guess, about 6 to 7 from one within 4 times. A small *down* costs most when the guess is far too high, as x4, /2 and x2, /2 take up to 15; a small *up* is cheapest when the guess is close. x4, /4 had the fewest at most from any guess, 11.
+- **The try past the window** is at most *up* times it, so x4 sends a failing try at most 4 times the window where x6 sends one at most 6 times. A guess far above the window is itself the largest try, whatever the multipliers.
+
+**A claim corrected.** The agent told Z that x4, /4 had the lowest worst case from a bad guess, 11 tries. Z: *"how does this work. it shouldn't."* It was wrong: the table's *most* is the most among 2,000 random cases, not the worst case. Over every window and every guess on a grid of 401 lengths from 256 to 262144, the worst cases at 10%, and at 5%, are:
+
+| Up, down | 10% | 5% | 10%, guess too low / too high |
+| --- | --- | --- | --- |
+| x6, /3 | 12 | 13 | 11 / 12 |
+| x4, /2 | 15 | 16 | 12 / 15 |
+| x4, /4 | 12 | 13 | 12 / 11 |
+| x2, /2 | 16 | 17 | 16 / 15 |
+| x3, /3 | 13 | 14 | 13 / 12 |
+| x6, /2 | 15 | 16 | 11 / 15 |
+| x8, /2 | 15 | 16 | 12 / 15 |
+| x8, /4 | 12 | 13 | 12 / 11 |
+| x16, /4 | 12 | 13 | 12 / 11 |
+
+x4, /4's worst case is a guess at the bottom of the range for a window at its top: 256 times 4 five times is 262144, which passes, so a sixth step is needed to fail. The random cases missed that corner. A worst case is bracketing and averaging together: a larger *up* brackets a window above the guess in fewer steps but leaves a wider bracket to average, which gives back about a try, while a smaller *down* adds steps to bracket a window below the guess without saving any averaging, since a gap of 2 or of 3 times the pass both take 5 averages to come under 10% of it. So x6, /3 is at its worst going down, and x4, /4 going up, and neither is better. The means and the 95th percentiles above came from the random cases and stand.
+
+**Z's choice, and the probe.** Z: *"6-3 with 5% error it is. We should try a probe first. R-036 cleared."* The search is x6 on a pass and /3 on a failure, then the average until the pass and the failure are less than 5% of the pass apart, and the largest pass is the window found.
+
+- **The Hailo reads.** R-036's README gave no context lengths and pointed to `docs/MODELS.rst`, which R-037, cleared by Z, read: 2048 for each of the six models hailo-gw serves, the coder among them (`hailo-gw.md`). Whether that counts the input and the output together, the list does not say.
+- **The probe,** `.tmp/probes/window_probe.py`, for Z to run, Python's standard library alone, as the other probes are. For each model named, it sends Hello first, and leaves a model whose Hello fails; then it runs the search from the guess Z gives. A try is one user message of plain words repeated, as many tokens long as LMconman's estimate counts, a token for 4 bytes, sent for a reply of one token, not streamed. Any error status is a failure and is printed with the error; a timeout or a failed connection ends the search with nothing found. Where the server counts a request's tokens before it is sent, at llama.cpp's `input_tokens`, each try is counted there first, and each answer's `usage.prompt_tokens` is printed, so the estimate can be set beside the server's own count. A pass whose `prompt_tokens` is under half the estimate is said to be possibly cut short. A try longer than a ceiling, 1,048,576 tokens unless set, is not sent; the ceiling is tried in its place, and if it passes the search ends with no failure. The models' replies are not printed.
+- **Tried against stand-ins** of the agent's own on 8644, each started and stopped by its process id. One with a window of 8192 that refuses a longer prompt with 400 and counts tokens, at 4.3 bytes a token: 7 tries from a guess of 2048, the largest pass 8768 by the estimate and 8165 by the stand-in's count. One with a window of 2048, from a guess of 100000: 10 tries, the largest pass 2159 and 2018. One that cuts a long prompt to 4096 and answers 200: each try past it said to be possibly cut short, and the search ended at the ceiling. A key refused: Hello failed, and nothing more was sent.
+
+**A slip.** Writing R-037's *Done*, the agent added a *Cleared* line of its own above it, marked as written by Z, which left Z's own *Cleared* line below the *Done*. It saw the two lines when it checked the entry, took its own out, and moved the *Done* after Z's line, which was not changed. Every entry now has the one *Cleared* line Z wrote; `git diff dev/READING-LOG.md | grep -c "written by Z"` gives 0.
+
+**What the window probe found on hailo-gw.** Z ran it for `llama3.2-1b-instruct`, from a guess of 4096. The gateway does not count a request's tokens before it is sent. The tries, with lengths as LMconman estimates them:
+
+| Try | Estimated | Bytes | Answer | Gateway's `prompt_tokens` | Gateway's refusal |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 4096 | 16389 | 400 | | *"prompt is about 3308 tokens but the model context is 2048"* |
+| 2 | 1365 | 5463 | 200 | 1134 | |
+| 3 | 2730 | 10926 | 400 | | about 2208 |
+| 4 | 2047 | 8187 | 200 | 1683 | |
+| 5 | 2388 | 9555 | 200 | 1958 | |
+| 6 | 2559 | 10237 | 400 | | about 2069 |
+| 7 | 2473 | 9893 | 200 | 2026 | |
+
+- **The search ended in 7 tries**, its pass and failure 86 apart, under 5% of the pass, 124. The largest pass is 2473 by the estimate, 2026 by the gateway's count, under the 2048 of Hailo's list (R-037) and of Z's smoke tests.
+- **Every refusal was 400**, with `type` and `code` both `context_length_exceeded`, and came back at once. No read says how other servers refuse a prompt longer than the window, nor what OpenAI's protocol calls it.
+- **LMconman's estimate counts this text about 22% high**: 4.82 to 4.88 bytes a token by the gateway's count, against the estimate's 4; the gateway's count is 0.82 of the estimate at every pass. The text is plain short English words, and other text will differ.
+- **So the two counts of the window differ:** 2473 in the estimate's tokens, 2026 in the server's. The agent asked Z which to record.
+
+**And on llama-serve.** Z ran it for `Qwen3-4B-Instruct-2507-Q4_K_M`, from a guess of 4096. llama.cpp counts a request's tokens before it is sent, and its count matched the answer's `prompt_tokens` at every pass:
+
+| Try | Estimated | Bytes | Counted before | Answer | llama.cpp's refusal |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 4096 | 16389 | 3308 | 200 | |
+| 2 | 24576 | 98309 | 19802 | 400 | *"request (19802 tokens) exceeds the available context size (4096 tokens), try increasing it"* |
+| 3 | 14336 | 57348 | 11555 | 400 | the same, 11555 |
+| 4 | 9216 | 36868 | 7431 | 400 | the same, 7431 |
+| 5 | 6656 | 26627 | 5369 | 400 | the same, 5369 |
+| 6 | 5376 | 21505 | 4338 | 400 | the same, 4338 |
+| 7 | 4736 | 18946 | 3823 | 200 | |
+| 8 | 5056 | 20226 | 4081 | 200 | |
+| 9 | 5216 | 20863 | 4209 | 400 | the same, 4209 |
+
+- **9 tries**, the guess passing, the next try, 6 times it, failing, and seven averages; the pass and the failure ended 160 apart, under 5% of the pass, 253. The largest pass is 5056 by the estimate and 4081 by llama.cpp's count, the window it names being 4096.
+- **Every refusal was 400**, `type` `exceed_context_size_error` and `code` 400, at once. The two servers name the refusal differently; both answer 400, and on neither was a try refused for anything but its length.
+- **The estimate counts this text about 24% high**: 4.95 bytes a token by Qwen3's count, 4.82 to 4.88 by Llama 3.2's on the gateway, against the estimate's 4.
+- **Against the windows the servers name**, the server's count of the largest pass lies 1.1% under on hailo-gw, 2026 of 2048, and 0.4% under on llama-serve, 4081 of 4096; the estimate lies 20.8% and 23.4% over.
+
+## Added later on 2026-10-16, against `c2423d5`: Find out's window test, built
+
+The agent set the test out in six points, the server's count recorded, a guess field defaulting to 4096, and asked whether to build it. Z: *"1. Sounds good. 2. Yes. 3. Yes. 4. Definitely. 5. Yes. 6. Correct. default 4096 is good for our target audience build it."*
+
+**What was built.**
+
+- **When it runs:** after the other tests and the second check of the connection, on the OpenAI-compatible protocol, for each model the Find out covers that chats, by what the admin set, the server reported or a test found, and whose window nothing gives: not set, not reported, and, for *Find out all*, not tested. A model's own *Find out* searches again a window it found before. Running after the second check matters on llama.cpp's router, which reports the window of each model the chat test loaded.
+- **The search** is the probe's, in `find_out.window`: from the guess, x6 after a try the server takes and /3 after one it refuses, until both are found, then halfway between until they are less than 5% of the longest taken apart. Each try is one user message of plain words, cut to the length in `meter.estimate`'s tokens, for a reply of one token. A refusal whose key is in the 400s is too long; any other failure, a 500, a timeout, the server out of reach, ends the search with the failure. A try of one token refused ends it with that refusal, and a try of 1,048,576 taken ends it with `window_unbounded`; neither records anything.
+- **What is recorded:** `models.tested_context`, the server's `prompt_tokens` for the longest try taken, or its length in the estimate's tokens when the answer gives no count. `models()` and `model_access` count it after the admin's window and the server's, so the meter and the chat use it; `admin_record_tests` takes it as a sixth argument and refuses one below 1 with `context_invalid`, as the window's constraint does.
+- **The guess** is a field in the Find out dialog, holding 4096 when it opens; the dialog refuses one that is not a whole number above 0 before anything is sent. The endpoint takes `guess` and searches no window without one, and refuses one below 1 with `guess_invalid`. The agent kept 4096 in the page alone: no endpoint gives the page settings, and a default in both the page and the backend would be two copies kept in step by hand, against `CLAUDE.md`.
+- **The interface:** the line reads *"sees: window 2867 tokens, tested (6 tries)"*, or *"no window found"* with the tries and the reason; the window field of a model the admin set none for reads *"2867, tested"* where the server reports none. The dialog's paragraph says what the test sends; the manual's *Finding a window* says how it searches and what it records.
+
+**How it was checked.** The made-up vision server now has a window of 3000 tokens, counting 5 bytes a token, and refuses a longer request with 400; the hearing server refuses text over 8000 bytes and gives no count; a new server, boundless, has a model that takes anything and one that fails with 500 past 1000 bytes. The expected tries were worked out by hand from the search and the fakes before the tests ran: on vision from 4096, 4096 refused, 1365, 2730 and 3413 taken, 3754 refused, 3583 taken, ending 171 apart, and 3583 is 2867 by the server's count; from a guess of 100, eleven tries, ending at 3740, 2992; on hearing, seven tries ending at 1961 by the estimate; on boundless, five tries to the ceiling, and one try ending at the 500. The tests matched them. Schema 297, backend 171, Node 45 and the flows' 51 steps pass, one step new, and 296 screens; the dialog was looked at in the light theme at a desktop's width and the dark theme at a phone's. Thirteen copies, each with one change, fail: the estimate recorded for the server's count; the average recorded for the longest pass, 3668 by the estimate, above the window; the tolerance taken of the guess; a server error taken for too long; a reported window searched; a model not known to chat searched; a search without a guess; x3 on a pass; the search run before the second check, which searched the router's model c; `models()` without the tested window; the window not recorded; the field's placeholder without it; and the dialog sending any guess.
+
+**Not checked:** the test against a real server through LMconman; Z's probe runs, on hailo-gw and llama-serve, are its data. The schema changed again, so `lmcm_db` needs Z's rebuild.
+
+**Added 2026-10-17: the longest pass, and a search without end.** Z: *"Do we ever assign a value smaller than the largest passing value. It feels like it should not because of x6 /3 logic but wanted to confirm."* The search's lower bound only rises: going up, each try taken is longer than the last; going down, the first try taken ends that part; while averaging, a try taken lies above the bound. So the window recorded is the server's count of the longest try taken, never of a shorter one; it is in the server's tokens, so it is a smaller number than the try's length where the estimate counts high, as 2026 for 2473 on hailo-gw. The agent ran `find_out.window` against made-up windows of 21, 50, 100, 300, 1000, 2016, 4081, 8191, 32767 and 131071 tokens from guesses of 1, 7, 100, 4096, 100000 and 1048576: in all 60, the window recorded was the longest try taken.
+
+The same run found a fault: under a window of 20 tokens, the search sent one try again and again, stopped by the run after 60, at 8, 15 and 19 tokens. When the two bounds are a token apart, their average is the lower one, taken again, and 5% of a bound under 20 is less than a token, so the gap never came under it. The search now ends too when its bounds are a token apart; the manual says so. A test with a window of 8 tokens, its tries worked out by hand, ends in 11 tries at 8, and the old ending fails it. For a window of 21 tokens or more the ending is as before, 5% of the bound being a token or more, and the Find out tests, now 23, pass. `.tmp/probes/window_probe.py` ends its search the same old way.

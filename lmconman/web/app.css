@@ -284,7 +284,8 @@ a:hover { text-decoration: underline; }
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
-.sidebar-brand { margin: 4px 4px 8px; font-size: 26px; line-height: 1.2; }
+.sidebar-brand { align-self: flex-start; margin: 4px 4px 8px; font-size: 26px; line-height: 1.2; }
+.sidebar-brand:hover { text-decoration: none; }
 .sidebar-list { flex: 1; overflow: auto; padding: 4px; font-size: 14px; }
 .sidebar-foot { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .foot-row { display: flex; align-items: center; gap: 8px; }
@@ -707,6 +708,8 @@ a:hover { text-decoration: underline; }
 
 .connections-tab { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: 16px; }
 .connections-side { display: grid; gap: 12px; }
+.connection-models { grid-column: 1 / -1; }
+.connection-models:empty { display: none; }
 .connections { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .connection {
   display: grid;
@@ -741,6 +744,10 @@ a:hover { text-decoration: underline; }
 .model-table input.input { width: 9em; }
 .model-table .model-find { text-align: right; white-space: nowrap; }
 .model-table .model-find .button { font-size: 12px; }
+.model-table .model-find .button + .button { margin-left: 6px; }
+.model-table .model-on { text-align: center; }
+.model-table .model-on input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.model-table .model-off th { color: var(--muted); }
 .input-small { min-height: 32px; padding: 4px 8px; font-size: 13px; }
 .findings ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
 .findings li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 8px; color: var(--muted); }

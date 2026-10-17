@@ -55,7 +55,7 @@ export function waysIn(account) {
 // One of what a model can do, NAME "chat", "images" or "speech": CHOSEN,
 // "server" while the admin leaves it to the server, or "yes" or "no"; SERVER,
 // what the server reported, true, false or null when it did not say; and
-// TESTED, true when a test found it, null otherwise.
+// TESTED, what a test found, true or false, or null when none was run.
 export function capability(model, name) {
   const set = model[`set_${name}`];
   return {
@@ -70,15 +70,39 @@ export function capability(model, name) {
 // found, TESTED; or that neither says.
 export function reported(value, tested = null) {
   if (value !== null) return value ? "Yes, reported" : "No, reported";
-  return tested ? "Yes, tested" : "Not reported";
+  if (tested !== null) return tested ? "Yes, tested" : "No, tested";
+  return "Not reported";
+}
+
+// What stands in MODEL's window field while the admin has set none: the
+// window its server reported, or else the one a test found, or that neither
+// says.
+export function windowHint(model) {
+  if (model.reported_context) return `${model.reported_context}, reported`;
+  if (model.tested_context) return `${model.tested_context}, tested`;
+  return "Not reported";
 }
 
 // What a test of Find out found, as a line: the model's name, and what it
-// does, or that it did not.
+// does, or that it did not, with the accuracy of its transcript when there is
+// one; or, for the window, the window found, or that none was, with the
+// number of tries.
+const OUTCOMES = {
+  chat: ["chats", "did not chat"],
+  images: ["reads images", "did not read images"],
+  speech: ["transcribes audio", "did not transcribe audio"],
+  describes: ["describes audio", "did not describe audio"],
+};
+
 export function outcome(test) {
-  const does = test.test === "chat" ? "chats" : "transcribes";
-  const doesNot = test.test === "chat" ? "did not chat" : "did not transcribe";
-  return test.succeeded ? `${test.name}: ${does}` : `${test.name}: ${doesNot}`;
+  if (test.test === "context") {
+    const tries = test.tries === 1 ? "1 try" : `${test.tries} tries`;
+    return test.succeeded ? `${test.name}: window ${test.window} tokens, tested (${tries})`
+      : `${test.name}: no window found (${tries})`;
+  }
+  const [does, doesNot] = OUTCOMES[test.test];
+  const accuracy = test.accuracy == null ? "" : ` (${test.accuracy}% accurate)`;
+  return `${test.name}: ${test.succeeded ? does : doesNot}${accuracy}`;
 }
 
 // What PUT admin/models/ID takes for MODEL with CHANGE, the one value changed:

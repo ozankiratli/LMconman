@@ -206,31 +206,84 @@ SELECT pg_temp.ok('  and a failed check',
 -- What testing found ------------------------------------------------------------------
 
 SELECT pg_temp.refused('a member cannot record tests',
-  format('SELECT admin_record_tests(pg_temp.t(%L), %s, true, NULL)', 'sam', :qwen), 'not_admin');
+  format('SELECT admin_record_tests(pg_temp.t(%L), %s, true, NULL, NULL, NULL)', 'sam', :qwen), 'not_admin');
 SELECT pg_temp.refused('tests of a model that does not exist',
-  $$SELECT admin_record_tests(pg_temp.t('alex'), -1, true, NULL)$$, 'no_such_model');
+  $$SELECT admin_record_tests(pg_temp.t('alex'), -1, true, NULL, NULL, NULL)$$, 'no_such_model');
+SELECT pg_temp.refused('a window found by testing that is not a positive number of tokens',
+  format('SELECT admin_record_tests(pg_temp.t(%L), %s, NULL, NULL, NULL, 0)', 'alex', :box_model), 'context_invalid');
 SELECT pg_temp.ok('before any test, what neither the admin nor the server says is NULL',
   (SELECT speech IS NULL FROM models(pg_temp.t('sam')) WHERE model_id = :qwen)
-  AND (SELECT chat IS NULL FROM models(pg_temp.t('sam')) WHERE model_id = :box_model));
-SELECT admin_record_tests(pg_temp.t('alex'), :qwen, NULL, true);
-SELECT admin_record_tests(pg_temp.t('alex'), :box_model, true, NULL);
-SELECT admin_record_tests(pg_temp.t('alex'), :whisper, true, NULL);
+  AND (SELECT chat IS NULL AND images IS NULL AND context IS NULL
+       FROM models(pg_temp.t('sam')) WHERE model_id = :box_model));
+SELECT admin_record_tests(pg_temp.t('alex'), :qwen, NULL, true, true, 1000);
+SELECT admin_record_tests(pg_temp.t('alex'), :box_model, true, NULL, true, 2026);
+SELECT admin_record_tests(pg_temp.t('alex'), :whisper, true, NULL, NULL, NULL);
 SELECT pg_temp.ok('what a test found counts where neither the admin nor the server says',
   (SELECT speech FROM models(pg_temp.t('sam')) WHERE model_id = :qwen)
   AND (SELECT speech FROM model_access(pg_temp.t('sam'), :qwen))
-  AND (SELECT chat FROM models(pg_temp.t('sam')) WHERE model_id = :box_model));
+  AND (SELECT chat AND images AND context = 2026 FROM models(pg_temp.t('sam')) WHERE model_id = :box_model)
+  AND (SELECT images AND context = 2026 FROM model_access(pg_temp.t('sam'), :box_model)));
+SELECT admin_set_model(pg_temp.t('alex'), :qwen, NULL, NULL, NULL, NULL);
 SELECT pg_temp.ok('  and the server''s report wins over it',
-  (SELECT NOT chat FROM models(pg_temp.t('sam')) WHERE model_id = :whisper));
+  (SELECT NOT chat FROM models(pg_temp.t('sam')) WHERE model_id = :whisper)
+  AND (SELECT NOT images AND context = 32768 FROM models(pg_temp.t('sam')) WHERE model_id = :qwen)
+  AND (SELECT context = 32768 FROM model_access(pg_temp.t('sam'), :qwen)));
 SELECT pg_temp.ok('  and the admin sees it, with when',
-  (SELECT tested_speech AND tested_chat IS NULL AND tested_at = now()
+  (SELECT tested_speech AND tested_images AND tested_chat IS NULL AND tested_context = 1000 AND tested_at = now()
    FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
 SELECT admin_set_model(pg_temp.t('alex'), :qwen, NULL, true, false, 8192);
 SELECT pg_temp.ok('the admin''s value wins over what a test found',
-  (SELECT NOT speech FROM models(pg_temp.t('sam')) WHERE model_id = :qwen));
+  (SELECT NOT speech AND context = 8192 FROM models(pg_temp.t('sam')) WHERE model_id = :qwen));
 SELECT admin_set_model(pg_temp.t('alex'), :qwen, NULL, true, NULL, 8192);
-SELECT admin_record_tests(pg_temp.t('alex'), :qwen, NULL, NULL);
+SELECT admin_record_tests(pg_temp.t('alex'), :qwen, NULL, NULL, NULL, NULL);
 SELECT pg_temp.ok('a test not run leaves what was found before',
-  (SELECT tested_speech FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
+  (SELECT tested_speech AND tested_images AND tested_context = 1000
+   FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
+SELECT admin_record_tests(pg_temp.t('alex'), :box_model, NULL, NULL, false, NULL);
+SELECT pg_temp.ok('a test that finds a model does not do it records no, in place of a yes found before',
+  (SELECT NOT images FROM models(pg_temp.t('sam')) WHERE model_id = :box_model));
+
+-- Enabling and removing models -----------------------------------------------------------
+
+SELECT pg_temp.refused('a member cannot disable a model',
+  format('SELECT admin_set_model_enabled(pg_temp.t(%L), %s, false)', 'sam', :qwen), 'not_admin');
+SELECT pg_temp.refused('disabling a model that does not exist',
+  $$SELECT admin_set_model_enabled(pg_temp.t('alex'), -1, false)$$, 'no_such_model');
+SELECT pg_temp.ok('a model is enabled when first found',
+  (SELECT enabled FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
+SELECT admin_set_model_enabled(pg_temp.t('alex'), :qwen, false);
+SELECT pg_temp.ok('a disabled model leaves the members'' list',
+  NOT EXISTS (SELECT 1 FROM models(pg_temp.t('sam')) WHERE model_id = :qwen));
+SELECT pg_temp.ok('  and stays in the admin''s, disabled',
+  (SELECT NOT enabled FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
+SELECT pg_temp.refused('  and nothing is sent to it',
+  format('SELECT model_access(pg_temp.t(%L), %s)', 'sam', :qwen), 'model_unavailable');
+SELECT pg_temp.refused('  nor is it chosen for a conversation',
+  format('SELECT create_conversation(pg_temp.t(%L), %L, %s)', 'sam', 'x', :qwen), 'model_unavailable');
+SELECT admin_record_check(pg_temp.t('alex'), :pi, 'openai', NULL,
+  '[{"name": "qwen3-4b", "chat": true, "context": 32768, "counts": true}, {"name": "whisper", "speech": true}]');
+SELECT pg_temp.ok('  and a check that finds it keeps it disabled',
+  (SELECT NOT enabled FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :qwen));
+SELECT admin_set_model_enabled(pg_temp.t('alex'), :qwen, true);
+SELECT pg_temp.ok('enabled again, it is in the members'' list',
+  EXISTS (SELECT 1 FROM models(pg_temp.t('sam')) WHERE model_id = :qwen));
+
+SELECT pg_temp.refused('a member cannot remove a model',
+  format('SELECT admin_delete_model(pg_temp.t(%L), %s)', 'sam', :whisper), 'not_admin');
+SELECT pg_temp.refused('removing a model that does not exist',
+  $$SELECT admin_delete_model(pg_temp.t('alex'), -1)$$, 'no_such_model');
+SELECT create_conversation(pg_temp.t('sam'), 'notes', :whisper) AS notes \gset
+SELECT admin_delete_model(pg_temp.t('alex'), :whisper);
+SELECT pg_temp.ok('the admin removes a model, and it leaves both lists',
+  NOT EXISTS (SELECT 1 FROM admin_models(pg_temp.t('alex'), :pi) WHERE model_id = :whisper)
+  AND NOT EXISTS (SELECT 1 FROM models(pg_temp.t('sam')) WHERE model_id = :whisper));
+SELECT pg_temp.ok('  and a conversation that used it is kept, with no model',
+  (SELECT model_id IS NULL FROM conversation(pg_temp.t('sam'), :notes)));
+SELECT admin_record_check(pg_temp.t('alex'), :pi, 'openai', NULL,
+  '[{"name": "qwen3-4b", "chat": true, "context": 32768, "counts": true}, {"name": "whisper", "speech": true}]');
+SELECT pg_temp.ok('a check that finds it again adds it as new: enabled, with nothing the admin set',
+  (SELECT model_id <> :whisper AND enabled AND set_context IS NULL
+   FROM admin_models(pg_temp.t('alex'), :pi) WHERE name = 'whisper'));
 
 -- Changing and removing ------------------------------------------------------------------
 

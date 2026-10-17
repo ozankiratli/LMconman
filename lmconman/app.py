@@ -45,7 +45,8 @@ WEB = Path(__file__).resolve().parent / "web"
 
 # Headers every answer carries unless it sets its own: the page may load
 # scripts, styles, fonts and images only from its own origin, and runs no
-# inline script or style.
+# inline script or style; and a browser asks again before it reuses an answer
+# it keeps.
 PAGE_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
@@ -53,6 +54,7 @@ PAGE_HEADERS = {
         "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-cache",
 }
 
 

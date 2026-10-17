@@ -49,6 +49,7 @@ const WORDS = {
   connect_timeout_invalid: "A timeout is a whole number of seconds above 0.",
   answer_timeout_invalid: "A timeout is a whole number of seconds above 0.",
   context_invalid: "A window is a whole number of tokens above 0.",
+  guess_invalid: "The guess for the window is a whole number of tokens above 0.",
   no_such_connection: "That connection is not there any more.",
   protocol_unknown: "LMconman does not know yet which protocol this server speaks. Check the connection first.",
   api_key_invalid: "That key is not one LMconman can keep.",
@@ -76,6 +77,10 @@ const FAILURES = {
   server_error: "The model's server stopped with an error.",
   unexpected_answer: "The model's server answered in a form LMconman does not read.",
   key_undecryptable: "The connection's key cannot be read. Ask your administrator to enter it again.",
+  image_unseen: "The model did not name the color of the picture it was sent.",
+  speech_unheard: "The transcript had less than half of the words that were spoken.",
+  audio_undescribed: "The model did not answer about what it heard.",
+  window_unbounded: "The server took every prompt, up to the longest Find out sends, so no window was found.",
 };
 
 export function failure(error) {

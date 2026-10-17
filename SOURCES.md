@@ -19,6 +19,10 @@ A reference such as R-001 names the entry in `dev/READING-LOG.md` that records w
 
 - **llama.cpp's server README**, by the llama.cpp project, MIT license: `tools/server/README.md` in [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp). R-003, R-019, R-022, R-023.
 
+## Hailo
+
+- **Hailo Model Zoo GenAI**, by Hailo, [github.com/hailo-ai/hailo_model_zoo_genai](https://github.com/hailo-ai/hailo_model_zoo_genai): its README, and its list of models, `docs/MODELS.rst`, for the context lengths of the models a Hailo-10H serves. R-036, R-037.
+
 ## Design
 
 - **neumorphism**, by Long Do, [github.com/longpdo/neumorphism](https://github.com/longpdo/neumorphism), MIT license: a Jekyll theme, of which Z's website is a fork. LMconman's look follows Z's website. From neumorphism come how raised and pressed elements are drawn, and the motion's timings; the palette and the finer depth are Z's own. R-029, R-030.
@@ -52,6 +56,13 @@ What LMconman runs with is installed into `.venv` from `install/requirements.txt
 - **cryptography** 50.0.2, Apache-2.0 OR BSD-3-Clause, [cryptography.io](https://cryptography.io/): encrypts the connections' keys.
 - **What they bring with them:** annotated-doc 0.0.5, annotated-types 0.8.0, anyio 4.15.1 (also used directly), cffi 2.1.1 (MIT-0), h11 0.16.0, pydantic 2.14.1, pydantic_core 2.50.1 and typing-inspection 0.4.4, MIT; click 8.5.0, httpcore 1.0.9, idna 3.20, pycparser 3.11 and starlette 1.7.0, BSD-3-Clause; certifi 2026.7.22, MPL-2.0; typing_extensions 4.16.0, PSF-2.0; and opentelemetry-api 1.45.1, Apache-2.0, [github.com/open-telemetry/opentelemetry-python](https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api), which FastAPI requires.
 - **ShellCheck** 0.11.0, GNU General Public License version 3, [shellcheck.net](https://www.shellcheck.net): lints the shell scripts in `install/`; a development tool, not part of what LMconman runs. It is installed as the binary inside **shellcheck-py** 0.11.0.1, MIT license, [github.com/ryanrhee/shellcheck-py](https://github.com/ryanrhee/shellcheck-py).
+
+## Find out's audio clip
+
+`lmconman/find_out.wav` is made by `dev/speech/speak.py` with two programs on the developer's machine, development tools that LMconman neither installs nor carries. Each license is as that machine's package metadata states it.
+
+- **eSpeak NG** 1.52.0, GPL-3.0-or-later, [github.com/espeak-ng/espeak-ng](https://github.com/espeak-ng/espeak-ng): speaks the clip, in its en-us voice.
+- **FFmpeg** 9.0.2, GPL-3.0-only as built there, [ffmpeg.org](https://ffmpeg.org): makes the clip a WAV of 16 kHz mono 16-bit samples.
 
 ## The browser
 

@@ -63,8 +63,9 @@ async def stream(http: httpx.AsyncClient, access: dict, api_key: str | None, mes
     MESSAGES, as pieces and then its usage, sending API_KEY, its connection's
     key decrypted, as a bearer token when there is one. Each message has a
     "role" and "content", and may have "images", each a "mime_type" and its
-    base64 "data". OUTPUT_LIMIT, when given, limits the reply's length in
-    tokens."""
+    base64 "data", and, on the OpenAI-compatible protocol, "audio", each a
+    "format", wav or mp3, and its base64 "data". OUTPUT_LIMIT, when given,
+    limits the reply's length in tokens."""
     timeout = servers.timeouts(access["connect_timeout"], access["answer_timeout"])
     base = access["base_url"].rstrip("/")
     if access["protocol"] == "ollama":
@@ -149,14 +150,16 @@ def _openai_body(access: dict, messages: list[dict], output_limit: int | None) -
 
 
 def _openai_message(message: dict) -> dict:
-    """MESSAGE as the OpenAI-compatible protocol takes it. With images, its
-    content is a list of parts: its text, when it has any, then each image
-    as a data URL."""
-    if not message.get("images"):
+    """MESSAGE as the OpenAI-compatible protocol takes it. With images or
+    audio, its content is a list of parts: each image as a data URL, then each
+    recording as an input_audio part, then its text, when it has any."""
+    if not (message.get("images") or message.get("audio")):
         return {"role": message["role"], "content": message["content"]}
-    parts: list[dict] = [{"type": "text", "text": message["content"]}] if message["content"] else []
-    parts += [{"type": "image_url", "image_url": {"url": f"data:{image['mime_type']};base64,{image['data']}"}}
-              for image in message["images"]]
+    parts: list[dict] = [{"type": "image_url", "image_url": {"url": f"data:{image['mime_type']};base64,{image['data']}"}}
+                         for image in message.get("images") or []]
+    parts += [{"type": "input_audio", "input_audio": {"data": audio["data"], "format": audio["format"]}}
+              for audio in message.get("audio") or []]
+    parts += [{"type": "text", "text": message["content"]}] if message["content"] else []
     return {"role": message["role"], "content": parts}
 
 

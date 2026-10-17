@@ -9,9 +9,10 @@
 -- encrypted by the backend with connections.encryption_key, and leaves it only
 -- for the backend to decrypt; it is never to be sent to a browser.
 --
--- What a model can do and its context window are kept twice: as the server
--- reported them at the last check, and as the admin set them. A value the admin
--- set wins; NULL in both means unknown. Whether a model's server counts a chat
+-- What a model can do and its context window are kept three times: as the
+-- server reported them at the last check, as the admin set them, and as
+-- testing found them. A value the admin set wins, then the server's, then
+-- testing's; NULL in all three means unknown. Whether a model's server counts a chat
 -- request's tokens before it is sent is kept only as the last check found it.
 --
 -- Each connection has two timeouts, in seconds, which the admin sets: how long
@@ -45,6 +46,7 @@ CREATE TABLE models (
   connection_id bigint NOT NULL REFERENCES connections ON DELETE CASCADE,
   name text NOT NULL CONSTRAINT model_name_invalid CHECK (name <> '' AND length(name) <= 1000),
   present boolean NOT NULL DEFAULT true,
+  enabled boolean NOT NULL DEFAULT true,
   reported_chat boolean,
   reported_images boolean,
   reported_speech boolean,
@@ -56,11 +58,13 @@ CREATE TABLE models (
   set_context integer,
   tested_chat boolean,
   tested_speech boolean,
+  tested_images boolean,
+  tested_context integer,
   tested_at timestamptz,
   first_seen_at timestamptz NOT NULL DEFAULT now(),
   last_seen_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT model_taken UNIQUE (connection_id, name),
-  CONSTRAINT context_invalid CHECK (reported_context > 0 AND set_context > 0)
+  CONSTRAINT context_invalid CHECK (reported_context > 0 AND set_context > 0 AND tested_context > 0)
 );
 
 
@@ -79,8 +83,8 @@ $$;
 
 -- Using the models -------------------------------------------------------------
 
--- The models the last checks found, on every connection, with what each can do
--- and its context window: the admin's value where set, the server's otherwise,
+-- The models the last checks found, on every connection, but those the admin
+-- disabled, with what each can do and its context window: the admin's value where set, the server's otherwise,
 -- what a test found where neither is, and NULL where none is known.
 CREATE FUNCTION models(p_token_hash bytea)
 RETURNS TABLE (
@@ -92,10 +96,12 @@ BEGIN
   PERFORM _acting(p_token_hash, false);
   RETURN QUERY
     SELECT m.model_id, m.name, c.connection_id, c.name,
-           coalesce(m.set_chat, m.reported_chat, m.tested_chat), coalesce(m.set_images, m.reported_images),
-           coalesce(m.set_speech, m.reported_speech, m.tested_speech), coalesce(m.set_context, m.reported_context)
+           coalesce(m.set_chat, m.reported_chat, m.tested_chat),
+           coalesce(m.set_images, m.reported_images, m.tested_images),
+           coalesce(m.set_speech, m.reported_speech, m.tested_speech),
+           coalesce(m.set_context, m.reported_context, m.tested_context)
     FROM models m JOIN connections c ON c.connection_id = m.connection_id
-    WHERE m.present
+    WHERE m.present AND m.enabled
     ORDER BY c.name, m.name;
 END
 $$;
@@ -106,7 +112,8 @@ GRANT EXECUTE ON FUNCTION models(bytea) TO :"app_user";
 -- gives them, whether its server counts tokens, its connection's base URL,
 -- protocol and timeouts, and the connection's key, still encrypted. The
 -- protocol is the one the admin chose, or else the one detected. Refuses a
--- model the last check did not find, and one whose protocol is not known yet.
+-- model the last check did not find or the admin disabled, and one whose
+-- protocol is not known yet.
 CREATE FUNCTION model_access(p_token_hash bytea, p_model_id bigint)
 RETURNS TABLE (
   model_name text, context integer, images boolean, speech boolean, counts_tokens boolean, base_url text,
@@ -122,7 +129,7 @@ BEGIN
   IF NOT FOUND THEN
     PERFORM _refuse('no_such_model');
   END IF;
-  IF NOT v_model.present THEN
+  IF NOT v_model.present OR NOT v_model.enabled THEN
     PERFORM _refuse('model_unavailable');
   END IF;
   SELECT * INTO v_connection FROM connections c WHERE c.connection_id = v_model.connection_id;
@@ -130,8 +137,8 @@ BEGIN
     PERFORM _refuse('protocol_unknown');
   END IF;
   RETURN QUERY
-    SELECT v_model.name, coalesce(v_model.set_context, v_model.reported_context),
-           coalesce(v_model.set_images, v_model.reported_images),
+    SELECT v_model.name, coalesce(v_model.set_context, v_model.reported_context, v_model.tested_context),
+           coalesce(v_model.set_images, v_model.reported_images, v_model.tested_images),
            coalesce(v_model.set_speech, v_model.reported_speech, v_model.tested_speech), v_model.counts_tokens,
            v_connection.base_url,
            coalesce(v_connection.protocol, v_connection.detected_protocol), v_connection.api_key,
@@ -176,13 +183,14 @@ $$;
 GRANT EXECUTE ON FUNCTION admin_connections(bytea) TO :"app_user";
 
 -- Every model of a connection that a check has found, now or before, by name,
--- with what the server reported, what the admin set, and what a test found.
+-- whether the admin enabled it, with what the server reported, what the admin
+-- set, and what a test found.
 CREATE FUNCTION admin_models(p_token_hash bytea, p_connection_id bigint)
 RETURNS TABLE (
-  model_id bigint, name text, present boolean,
+  model_id bigint, name text, present boolean, enabled boolean,
   reported_chat boolean, reported_images boolean, reported_speech boolean, reported_context integer,
   set_chat boolean, set_images boolean, set_speech boolean, set_context integer,
-  tested_chat boolean, tested_speech boolean, tested_at timestamptz,
+  tested_chat boolean, tested_speech boolean, tested_images boolean, tested_context integer, tested_at timestamptz,
   first_seen_at timestamptz, last_seen_at timestamptz
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -190,10 +198,10 @@ BEGIN
   PERFORM _acting_admin(p_token_hash);
   PERFORM _connection_exists(p_connection_id);
   RETURN QUERY
-    SELECT m.model_id, m.name, m.present,
+    SELECT m.model_id, m.name, m.present, m.enabled,
            m.reported_chat, m.reported_images, m.reported_speech, m.reported_context,
            m.set_chat, m.set_images, m.set_speech, m.set_context,
-           m.tested_chat, m.tested_speech, m.tested_at,
+           m.tested_chat, m.tested_speech, m.tested_images, m.tested_context, m.tested_at,
            m.first_seen_at, m.last_seen_at
     FROM models m
     WHERE m.connection_id = p_connection_id
@@ -422,23 +430,66 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION admin_set_model(bytea, bigint, boolean, boolean, boolean, integer) TO :"app_user";
 
--- Records what testing a model found, whether it chats and whether it
--- transcribes, and when; a value of NULL leaves what was recorded before.
-CREATE FUNCTION admin_record_tests(p_token_hash bytea, p_model_id bigint, p_chat boolean, p_speech boolean)
+-- Records what testing a model found, whether it chats, whether it
+-- transcribes, whether it reads images and its context window, and when; a
+-- value of NULL leaves what was recorded before. Refuses a window that is not
+-- a positive number of tokens.
+CREATE FUNCTION admin_record_tests(p_token_hash bytea, p_model_id bigint, p_chat boolean, p_speech boolean,
+                                   p_images boolean, p_context integer)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_constraint text;
 BEGIN
   PERFORM _acting_admin(p_token_hash);
   IF NOT EXISTS (SELECT 1 FROM models m WHERE m.model_id = p_model_id) THEN
     PERFORM _refuse('no_such_model');
   END IF;
-  UPDATE models m
-    SET tested_chat = coalesce(p_chat, m.tested_chat), tested_speech = coalesce(p_speech, m.tested_speech),
-        tested_at = now()
-    WHERE m.model_id = p_model_id;
+  BEGIN
+    UPDATE models m
+      SET tested_chat = coalesce(p_chat, m.tested_chat), tested_speech = coalesce(p_speech, m.tested_speech),
+          tested_images = coalesce(p_images, m.tested_images),
+          tested_context = coalesce(p_context, m.tested_context), tested_at = now()
+      WHERE m.model_id = p_model_id;
+  EXCEPTION
+    WHEN check_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      PERFORM _refuse(v_constraint);
+  END;
 END
 $$;
-GRANT EXECUTE ON FUNCTION admin_record_tests(bytea, bigint, boolean, boolean) TO :"app_user";
+GRANT EXECUTE ON FUNCTION admin_record_tests(bytea, bigint, boolean, boolean, boolean, integer) TO :"app_user";
+
+-- Enables a model, or disables it: a disabled model is in no one's list of
+-- models, and no request is sent to it.
+CREATE FUNCTION admin_set_model_enabled(p_token_hash bytea, p_model_id bigint, p_enabled boolean)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM _acting_admin(p_token_hash);
+  UPDATE models m SET enabled = p_enabled WHERE m.model_id = p_model_id;
+  IF NOT FOUND THEN
+    PERFORM _refuse('no_such_model');
+  END IF;
+END
+$$;
+GRANT EXECUTE ON FUNCTION admin_set_model_enabled(bytea, bigint, boolean) TO :"app_user";
+
+-- Removes a model, with what the admin set and what a test found. The
+-- conversations and messages that name it keep its name and lose it as their
+-- model. A later check that finds it adds it again, as new.
+CREATE FUNCTION admin_delete_model(p_token_hash bytea, p_model_id bigint)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM _acting_admin(p_token_hash);
+  DELETE FROM models m WHERE m.model_id = p_model_id;
+  IF NOT FOUND THEN
+    PERFORM _refuse('no_such_model');
+  END IF;
+END
+$$;
+GRANT EXECUTE ON FUNCTION admin_delete_model(bytea, bigint) TO :"app_user";
 
 
 -- The scheduled refresh -----------------------------------------------------------------

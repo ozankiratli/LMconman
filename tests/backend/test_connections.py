@@ -237,6 +237,34 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         self.assertRefused(await self.alex.put(f"/api/admin/models/{gemma['model_id']}", json={"context": 0}),
                            400, "context_invalid")
 
+    async def test_the_admin_disables_enables_and_removes_a_model(self):
+        ollama = await self.add("box", "http://ollama.example.lan:11434")
+        await self.alex.post(f"/api/admin/connections/{ollama}/check")
+        gemma = next(m for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()
+                     if m["name"] == "gemma4")
+        self.assertTrue(gemma["enabled"])
+        chat = (await self.sam.post("/api/conversations", json={"title": "", "model_id": gemma["model_id"]})).json()
+        self.assertRefused(await self.sam.put(f"/api/admin/models/{gemma['model_id']}/enabled", json={"enabled": False}),
+                           403, "not_admin")
+        response = await self.alex.put(f"/api/admin/models/{gemma['model_id']}/enabled", json={"enabled": False})
+        self.assertEqual(response.json(), {"model_id": gemma["model_id"], "enabled": False})
+        self.assertNotIn("gemma4", [m["name"] for m in (await self.sam.get("/api/models")).json()])
+        self.assertRefused(await self.sam.post(f"/api/conversations/{chat['conversation_id']}/messages",
+                                               json={"content": "Hello"}), 400, "model_unavailable")
+        await self.alex.put(f"/api/admin/models/{gemma['model_id']}/enabled", json={"enabled": True})
+        self.assertIn("gemma4", [m["name"] for m in (await self.sam.get("/api/models")).json()])
+        self.assertRefused(await self.sam.delete(f"/api/admin/models/{gemma['model_id']}"), 403, "not_admin")
+        self.assertEqual((await self.alex.delete(f"/api/admin/models/{gemma['model_id']}")).status_code, 200)
+        self.assertNotIn("gemma4", [m["name"] for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()])
+        conversation = (await self.sam.get(f"/api/conversations/{chat['conversation_id']}")).json()
+        self.assertIsNone(conversation["model_id"])
+        self.assertRefused(await self.alex.delete(f"/api/admin/models/{gemma['model_id']}"), 404, "no_such_model")
+        await self.alex.post(f"/api/admin/connections/{ollama}/check")
+        back = next(m for m in (await self.alex.get(f"/api/admin/connections/{ollama}/models")).json()
+                    if m["name"] == "gemma4")
+        self.assertNotEqual(back["model_id"], gemma["model_id"])
+        self.assertTrue(back["enabled"])
+
     async def test_changing_and_removing_a_connection(self):
         llama = await self.add("pi", "http://llama.example.lan:8080/v1")
         await self.alex.post(f"/api/admin/connections/{llama}/check")

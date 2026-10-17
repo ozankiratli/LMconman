@@ -11,19 +11,88 @@ ollama in http://ollama.example.lan:11434.
 """
 
 import asyncio
+import base64
 import json
+import re
+import struct
+import zlib
 from urllib.parse import parse_qs
 
 import httpx
+
+from lmconman.find_out import CLIP, COLORS, SPEECH
 
 KEY = "made-up-server-key"
 NEXTCLOUD_CLIENT_ID = "made-up-client"
 NEXTCLOUD_CLIENT_SECRET = "made-up-client-secret"
 
+# What the made-up servers' models make of find_out.CLIP: a transcript with
+# two words wrong, one with the first two words alone, and an answer about it.
+HEARD_WELL = ("Explain this. A lighthouse stands on the rocks at the harbour entrance. It's lamp turns all night and "
+              "ships use the light to find the safe channel into the port.")
+HEARD_BADLY = "Explain this."
+EXPLAINED = "It describes a lighthouse that guides ships into a harbor at night."
+
+# The made-up vision server's window, in tokens, each token 5 bytes of a
+# message's text; and the most bytes of text the made-up hearing server takes.
+VISION_WINDOW = 3000
+VISION_BYTES_PER_TOKEN = 5
+HEARING_LIMIT = 8000
+
 
 def sse(*chunks: dict) -> bytes:
     """CHUNKS as server-sent events, ending with data: [DONE]."""
     return b"".join(f"data: {json.dumps(c)}\n\n".encode() for c in chunks) + b"data: [DONE]\n\n"
+
+
+def said(text: str, prompt_tokens: int | None = None) -> httpx.Response:
+    """A streamed OpenAI-compatible reply of TEXT, ending with its usage when
+    PROMPT_TOKENS is given."""
+    usage = [{"object": "chat.completion.chunk", "choices": [],
+              "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 1}}] if prompt_tokens is not None else []
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse(
+        {"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": "stop"}]},
+        *usage))
+
+
+def text_bytes(body: dict) -> int:
+    """The bytes of the text of BODY's messages whose content is text alone."""
+    return sum(len(m["content"].encode()) for m in body.get("messages", []) if isinstance(m.get("content"), str))
+
+
+def picture_color(body: dict) -> str | None:
+    """The name, among find_out.COLORS, of the color nearest the first pixel of
+    the first PNG among the parts of BODY's messages, or None when there is
+    none."""
+    for message in body.get("messages", []):
+        for part in message["content"] if isinstance(message.get("content"), list) else []:
+            url = part.get("image_url", {}).get("url", "") if part.get("type") == "image_url" else ""
+            if url.startswith("data:image/png;base64,"):
+                data, pos, packed = base64.b64decode(url.split(",", 1)[1]), 8, b""
+                while pos < len(data):
+                    length, kind = struct.unpack(">I", data[pos:pos + 4])[0], data[pos + 4:pos + 8]
+                    if kind == b"IDAT":
+                        packed += data[pos + 8:pos + 8 + length]
+                    pos += 12 + length
+                pixel = zlib.decompress(packed)[1:4]
+                return min(COLORS, key=lambda name: sum((a - b) ** 2 for a, b in zip(COLORS[name], pixel)))
+    return None
+
+
+def sent_audio(body: dict) -> bytes | None:
+    """The recording of the first input_audio part among BODY's messages, or
+    None when there is none."""
+    for message in body.get("messages", []):
+        for part in message["content"] if isinstance(message.get("content"), list) else []:
+            if part.get("type") == "input_audio":
+                return base64.b64decode(part["input_audio"]["data"])
+    return None
+
+
+def form_model(request: httpx.Request) -> str | None:
+    """The model a transcription REQUEST's form names."""
+    found = re.search(rb'name="model"\r\n\r\n([^\r]*)\r\n', request.content)
+    return found.group(1).decode() if found else None
 
 
 def ndjson(*objects: dict) -> bytes:
@@ -208,17 +277,39 @@ class FakeServers:
                 return httpx.Response(400, json={"error": {"message": "model is not loaded"}})
             return httpx.Response(200, json={"default_generation_settings": {"n_ctx": self.ROUTER_MODELS[name][1]}})
         if path == "/v1/chat/completions" and request.method == "POST":
-            name = json.loads(request.content)["model"]
+            body = json.loads(request.content)
+            name = body["model"]
             if name not in self.ROUTER_MODELS:
                 return httpx.Response(400, json={"error": {"message": "model not found"}})
             self.router_loaded.add(name)
-            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse(
-                {"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "Hi"},
-                                                                 "finish_reason": "length"}]}))
+            seen = picture_color(body) if "image" in self.ROUTER_MODELS[name][0] else None
+            return said(seen or "Hi")
         return httpx.Response(404)
 
-    # A plain OpenAI-compatible server, saying nothing of what its models do,
-    # that transcribes (R-006).
+    # A plain OpenAI-compatible server, saying nothing of what its models do:
+    # sees names the color of a picture it is sent, and blind drops the
+    # picture and says Hi, as to anything. Both have a window of VISION_WINDOW
+    # tokens, refuse a request whose text with its reply of one token is
+    # longer, and give its tokens in the usage.
+    def vision(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [
+                {"id": "sees", "object": "model"}, {"id": "blind", "object": "model"}]})
+        if request.url.path == "/v1/chat/completions" and request.method == "POST":
+            body = json.loads(request.content)
+            tokens = -(-text_bytes(body) // VISION_BYTES_PER_TOKEN)
+            if tokens + 1 > VISION_WINDOW:
+                return httpx.Response(400, json={"error": {
+                    "code": 400, "type": "exceed_context_size_error",
+                    "message": f"request ({tokens} tokens) exceeds the available context size ({VISION_WINDOW} tokens)"}})
+            seen = picture_color(body) if body["model"] == "sees" else None
+            return said(f"{seen.capitalize()}." if seen else "Hi", tokens)
+        return httpx.Response(404)
+
+    # A plain OpenAI-compatible server whose chat refuses every request,
+    # saying nothing of what its models do, that transcribes (R-006): any
+    # recording as A made-up transcript, and find_out.CLIP, by whisper-1, with
+    # two words wrong, and by qwen3-4b, its first two words alone.
     def openai(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [
@@ -226,8 +317,45 @@ class FakeServers:
                 {"id": "qwen3-4b", "object": "model", "owned_by": "gateway"},
             ]})
         if request.url.path == "/v1/audio/transcriptions" and request.method == "POST":
-            return httpx.Response(200, json={"text": "A made-up transcript."})
+            if CLIP.read_bytes() not in request.content:
+                return httpx.Response(200, json={"text": "A made-up transcript."})
+            return httpx.Response(200, json={"text": HEARD_WELL if form_model(request) == "whisper-1" else HEARD_BADLY})
         return httpx.Response(404, json={"error": {"message": "not found", "type": "invalid_request_error"}})
+
+    # A plain OpenAI-compatible server, saying nothing of what its models do,
+    # whose models are sent find_out.CLIP in a chat: hears answers about it,
+    # echoes gives back its words, deaf refuses the audio part, and ignores
+    # drops it. Each says Hi to anything else, with no usage, and refuses text
+    # longer than HEARING_LIMIT bytes.
+    def hearing(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [
+                {"id": "hears", "object": "model"}, {"id": "echoes", "object": "model"},
+                {"id": "deaf", "object": "model"}, {"id": "ignores", "object": "model"}]})
+        if request.url.path == "/v1/chat/completions" and request.method == "POST":
+            body = json.loads(request.content)
+            if text_bytes(body) > HEARING_LIMIT:
+                return httpx.Response(400, json={"error": {"message": "prompt too long"}})
+            if sent_audio(body) != CLIP.read_bytes() or body["model"] == "ignores":
+                return said("Hi")
+            if body["model"] == "deaf":
+                return httpx.Response(400, json={"error": {"message": "unsupported content part 'input_audio'"}})
+            return said(EXPLAINED if body["model"] == "hears" else SPEECH)
+        return httpx.Response(404)
+
+    # A plain OpenAI-compatible server whose models say Hi to any chat: endless
+    # takes text of any length, and fragile fails with a server error past
+    # 1000 bytes of it.
+    def boundless(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [
+                {"id": "endless", "object": "model"}, {"id": "fragile", "object": "model"}]})
+        if request.url.path == "/v1/chat/completions" and request.method == "POST":
+            body = json.loads(request.content)
+            if body["model"] == "fragile" and text_bytes(body) > 1000:
+                return httpx.Response(500, json={"error": {"message": "out of memory"}})
+            return said("Hi")
+        return httpx.Response(404)
 
     # An OpenAI-compatible server that answers only with the bearer token KEY.
     def locked(self, request: httpx.Request) -> httpx.Response:

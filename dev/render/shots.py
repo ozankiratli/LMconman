@@ -830,15 +830,20 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     assert (len(servers.requests), pi_model()["tested_chat"]) == (sent, None), servers.requests[sent:]
     found = found_out(f"Find out: {QWEN}")
     no_audio = "The model's server answered with an error (HTTP 404). It said: File Not Found"
-    assert found == [["found", f"{QWEN}: chats"], ["not-found", f"{QWEN}: did not transcribe", no_audio]], found
-    assert (pi_model()["tested_chat"], pi_model()["tested_speech"]) == (True, None), pi_model()
-    chats = page.evaluate('document.querySelector(".model-table tbody select").selectedOptions[0].textContent')
-    assert chats == "Yes, tested", chats
+    assert found == [["found", f"{QWEN}: chats"], ["not-found", f"{QWEN}: did not transcribe audio", no_audio]], found
+    assert (pi_model()["tested_chat"], pi_model()["tested_speech"]) == (True, False), pi_model()
+    choices = page.evaluate('[...document.querySelectorAll(".model-table tbody select")]'
+                            '.map((s) => s.selectedOptions[0].textContent)')
+    assert choices == ["Yes, tested", "Yes, reported", "No, tested"], choices
     page.evaluate('document.querySelector(".findings").dataset.before = "found"')
-    found = found_out(f"Find out: {QWEN}")
-    assert found == [["not-found", f"{QWEN}: did not transcribe", no_audio]], found
-    yield ("Find out asks first, and Cancel sends nothing; it says what it found and why a test failed, the model's"
-           " choice reads Yes, tested, and what was found is not tested again")
+    again = found_out(f"Find out: {QWEN}")
+    assert again == found, again
+    page.evaluate('document.querySelector(".findings").dataset.before = "again"')
+    assert found_out("Find out all") == [], found_out
+    assert page.evaluate('document.querySelector(".findings").textContent') == "Nothing was left to find out."
+    yield ("Find out asks first, and Cancel sends nothing; it says what it found and why a test failed, the choices"
+           " read Yes, tested and No, tested; the model's own Find out tests it again, and Find out all leaves"
+           " what was tested")
 
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("gateway")).click()')
     page.wait_for('document.querySelector(".connection-editor h2").textContent === "gateway"'
@@ -851,13 +856,77 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.evaluate('document.querySelector(".findings").dataset.before = "whisper-1"')
     found = found_out("Find out all")
     no_chat = "The model's server answered with an error (HTTP 404). It said: not found"
-    assert found == [["not-found", "qwen3-4b: did not chat", no_chat], ["found", "qwen3-4b: transcribes"]], found
+    unheard = "The transcript had less than half of the words that were spoken. It said: Explain this."
+    assert found == [["not-found", "qwen3-4b: did not chat", no_chat],
+                     ["not-found", "qwen3-4b: did not transcribe audio (6% accurate)", unheard]], found
     speech = page.evaluate('[...document.querySelectorAll(".model-table tbody tr")]'
                            '.find((r) => r.querySelector("th").textContent === "qwen3-4b")'
                            '.querySelectorAll("select")[2].selectedOptions[0].textContent')
-    assert speech == "Yes, tested", speech
+    assert speech == "No, tested", speech
     yield ("each model has its own Find out, which tests that model alone, and Find out all, at the head of the column,"
-           " tests every model of the connection")
+           " tests every model of the connection; a transcript's line gives its accuracy")
+
+    def gateway_models() -> dict:
+        gateway = next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "gateway")
+        return {m["name"]: m for m in alex.get(f"/api/admin/connections/{gateway['connection_id']}/models").json()}
+
+    def listed() -> list:
+        return [m["name"] for m in alex.get("/api/models").json() if m["connection_name"] == "gateway"]
+
+    switch = 'document.querySelector("[aria-label=\'On: qwen3-4b\']")'
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: gateway_models()["qwen3-4b"]["enabled"] is False, "qwen3-4b off")
+    assert page.evaluate(f'{switch}.closest("tr").classList.contains("model-off")')
+    assert "qwen3-4b" not in listed(), listed()
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: gateway_models()["qwen3-4b"]["enabled"] is True, "qwen3-4b on again")
+    assert "qwen3-4b" in listed(), listed()
+    removed = gateway_models()["whisper-1"]["model_id"]
+    page.evaluate('document.querySelector("[aria-label=\'Remove: whisper-1\']").click()')
+    page.wait_for(f'{dialog} !== null')
+    assert page.evaluate("document.activeElement.textContent") == "Cancel"
+    page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    page.wait_for('document.querySelector("[aria-label=\'Remove: whisper-1\']") === null')
+    assert "whisper-1" not in gateway_models() and "whisper-1" not in listed()
+    page.evaluate(f'({click})("Refresh all")')
+    page.wait_for('document.querySelector("[aria-label=\'Remove: whisper-1\']") !== null')
+    back = gateway_models()["whisper-1"]
+    assert back["model_id"] != removed and back["enabled"] and back["set_speech"] is None, back
+    yield ("a model turned off leaves the lists and comes back on; a removed model leaves them, after asking,"
+           " and Refresh all brings it back as new")
+
+    vision = alex.post("/api/admin/connections", json={"name": "vision", "base_url": "http://vision.example.lan/v1"})
+    alex.post(f"/api/admin/connections/{vision.json()['connection_id']}/check").raise_for_status()
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".connection") !== null')
+    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("vision")).click()')
+    page.wait_for('document.querySelector(".connection-models h2")?.textContent === "Models of vision"')
+    page.evaluate('[...document.querySelectorAll(".model-find button")].find((b) => b.textContent === "Find out all").click()')
+    page.wait_for(f'{dialog} !== null')
+    guess = f'{dialog}.querySelector("input[type=number]")'
+    assert page.evaluate(f'{guess}.value') == "4096"
+    sent = len(servers.requests)
+    page.evaluate(f'{guess}.value = "0"; {dialog}.querySelector(".button-main").click()')
+    page.wait_for(f'{dialog}.querySelector(".problem").textContent !== ""')
+    assert page.evaluate(f'[{dialog} !== null, {dialog}.querySelector(".problem").textContent]') == [
+        True, "The guess for the window is a whole number of tokens above 0."]
+    page.evaluate(f'{dialog}.querySelector(".dialog-foot .button:not(.button-main)").click()')
+    page.wait_for(f'{dialog} === null')
+    assert len(servers.requests) == sent, servers.requests[sent:]
+    found = found_out("Find out all")
+    assert ["found", "sees: reads images"] in found, found
+    assert ["not-found", "blind: did not read images",
+            "The model did not name the color of the picture it was sent. It said: Hi"] in found, found
+    assert ["found", "sees: window 2867 tokens, tested (6 tries)"] in found, found
+    sees = '[...document.querySelectorAll(".model-table tbody tr")].find((r) => r.querySelector("th").textContent === "sees")'
+    images = page.evaluate(f'{sees}.querySelectorAll("select")[1].selectedOptions[0].textContent')
+    assert images == "Yes, tested", images
+    window = page.evaluate(f'{sees}.querySelector("input[type=number]").placeholder')
+    assert window == "2867, tested", window
+    yield ("Find out asks a model the color of two plain pictures: one that names them reads images, Yes, tested;"
+           " one that does not is said to, with what it said")
+    yield ("Find out's guess for a window starts at 4096, and one of 0 is refused in the dialog, with nothing sent;"
+           " a window found reads as tested")
 
     page.open("#/profile")
     page.evaluate(f'({click})("Give up admin")')
@@ -943,7 +1012,7 @@ def settings_screens(page: Page, name) -> None:
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("pi")).click()')
     page.wait_for('document.querySelector(".connection-editor h2").textContent === "pi"'
                   ' && document.querySelector(".model-table") !== null')
-    page.evaluate('[...document.querySelectorAll(".connection-editor button")].find((b) => b.textContent === "Find out").click()')
+    page.evaluate('[...document.querySelectorAll(".connection-models button")].find((b) => b.textContent === "Find out").click()')
     page.wait_for(dialog)
     page.shot(name("admin-find-out"))
     page.evaluate('document.querySelector("dialog[open] .button-main").click()')
@@ -1266,6 +1335,15 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert band() == "The model's server answered with an error (HTTP 500). It said: model crashed", band()
     assert len(stored_files()) == before
     yield "a transcription that fails says why, and keeps nothing"
+
+    page.evaluate('document.querySelector(".menu").click()')
+    page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
+    page.evaluate('document.querySelector(".sidebar-brand").click()')
+    page.wait_for('location.hash === "#/chat" && document.querySelector(".transcribe") === null'
+                  ' && document.querySelector(".composer-input") !== null')
+    assert page.evaluate('[document.querySelector(".shell").dataset.drawer, document.querySelector(".entry.open")]') \
+        == ["closed", None]
+    yield "the logo goes home, to a new chat, and closes the drawer"
 
 
 def main(out: Path, only_flows: bool = False) -> None:

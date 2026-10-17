@@ -9,7 +9,7 @@
 
 import { api } from "../api.js";
 import {
-  capability, checkError, checkResult, connectionProtocol, modelSettings, outcome, protocolName, reported,
+  capability, checkError, checkResult, connectionProtocol, modelSettings, outcome, protocolName, reported, windowHint,
 } from "../describe.js";
 import { h, icon } from "../dom.js";
 import { failure, refusal } from "../messages.js";
@@ -29,15 +29,20 @@ export async function connectionsTab(onModelsChange) {
   const band = bandSlot();
   const list = h("ul", { class: "connections" });
   const editorSlot = h("div", { class: "connection-editor" });
+  const modelsSlot = h("div", { class: "connection-models" });
 
   const drawList = () => {
     list.replaceChildren(...(connections.length ? connections.map(item) : [h("li", { class: "quiet" }, "No connections yet.")]));
   };
-  // Shows the connection ID, with what Find out found, OUTCOMES, when given.
+  // Shows the connection ID and its models, with what Find out found,
+  // OUTCOMES, when given.
   const show = async (id, outcomes = null) => {
     chosen = id;
     drawList();
-    editorSlot.replaceChildren(await editor(connections.find((c) => c.connection_id === id) || null, outcomes));
+    const connection = connections.find((c) => c.connection_id === id) || null;
+    const [edited, listed] = await Promise.all([editor(connection), connection ? models(connection, outcomes) : null]);
+    editorSlot.replaceChildren(edited);
+    modelsSlot.replaceChildren(...(listed ? [listed] : []));
   };
   const reread = async (id) => {
     connections = await api("GET", "admin/connections");
@@ -58,7 +63,7 @@ export async function connectionsTab(onModelsChange) {
       h("span", { class: result.failed ? "chip chip-failed" : "chip" }, result.text))));
   }
 
-  async function editor(connection, outcomes) {
+  async function editor(connection) {
     const id = `editor-${++editors}`;
     const inner = bandSlot();
     const note = noteSlot();
@@ -155,41 +160,64 @@ export async function connectionsTab(onModelsChange) {
       h("div", { class: "field" }, h("label", { for: `${id}-protocol` }, "Protocol"), protocol),
       key.el, forget,
       h("div", { class: "fields-row fields-row-even" }, connect.el, answer.el),
-      inner.el, result, actions(check, save, remove, note.el),
-      connection ? await models(connection, outcomes) : null);
+      inner.el, result, actions(check, save, remove, note.el));
   }
 
   async function models(connection, outcomes) {
     const inner = bandSlot();
     const note = noteSlot();
     const found = await api("GET", `admin/connections/${connection.connection_id}/models`);
-    if (found.length === 0) return h("p", { class: "quiet" }, "No models found yet. Check the connection.");
+    const card = (...children) => h("section", { class: "card settings-section models" },
+      h("h2", {}, `Models of ${connection.name}`), ...children);
+    if (found.length === 0) return card(h("p", { class: "quiet" }, "No models found yet. Check the connection."));
 
     // Finds out what MODEL can do, or every model when MODEL is null, after
-    // asking, with every Find out button disabled while it runs and PRESSED
-    // marked busy.
+    // asking, with the guess the window search starts from, every Find out
+    // button disabled while it runs, and PRESSED marked busy.
     const finders = [];
     const findOut = async (model, pressed) => {
-      const sure = await dialog({
+      const guess = field("Guess for the window", { type: "number", min: "1", step: "1", inputmode: "numeric" },
+        "In tokens. The search for a window starts from it.");
+      guess.input.value = "4096";
+      const problem = h("p", { class: "hint problem", role: "alert" });
+      const chosen = await dialog({
         title: model ? `Find out what ${model.name} can do?` : "Find out what these models can do?", icon: "server",
         content: [
-          h("p", {}, `${model ? "For this model" : "For each model"}, LMconman tests what its server does not report `
-            + "and is not set here: whether it chats, by asking for a reply one token long, and, on an "
-            + "OpenAI-compatible server, whether it transcribes, by sending half a second of silence. What a model "
-            + "does is recorded as tested."),
+          h("p", {}, (model
+            ? "For this model, LMconman tests what its server does not report and is not set here, again where it "
+              + "was tested before: "
+            : "For each model, LMconman tests what nothing says yet: ")
+            + "whether it chats, by asking for a reply one token long; whether it reads images, by asking the "
+            + "color of two plain pictures; and, on an OpenAI-compatible server, whether it transcribes, by "
+            + "sending a short recording of speech, whose transcript must have at least half of its words, and "
+            + "its window, where nothing gives it, by sending longer and shorter prompts from the guess below until "
+            + "the longest it takes is found. What it finds is recorded as tested: yes, no when the server refuses or "
+            + "the model answers wrongly, or the window."),
+          guess.el, problem,
           h("p", { class: "warning" }, icon("alert-triangle"),
             h("span", {}, "Each test loads the model on its server, which can push out a model someone is using.")),
         ],
-        actions: [{ label: "Find out", kind: "main", press: () => true }],
+        actions: [{
+          label: "Find out", kind: "main",
+          press: () => {
+            const number = Number(guess.input.value.trim());
+            if (!(Number.isInteger(number) && number > 0)) {
+              problem.textContent = refusal("guess_invalid");
+              guess.input.focus();
+              return undefined;
+            }
+            return number;
+          },
+        }],
       });
-      if (!sure) return;
+      if (!chosen) return;
       for (const button of finders) button.disabled = true;
       pressed.setAttribute("aria-busy", "true");
       inner.clear();
       await saving;
       try {
         const answer = await api("POST", `admin/connections/${connection.connection_id}/find-out`,
-          model ? { model_id: model.model_id } : {});
+          model ? { model_id: model.model_id, guess: chosen } : { guess: chosen });
         connections = await api("GET", "admin/connections");
         await show(connection.connection_id, answer.tests);
         onModelsChange();
@@ -233,7 +261,54 @@ export async function connectionsTab(onModelsChange) {
       });
       return saving;
     };
-    const row = (model) => h("tr", {},
+    // Turns MODEL on or off, after the changes before it are stored.
+    const turn = (model, on, row) => {
+      saving = saving.then(async () => {
+        inner.clear();
+        try {
+          await api("PUT", `admin/models/${model.model_id}/enabled`, { enabled: on });
+          model.enabled = on;
+          row.classList.toggle("model-off", !on);
+          note.show(`${model.name} is ${on ? "on" : "off"}.`);
+          onModelsChange();
+        } catch (error) {
+          inner.show(refusal(error.key));
+        }
+      });
+      return saving;
+    };
+    const remover = (model) => h("button", {
+      type: "button", class: "button button-small", "aria-label": `Remove: ${model.name}`,
+      onclick: async () => {
+        const sure = await dialog({
+          title: "Remove this model?", icon: "trash",
+          content: [h("p", {}, h("strong", {}, model.name)),
+            h("p", {}, "It leaves everyone's lists, with what is set and found out here. Conversations that use it keep "
+              + "their messages, and go on with another model. A check of the connection, or Refresh all, brings it "
+              + "back, as new, while its server lists it.")],
+          actions: [{ label: "Remove", kind: "danger", press: () => true }],
+        });
+        if (!sure) return;
+        inner.clear();
+        await saving;
+        try {
+          await api("DELETE", `admin/models/${model.model_id}`);
+          connections = await api("GET", "admin/connections");
+          await show(connection.connection_id);
+          onModelsChange();
+        } catch (error) {
+          inner.show(refusal(error.key));
+        }
+      },
+    }, "Remove");
+    const row = (model) => {
+      const on = h("input", { type: "checkbox", checked: model.enabled, "aria-label": `On: ${model.name}` });
+      const tr = h("tr", { class: model.enabled ? null : "model-off" }, cells(model), h("td", { class: "model-on" }, on),
+        h("td", { class: "model-find" }, model.present ? finder(model) : null, remover(model)));
+      on.addEventListener("change", () => turn(model, on.checked, tr));
+      return tr;
+    };
+    const cells = (model) => [
       h("th", { scope: "row" }, model.name, model.present ? null : h("span", { class: "quiet" }, " (not found at the last check)")),
       CAPABILITIES.map(([name, label]) => {
         const { chosen: set, server, tested } = capability(model, name);
@@ -244,24 +319,23 @@ export async function connectionsTab(onModelsChange) {
         choice.addEventListener("change", () => change(model, { [name]: choice.value === "server" ? null : choice.value === "yes" }));
         return h("td", {}, choice);
       }),
-      h("td", {}, windowField(model)),
-      h("td", { class: "model-find" }, model.present ? finder(model) : null));
+      h("td", {}, windowField(model))];
     const windowField = (model) => {
       const tokens = h("input", {
         class: "input input-small", type: "number", min: "1", step: "1", "aria-label": `Window: ${model.name}`,
-        placeholder: model.reported_context ? `${model.reported_context}, reported` : "Not reported",
+        placeholder: windowHint(model),
       });
       tokens.value = model.set_context ?? "";
       tokens.addEventListener("change", () => change(model, { context: tokens.value.trim() ? Number(tokens.value) : null }));
       return tokens;
     };
-    return h("div", { class: "models" }, h("h3", {}, "Models"),
+    return card(
       h("p", { class: "hint" }, "What each model can do, and its window in tokens, as its server reports them, unless set here. "
-        + "Find out tests what the server does not report."),
+        + "Find out tests what the server does not report. A model that is off is in no one's list."),
       inner.el, note.el,
       h("div", { class: "table-scroll" }, h("table", { class: "model-table" },
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Model"), CAPABILITIES.map(([, label]) => h("th", { scope: "col" }, label)),
-          h("th", { scope: "col" }, "Window"),
+          h("th", { scope: "col" }, "Window"), h("th", { scope: "col", class: "model-on" }, "On"),
           h("th", { scope: "col", class: "model-find" }, found.some((model) => model.present) ? finder(null) : null))),
         h("tbody", {}, found.map(row)))),
       findings);
@@ -285,5 +359,5 @@ export async function connectionsTab(onModelsChange) {
   await show(chosen);
   return h("div", { class: "connections-tab" },
     h("div", { class: "connections-side" }, actions(add, refresh), band.el, list),
-    editorSlot);
+    editorSlot, modelsSlot);
 }

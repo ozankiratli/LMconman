@@ -129,8 +129,8 @@ BEGIN
 END
 $$;
 
--- Refuses a model id with no model, and a model the last check did not find.
--- NULL passes: no model chosen.
+-- Refuses a model id with no model, and a model the last check did not find
+-- or the admin disabled. NULL passes: no model chosen.
 CREATE FUNCTION _usable_model(p_model_id bigint) RETURNS void
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
@@ -139,7 +139,7 @@ BEGIN
   IF p_model_id IS NULL THEN
     RETURN;
   END IF;
-  SELECT m.present INTO v_present FROM models m WHERE m.model_id = p_model_id;
+  SELECT m.present AND m.enabled INTO v_present FROM models m WHERE m.model_id = p_model_id;
   IF NOT FOUND THEN
     PERFORM _refuse('no_such_model');
   END IF;

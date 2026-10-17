@@ -41,7 +41,7 @@ DECLARE
     -- connections
     'admin_confirm', 'admin_connection_access', 'admin_connections', 'admin_create_connection',
     'admin_delete_connection', 'admin_models', 'admin_record_check', 'admin_record_tests', 'admin_set_connection_key',
-    'admin_set_model', 'admin_update_connection', 'model_access', 'models',
+    'admin_set_model', 'admin_set_model_enabled', 'admin_delete_model', 'admin_update_connection', 'model_access', 'models',
     'refresh_record_check', 'refresh_targets',
     -- conversations
     'add_file', 'add_reply', 'add_user_message', 'choose_version', 'conversation', 'conversations',

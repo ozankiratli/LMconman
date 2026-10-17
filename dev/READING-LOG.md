@@ -523,3 +523,62 @@ These four entries share a task and a method, given once here; each entry names 
   - **What was read:** of `animate.css` at `3.0.0`, the copy R-032 fetched, the line numbers where its comments open and close and its rules start were listed first; its first line is `@charset "UTF-8";`, and its opening comment, lines 4 to 15, was read, up to the first rule, on line 17. `README.md` at `3.0.0` was fetched raw, 2,389 bytes, SHA-256 `d9d9bc2ef8ec67ed5d5bf79c54920fda19e9fb40afb586d9be6db8997c0984e7`, and a search printed only its lines naming a license, a copyright or an author: lines 61 and 62.
   - **What was found:** the stylesheet's comment names *"Animate.css - http://daneden.me/animate"*, says *"Licensed under the MIT license"*, and gives *"Copyright (c) 2013 Daniel Eden"* with the MIT License's text. The README's section *License* says *"Animate.css is licensed under the MIT license."* It names no author.
   - **Where it went:** `SOURCES.md`, under *Design*.
+
+## R-034: the OpenAI API reference, the audio part of a message
+
+- **Named:** 2026-10-16
+- **Task:** Find out's audio test, as Z set it on 2026-10-16 (*"For audio, we should use a 30 second paragraph. Starts with: "Summarize this:" If the model transcribes it close to same, it transcribes. If it instead explains it, then the model can describe audio."*): how an OpenAI-compatible chat request carries audio in a user message, so that a model can be sent the clip in a chat. R-024 found that a user message's content parts *"Can contain text, image, or audio inputs"*, and stopped at the audio part, unprinted.
+- **Source:** the OpenAI API reference, *Create chat completion*, https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create, the page R-006 and R-024 read, as it reads on the day of the read: the definition of the user message's audio content part, found by its name and printed only to its own end.
+- **Facts sought:** the audio part's `type`, its fields, their names and types; the form its audio data takes; the formats it names, and whether WAV is among them.
+- **Not read:** the rest of the page and of the reference, the audio output parameters among it.
+- **Cleared:** 2026-10-16
+- **Done:** 2026-10-16.
+  - **What was read:** the page, fetched on 2026-10-16, 2,025,162 bytes, SHA-256 `4cedc1e581403625e74e23a620f9d00afc63f1f47411ba429bce90f1d2b4b719`, and turned into 2,000 lines of text, scripts and styles left out. A search printed only the line numbers and lengths of the lines naming the message and part types: the user message at 620, its text part at 630, its image part at 644, its audio part at 667, and the assistant message at 716; a second search, of lines 668 to 715 for the next part's name, put the file part's first line at 689. Lines 667 to 688 were printed, the audio part to its end. Nothing else of the page was printed.
+  - **What was found:** the audio part, `ChatCompletionContentPartInputAudio`, is an object of `input_audio`, `type` and an optional `prompt_cache_breakpoint`. `input_audio` is an object of `data`, a string, *"Base64 encoded audio data."*, and `format`, `"wav"` or `"mp3"`, *"Currently supports "wav" and "mp3"."* `type` is always `"input_audio"`.
+  - **Where it went:** `.claude/development-notes/the-backend.md`, 2026-10-16.
+
+## R-035: llama.cpp's documentation on multimodal input, on audio
+
+- **Named:** 2026-10-16
+- **Task:** Find out's audio test, as in R-034: whether llama.cpp's server takes audio in a chat message, and how, so that a model it serves can be sent the clip. R-031 read the server README's *Multimodal support*, which refers to `docs/multimodal.md` for more, unread.
+- **Source:** `docs/multimodal.md` in github.com/ggml-org/llama.cpp at commit `f072b103714dfa1eee531f80b24512faf38e3dd2`, the build Z runs, which R-023 and R-031 read: its headings, listed first, then only the parts about audio input and about the server, each printed to its end.
+- **Facts sought:** whether the server takes audio input in a chat request, in what part and format; which models it takes it for, and how a model loaded for it says so, `input_modalities` among it, if the document says.
+- **Not read:** the rest of the document; the server's source code.
+- **Cleared:** 2026-10-16
+- **Done:** 2026-10-16.
+  - **What was read:** `docs/multimodal.md` at the commit named, fetched raw, 145 lines, 5,053 bytes, SHA-256 `2c4089673241d6a6cccc4bd577c9d282976ea61596948b13db3f5decd60788bb`. Its lines beginning with `#` were listed: its own headings are *Multimodal*, *Pre-quantized models* and *Finding more models:*, and the rest are comments in its code blocks. A search listed only the numbers and lengths of the lines naming audio or the server. Printed: lines 1 to 20, the opening; 25 to 33, its usage with the server; 44 to 54, the start of *Pre-quantized models*, up to its list of vision models; and 103 to 141, its lists of audio models and of mixed ones. Not printed: the usage with the command line, the vision models' list, and *Finding more models:*.
+  - **What was found:**
+    - **The server takes audio** through `libmtmd`: *"llama-server via OpenAI-compatible `/chat/completions` API"*, and *"Currently, we support **image**, **audio** and **video** input."*
+    - **A model takes it** when it is loaded with `-hf` and a supported model, or with `-m model.gguf` and `--mmproj file.gguf`, its multimodal projector; `--no-mmproj` turns it off.
+    - **Audio models** listed: Ultravox 0.5, Mistral's Voxtral Mini 3B, Qwen3-ASR 0.6B and 1.7B; Qwen2-Audio has no pre-quantized GGUF. **Mixed modalities**, audio and vision input: Qwen2.5 Omni, Qwen3 Omni, and Gemma 4 E2B and E4B.
+  - **Left open:** the part and format a chat request carries audio in, which the document does not say, beyond the OpenAI-compatible API; and whether a model loaded for audio says so in the model list, `input_modalities` among it.
+  - **Where it went:** `.claude/development-notes/the-backend.md`, 2026-10-16.
+
+## R-036: Hailo's listing of its generative models, their context lengths
+
+- **Named:** 2026-10-16
+- **Task:** the windows of the models hailo-gw serves, at Z's question, *"For Hailo models can we find the information online?"*: for hailo-gw's manual, and for the window an admin sets for them in LMconman. Z's smoke tests of 2026-10-10 found 2048 tokens for five of them, and did not cover Qwen2.5-Coder-1.5B-Instruct.
+- **Source:** the README of github.com/hailo-ai/hailo_model_zoo_genai, Hailo's model zoo for generative models, at the head of its default branch on the day of the read, the commit recorded under *Done*: its listing of models alone. If that address does not exist, or the README gives no context lengths, nothing more is read, and Z is told where it points.
+- **Facts sought:** for Qwen3-VL-2B-Instruct, Qwen2-VL-2B-Instruct, Qwen3-1.7B-Instruct, DeepSeek-R1-Distill-Qwen-1.5B, Llama3.2-1B-Instruct and Qwen2.5-Coder-1.5B-Instruct, on the Hailo-10H: the context length Hailo gives, in tokens; whether it counts the input and the output together; and the HailoRT version it is given for.
+- **Not read:** the repository's code and other files, and any page the README links to.
+- **Cleared:** 2026-10-16
+- **Done:** 2026-10-16.
+  - **What was read:** the default branch, `main`, was at commit `187484184ff8bdfb04f035b30d6be2bbf4fcb57f`, as `git ls-remote` gave it. `README.md` does not exist there; GitHub's API for a repository's README named `README.rst`, whose name, size and hash alone were printed. `README.rst` at that commit, fetched raw, 246 lines, 9,084 bytes, SHA-256 `0cb90cfe92ffe2c684ba76ab67c5207f18f688022776b89b92d29f1172c3d2b2`. Its section titles were listed, with the line numbers of any line naming context or tokens, of which there are none. Printed: lines 35 to 38, its section *Models*.
+  - **What was found:** the README gives no context lengths. Its *Models* section points elsewhere: *"For a detailed list of supported models, including download links and relevant information, visit the `models <docs/MODELS.rst>`__ page."* Nothing more was read.
+  - **Where it went:** R-037, written for Z to clear; `.claude/development-notes/the-backend.md`, 2026-10-16.
+
+## R-037: Hailo's list of its generative models, `docs/MODELS.rst`
+
+- **Named:** 2026-10-16
+- **Task:** as R-036, whose README points here for its models: the windows of the models hailo-gw serves.
+- **Source:** `docs/MODELS.rst` in github.com/hailo-ai/hailo_model_zoo_genai at commit `187484184ff8bdfb04f035b30d6be2bbf4fcb57f`, the commit R-036 read: its section titles, listed first, then only the rows or passages about the six models named below. If it gives no context lengths, nothing more is read, and Z is told where it points.
+- **Facts sought:** as R-036: for Qwen3-VL-2B-Instruct, Qwen2-VL-2B-Instruct, Qwen3-1.7B-Instruct, DeepSeek-R1-Distill-Qwen-1.5B, Llama3.2-1B-Instruct and Qwen2.5-Coder-1.5B-Instruct, on the Hailo-10H: the context length Hailo gives, in tokens; whether it counts the input and the output together; and the HailoRT version it is given for.
+- **Not read:** the rest of the file, the repository's code and other files, and any page the file links to.
+- **Cleared:** 2026-10-16
+- **Done:** 2026-10-16.
+  - **What was read:** `docs/MODELS.rst` at the commit named, fetched raw, 240 lines, 8,623 bytes, SHA-256 `14e6d96913d3066be56483e93bd7fe3e7602a72da94e5ce9ecb8018b86cf9af5`. Its section titles were listed, *Model Properties*, *Technical, Performance & Accuracy* and *Qwen-VL (Image Encoders only)*, with the line numbers of the lines naming context, tokens or one of the six models. Both tables are lists of rows; the start of each row was listed by its model's name. Printed: each table's header, lines 1 to 13 and 105 to 117, and the rows of the six models, from lines 14, 21, 49, 56, 63 and 70, and from 118, 126, 158, 166, 174 and 182.
+  - **What was found:**
+    - *Model Properties* gives each model's description, source, license, parameters, size and *Version Compatibility*, and no context length; its lines naming tokens or context are descriptions, *"token by token step"* and *"contextualized outputs"*.
+    - *Technical, Performance & Accuracy* has a column *Context Length*: **2048** for each of the six, DeepSeek-R1-Distill-Qwen-1.5B, Llama3.2-1B-Instruct, Qwen2.5-Coder-1.5B-Instruct, Qwen3-1.7B-Instruct, Qwen2-VL-2B-Instruct and Qwen3-VL-2B-Instruct. Each row's compiled model links to a file under `dev-public.hailo.ai/v5.4.0/`, so the lengths are given beside the 5.4.0 files.
+    - **Left open:** whether the length counts the input and the output together, which the file does not say.
+  - **Where it went:** `.claude/development-notes/the-backend.md` and `hailo-gw.md`, 2026-10-16.

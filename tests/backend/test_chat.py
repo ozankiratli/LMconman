@@ -341,8 +341,8 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         sent = await self.send_with(chat, "What is this?", [file_id])
         self.assertEqual(events(sent)[-1][0], "done", sent.text)
         self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
-                         [{"role": "user", "content": [{"type": "text", "text": "What is this?"},
-                                                       {"type": "image_url", "image_url": {"url": PNG_URL}}]}])
+                         [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": PNG_URL}},
+                                                       {"type": "text", "text": "What is this?"}]}])
         user = (await self.path(chat))[0]
         self.assertEqual(user["files"], [{"file_id": file_id, "kind": "image", "name": "cat.png",
                                           "mime_type": "image/png"}])
@@ -354,8 +354,8 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         first = events(await self.send_with(chat, "What is this?", [await self.image()]))
         reply_id = first[-1][1]["message_id"]
         await self.send(chat, "And now?", parent_id=reply_id)
-        image_message = {"role": "user", "content": [{"type": "text", "text": "What is this?"},
-                                                     {"type": "image_url", "image_url": {"url": PNG_URL}}]}
+        image_message = {"role": "user", "content": [{"type": "image_url", "image_url": {"url": PNG_URL}},
+                                                     {"type": "text", "text": "What is this?"}]}
         self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
                          [image_message, {"role": "assistant", "content": "Hello"},
                           {"role": "user", "content": "And now?"}])

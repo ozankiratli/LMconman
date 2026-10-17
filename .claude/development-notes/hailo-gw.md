@@ -88,3 +88,19 @@ The environment file and the manual each held the key's value once, a template's
 **Checked:** the scratch checks, now 26: the key accepted from its file and another refused, `HAILO_GW_API_KEY` still set, and a key file missing, short, of two lines or empty, each stopping it without its content in the message. Three copies of the gateway fail them: the old variable ignored, any key taken, and any bearer token accepted. **Not checked:** the gateway on the Pi.
 
 Z then pasted the Pi base setup's table of paths, owners and modes: *"Can you write instruxtions to copy these and generate api key."* So the copying and the key moved under that table, in one block: the code and the smoke test into `/opt/hailo-gw`, the settings and the unit into place, and the key made, each with the table's owner and mode. *Installing the gateway* now edits the settings, starts the unit and checks it, and the HailoRT install's last step runs the smoke test the base setup put in place. The section above, where *Installing the gateway* copied the files and made the key, is superseded on that point.
+
+## Added 2026-10-16, against `c2423d5`: 5.1.1 in a file of its own, and the coder's name
+
+Z: *"Rewrite 5.1.1 and move it somewhere else"*. The 5.1.1 install, the rollback and the table's row of what was kept for it left the manual for `HailoRT-5.1.1.md`, beside it: what 5.1.1 was, and going back to it. Since Z dropped the snapshot, going back removes 5.4.0 wholly, as 5.1.1 was removed before 5.4.0, installs 5.1.1 from Raspberry Pi's repos again, downloads its HEFs into `vlm/`, `llm/` and `stt/` and points the link at them, and edits the unit and the settings for 5.1.1 with `sed`. The 5.4.0 HEFs may stay or go, the reader's choice; the smoke test, written for 5.4.0, does not apply. Nothing of it was run.
+
+On the coder's file name for 5.4.0, which the agent had taken from the manual's 5.1.1 list and said it had not checked, Z: *"Qwen2.5-Coder-1.5B-Instruct is correct."*
+
+## Added later on 2026-10-16, against `c2423d5`: transcriptions for Whisper alone
+
+LMconman's Find out found every hailo-gw model to transcribe: the gateway took a transcription's `model` only for compatibility, and transcribed with Whisper whatever it named. Z: *"Transcriptions should only be sent to transcribe models."* The gateway now answers a transcription naming another model than its Whisper with 404, *"model '...' does not transcribe; the transcription model is '...'"*, as it answers a chat for a model it does not have; one naming Whisper, or no model, goes on as before. The manual's endpoint table and its routing say so.
+
+**Checked:** the scratch checks, now 28, call the endpoint through FastAPI's test client, with no device: a slot model's id is refused with 404 and the message, and Whisper's id, or none, goes on to the audio. A copy that takes any model fails them. **Not checked:** the gateway on the NPU, which Z deploys.
+
+## Added later on 2026-10-16, against `c2423d5`: the models' windows, from Hailo's list
+
+Asked whether Hailo's models' windows can be found online, the agent wrote R-036 and, where its README pointed, R-037, both cleared by Z. Hailo's list of its generative models, `docs/MODELS.rst` in its model zoo for them, gives a *Context Length* of 2048 for each model the gateway serves: Qwen3-VL-2B-Instruct, Qwen2-VL-2B-Instruct, Qwen3-1.7B-Instruct, DeepSeek-R1-Distill-Qwen-1.5B, Llama3.2-1B-Instruct, and Qwen2.5-Coder-1.5B-Instruct, which Z's smoke tests of 2026-10-10 did not cover. The lengths stand beside links to the 5.4.0 files. The list does not say whether the length counts the input and the output together; Z's smoke tests found that they do. The gateway takes each loaded model's capacity from HailoRT, and refuses a prompt that leaves fewer than 32 tokens of it for the answer.

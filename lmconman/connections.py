@@ -104,6 +104,10 @@ class ModelSettings(BaseModel):
     context: int | None = None
 
 
+class ModelEnabled(BaseModel):
+    enabled: bool
+
+
 @router.get("/admin/connections")
 async def admin_connections(token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> list[dict]:
     """Every connection, with whether it has a key and its last check."""
@@ -194,6 +198,22 @@ async def admin_set_model(model_id: int, body: ModelSettings, token_hash: bytes 
     """Sets what a model can do and its window; null follows the server."""
     await call(conn, "admin_set_model", token_hash, model_id, body.chat, body.images, body.speech, body.context)
     return {"model_id": model_id, **body.model_dump()}
+
+
+@router.put("/admin/models/{model_id}/enabled")
+async def admin_set_model_enabled(model_id: int, body: ModelEnabled, token_hash: bytes = Depends(sessions.current),
+                                  conn=Depends(db)) -> dict:
+    """Enables a model, or disables it: a disabled model is in no one's list,
+    and nothing is sent to it."""
+    await call(conn, "admin_set_model_enabled", token_hash, model_id, body.enabled)
+    return {"model_id": model_id, "enabled": body.enabled}
+
+
+@router.delete("/admin/models/{model_id}")
+async def admin_delete_model(model_id: int, token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
+    """Removes a model; a later check that finds it adds it again, as new."""
+    await call(conn, "admin_delete_model", token_hash, model_id)
+    return {"model_id": model_id}
 
 
 @router.post("/admin/connections/{connection_id}/check")

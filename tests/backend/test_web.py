@@ -54,6 +54,7 @@ class ServingTest(unittest.IsolatedAsyncioTestCase):
             response = await self.browser.get(path)
             self.assertEqual(response.status_code, 200, path)
             self.assertIn(kind, response.headers["content-type"], path)
+            self.assertEqual(response.headers.get("cache-control"), "no-cache", path)
 
     async def test_the_api_is_not_shadowed_and_carries_the_headers_too(self):
         options = await self.browser.get("/api/auth/options")

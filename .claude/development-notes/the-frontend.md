@@ -291,3 +291,9 @@ The page that finishes signing in through Nextcloud, at `#/nextcloud`, and the *
 ## Added 2026-10-15, against `8fa87e6`: the *Stop* failure
 
 The failure at *Stop* recorded above was the backend's: a reply stopped while the response was handing over one of its pieces was stored only when the garbage collector closed it. It is explained, and fixed in the backend, in `the-backend.md`, 2026-10-15. The page's own reading of the conversation after *Stop* was not changed.
+
+## Added 2026-10-16, against `c2423d5`: the logo goes home
+
+Z: *"can we add a link to the logo at the top right that takes the user to home screen (From a UI experience stand point it just feels logical)."* The only logo in the chat's frame is at the top of the sidebar, on the left, so the agent read *"top right"* as that one and asked Z about it. Home is `#/chat`, a new chat, where *New chat* goes too. The logo is now a link there, with the title *Home*, and closes the drawer on a phone as the sidebar's other links do; it keeps the logo's look, with no underline on hover, and its area is the logo's width. A flow step opens the drawer from *Transcribe*, presses the logo, and checks that a new chat shows and the drawer is closed; a copy with the logo as plain text fails it. The flows' 50 steps pass.
+
+Z, asked: *"Top right is correct right now."*

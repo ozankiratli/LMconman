@@ -83,7 +83,7 @@ export async function chat(app, allModels) {
   const list = h("nav", { class: "sidebar-list", "aria-label": "Conversations" });
   const foot = h("div", { class: "sidebar-foot" });
   const sidebar = h("aside", { id: "sidebar", class: "sidebar" },
-    h("div", { class: "sidebar-brand" }, brand()),
+    h("a", { class: "sidebar-brand", href: "#/chat", title: "Home", onclick: () => setDrawer(false) }, brand()),
     h("a", {
       class: "button new-chat", href: "#/chat",
       onclick: (event) => {
