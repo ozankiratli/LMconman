@@ -395,3 +395,29 @@ Z: *"do you remember the third animation we had a small filled circle inside a n
 
 **How it was checked.** A page in the agent's scratchpad, loading the interface's own `themes.css` and `app.css`, holds the mark at rest, halfway and pressed, in the four themes, drawn by headless Chromium at three times the size; looked at: dark, light and light with high contrast before the dot's fade, and dark and dark with high contrast after it. Screens, 348, in a fresh folder, taken with less motion, so at rest; looked at: the marked row, light, at a desktop's width.
 
+## Added later on 2026-10-18, against `8450e8a`: the flows' failures at the microphone and at the username, explained and fixed
+
+Z, after committing llama-gw: *"Microphone and username flow failures next."* Both failures were the render script's, and both are fixed there; the interface is unchanged.
+
+**The username.** On 2026-10-15 a run failed at the step that saves the username twice in profile settings, the name not stored back; 30 repeats of the step then never failed, and it did not recur (`the-backend.md`, 2026-10-15). The cause: *Save* is disabled while its request runs, and between the two saves the script waited only until the backend held the first name, which can come before the page has had the answer to its own request. A click on *Save* in that moment does nothing. The display name's save, just before, did not have the gap, since the script also waits there for the list's foot to show the name, which the same handler writes. The October probe recorded whether *Save* was disabled at "the second click", in a step with three. Tested directly with a probe in the agent's scratchpad (`username_probe.py`), the step repeated 10 times under each of four conditions, the page handling the answer to `PUT me/username` at once or 500 ms after it arrived, by a wrapper around `fetch` in the page, and the step as the flows take it or with a wait for no busy button before each change of the field:
+
+| The page handles the answer | As the flows take it | With the wait |
+|---|---|---|
+| at once | stored back, 10 of 10 | stored back, 10 of 10 |
+| 500 ms late | *Save* disabled, not stored back, 10 of 10 | stored back, 10 of 10 |
+
+**The fix:** the step waits for no busy button after each of the two saves, as the script waits before each account the admin creates since 2026-10-15. The wait after the second save also keeps the next step, the theme chosen in profile settings, from starting while the answer to the username's save is on its way.
+
+**The microphone.** Explained on 2026-10-17 (above): a run in an output folder used before inherits the run before's browser profile, whose remembered speech model can name `broken-model` in the rebuilt scratch database. Found now: whether the choice survives into the next run depends on Chromium writing its storage to disk before the script stops it. A completed run's profile, copied, held no remembered model on disk, and a run in it passed every step; after that run, the same profile held `{"model_id":4,"language":""}`, and the next run in it failed at the microphone, the composer never holding the dictation. That is why the failure came and went. **The fix:** the script empties the profile's folder before Chromium starts, as it already emptied the downloads' folder before each run's first download; its docstring says so. `dictationChoice` was read first: it takes a remembered model only while it is among the speech models, so the interface's own handling was not at fault.
+
+**How it was checked**, with the flows themselves, a wrapper in the agent's scratchpad (`flows_with_hold.py`) running them from a given checkout with the answer to `PUT me/username` held when asked:
+
+| Run | Script | Output folder | Answer | Steps |
+|---|---|---|---|---|
+| B | without the emptying | reused, no model remembered on disk | at once | 63 of 63 |
+| B2 | without the emptying | reused, model 4 remembered | at once | failed at the microphone, after 24 |
+| A | as changed | a copy of B2's, model 4 remembered | held 500 ms | 63 of 63 |
+| C | without the two waits | fresh | held 500 ms | failed at the username stored back, after 41 |
+
+**Found, not changed:** the page takes the whole account from each answer it handles, its theme among it. So an answer to a username's save that arrives after a theme chosen meanwhile has been applied would put the older theme back on the page, while the account keeps the new one. By a reading of the code, not run; it needs a theme chosen within the time a username's save takes to answer.
+

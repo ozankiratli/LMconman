@@ -22,8 +22,9 @@ application, and reached as localhost, another site than 127.0.0.1 to the
 browser, as a real Nextcloud is. It makes two
 accounts, and the connections and conversations the screens show, through
 the API, and drives the Chromium installed on the machine, headless, with a
-profile of its own under OUT_DIR, through its DevTools protocol over a pipe
-rather than a port. It writes one PNG per screen, theme and width into
+profile of its own under OUT_DIR, emptied first, so that a run starts with
+nothing a run before it left in the browser, through its DevTools protocol
+over a pipe rather than a port. It writes one PNG per screen, theme and width into
 OUT_DIR, and stops the Chromium it started, by its process.
 
 The screens are what each stage of the frontend adds; the device asks for
@@ -721,9 +722,11 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     assert page.evaluate('[...document.querySelectorAll("input")].find((i) => i.value === "alexis") !== undefined')
     page.evaluate(f'({click})("Save")')
     eventually(lambda: alex.get("/api/me").json()["username"] == "alexis", "the username stored")
+    page.wait_for('document.querySelector("[aria-busy=true]") === null')
     page.evaluate(f'({fill})("Username", "alex")')
     page.evaluate(f'({click})("Save")')
     eventually(lambda: alex.get("/api/me").json()["username"] == "alex", "the username stored back")
+    page.wait_for('document.querySelector("[aria-busy=true]") === null')
     yield "profile settings change the display name, shown in the list's foot, and the username, lowercased as typed"
 
     choose = '(text) => [...document.querySelectorAll(".choice")].find((c) => c.textContent === text).querySelector("input").click()'
@@ -1697,7 +1700,9 @@ def main(out: Path, only_flows: bool = False) -> None:
     cookie = config.auth.cookie_name
     servers = ShotServers()
     server = serve(config, servers)
-    chromium = Chromium(out / "chromium-profile")
+    profile = out / "chromium-profile"
+    shutil.rmtree(profile, ignore_errors=True)
+    chromium = Chromium(profile)
     print(f"serving on {BASE}; chromium is process {chromium.process.pid}")
     try:
         alex = account("alex")
