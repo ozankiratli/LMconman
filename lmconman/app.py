@@ -5,6 +5,7 @@ Run with Uvicorn, which calls create_app:
     .venv/bin/uvicorn --factory lmconman.app:create_app --host 127.0.0.1 --port 8642
 """
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -13,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lmconman import accounts, connections, conversations, exports, files, find_out, line, nextcloud, speech
+from lmconman import accounts, connections, conversations, exports, files, find_out, line, nextcloud, replies, speech
 from lmconman import config as configuration
 from lmconman.db import Refused, call, connect
 
@@ -34,6 +35,7 @@ STATUS = {
     "no_account": 404,
     "file_missing": 404,
     "already_linked": 409,
+    "reply_running": 409,
     "file_too_large": 413,
     "file_type_invalid": 415,
     "transcription_failed": 502,
@@ -75,9 +77,20 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
     configuration.load() reads. FastAPI's own documentation pages are off:
     they load their scripts from outside the household's network."""
     config = config or configuration.load()
-    app = FastAPI(title="LMconman", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        """Forgets the replies recorded as being written when the application
+        starts, and stops those being written when it stops."""
+        async with connect(config.db) as conn:
+            await call(conn, "forget_pending_replies")
+        yield
+        await app.state.replies.stop_all()
+
+    app = FastAPI(title="LMconman", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.config = config
     app.state.lines = line.Lines()
+    app.state.replies = replies.Replies()
     public = urlsplit(config.server.public_url)
     own_origin = f"{public.scheme}://{public.netloc}"
 

@@ -160,6 +160,62 @@ SELECT pg_temp.ok('a reply with no model id keeps the model name given, as an im
   (SELECT model_id IS NULL AND model_name = 'old-model' AND connection_name IS NULL
    FROM messages(pg_temp.t('alex'), :trip) WHERE message_id = :imported));
 
+-- Replies being written ---------------------------------------------------------
+
+SELECT sign_in_password('alex', pg_temp.pw('alex'), pg_temp.t('alex-phone'), '1 hour', '1 day');
+SELECT create_conversation(pg_temp.t('alex'), 'Pending', :qwen) AS pending_chat \gset
+SELECT add_user_message(pg_temp.t('alex-phone'), :pending_chat, NULL, 'Write slowly', NULL) AS pu \gset
+SELECT start_reply(pg_temp.t('alex-phone'), :pending_chat, :pu, :qwen) AS p1 \gset
+SELECT pg_temp.ok('a reply started is recorded with its model''s and connection''s names, and is not a message yet',
+  (SELECT parent_id = :pu AND model_name = 'qwen3-4b' AND connection_name = 'pi' FROM pending_replies WHERE pending_id = :p1)
+  AND pg_temp.path('alex', :pending_chat) = ARRAY[:pu]::bigint[]);
+SELECT sign_out(pg_temp.t('alex-phone'));
+SELECT pg_temp.refused('another session''s token hash does not finish it',
+  format('SELECT finish_reply(pg_temp.t(%L), %s, %L, NULL, %L, NULL, NULL, NULL)', 'alex', :p1, 'x', 'complete'), 'no_such_reply');
+SELECT pg_temp.refused('a reply finished in a state that does not exist is refused, and stays recorded',
+  format('SELECT finish_reply(pg_temp.t(%L), %s, %L, NULL, %L, NULL, NULL, NULL)', 'alex-phone', :p1, 'x', 'streaming'), 'state_invalid');
+SELECT finish_reply(pg_temp.t('alex-phone'), :p1, 'Slowly written', 'Hm.', 'complete', NULL, 3, 4) AS f1 \gset
+SELECT pg_temp.ok('the session that started a reply finishes it after signing out, and the conversation shows it',
+  pg_temp.path('alex', :pending_chat) = ARRAY[:pu, :f1]::bigint[]
+  AND (SELECT content = 'Slowly written' AND reasoning = 'Hm.' AND model_id = :qwen AND model_name = 'qwen3-4b'
+              AND connection_name = 'pi' AND prompt_tokens = 3 AND completion_tokens = 4 AND state = 'complete'
+       FROM messages(pg_temp.t('alex'), :pending_chat) WHERE message_id = :f1));
+SELECT pg_temp.refused('  once',
+  format('SELECT finish_reply(pg_temp.t(%L), %s, %L, NULL, %L, NULL, NULL, NULL)', 'alex-phone', :p1, 'x', 'complete'), 'no_such_reply');
+SELECT pg_temp.refused('a reply cannot start after a reply',
+  format('SELECT start_reply(pg_temp.t(%L), %s, %s, %s)', 'alex', :pending_chat, :f1, :qwen), 'parent_invalid');
+SELECT pg_temp.refused('  nor after a message of another conversation',
+  format('SELECT start_reply(pg_temp.t(%L), %s, %s, %s)', 'alex', :pending_chat, :u1, :qwen), 'parent_invalid');
+SELECT pg_temp.refused('  nor without a model',
+  format('SELECT start_reply(pg_temp.t(%L), %s, %s, -1)', 'alex', :pending_chat, :pu), 'no_such_model');
+SELECT pg_temp.refused('  nor in another person''s conversation',
+  format('SELECT start_reply(pg_temp.t(%L), %s, %s, %s)', 'sam', :pending_chat, :pu, :qwen), 'no_such_conversation');
+SELECT pg_temp.refused('  nor through a session that has ended',
+  format('SELECT start_reply(pg_temp.t(%L), %s, %s, %s)', 'alex-phone', :pending_chat, :pu, :qwen), 'session_invalid');
+SELECT admin_create_connection(pg_temp.t('alex'), 'spare', 'http://spare.example.lan/v1', 'openai', NULL, pg_temp.fp(NULL), 60, 300) AS spare \gset
+SELECT record_check(pg_temp.t('alex'), :spare, 'openai', NULL, '[{"name": "spare-model"}]');
+SELECT model_id AS spare_model FROM connection_models(pg_temp.t('alex'), :spare) WHERE name = 'spare-model' \gset
+SELECT start_reply(pg_temp.t('alex'), :pending_chat, :pu, :spare_model) AS p2 \gset
+SELECT delete_model(pg_temp.t('alex'), :spare_model);
+SELECT finish_reply(pg_temp.t('alex'), :p2, 'Written by a model removed since', NULL, 'stopped', NULL, NULL, NULL) AS f2 \gset
+SELECT pg_temp.ok('a reply whose model is removed while it is written keeps the names it started with',
+  (SELECT model_id IS NULL AND model_name = 'spare-model' AND connection_name = 'spare' AND state = 'stopped'
+   FROM messages(pg_temp.t('alex'), :pending_chat) WHERE message_id = :f2));
+SELECT start_reply(pg_temp.t('alex'), :pending_chat, :pu, :qwen) AS p3 \gset
+SELECT start_reply(pg_temp.t('alex'), :pending_chat, :pu, :qwen) AS p4 \gset
+SELECT delete_conversation(pg_temp.t('alex'), :pending_chat);
+SELECT pg_temp.refused('a reply whose conversation is deleted while it is written is not added',
+  format('SELECT finish_reply(pg_temp.t(%L), %s, %L, NULL, %L, NULL, NULL, NULL)', 'alex', :p3, 'x', 'complete'), 'no_such_reply');
+SELECT create_conversation(pg_temp.t('alex'), 'Pending again', :qwen) AS pending_chat \gset
+SELECT add_user_message(pg_temp.t('alex'), :pending_chat, NULL, 'Again', NULL) AS pu \gset
+SELECT start_reply(pg_temp.t('alex'), :pending_chat, :pu, :qwen) AS p5 \gset
+SELECT start_reply(pg_temp.t('alex'), :pending_chat, :pu, :qwen) AS p6 \gset
+SELECT forget_pending_replies() AS forgotten \gset
+SELECT pg_temp.ok('the backend, starting, forgets every reply recorded as being written',
+  :forgotten = 2 AND NOT EXISTS (SELECT 1 FROM pending_replies));
+SELECT pg_temp.refused('  which cannot be finished after',
+  format('SELECT finish_reply(pg_temp.t(%L), %s, %L, NULL, %L, NULL, NULL, NULL)', 'alex', :p5, 'x', 'complete'), 'no_such_reply');
+
 -- Files ---------------------------------------------------------------------
 
 SELECT add_file(pg_temp.t('alex'), 'image', 'images/beach.png', ' beach.png ', 1234, 'image/png') AS beach \gset

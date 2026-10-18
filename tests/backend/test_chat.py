@@ -9,8 +9,6 @@ port of the agent's test servers, for as long as it runs.
 
 import asyncio
 import base64
-import contextlib
-import gc
 import json
 import unittest
 from types import SimpleNamespace
@@ -22,9 +20,9 @@ import uvicorn
 
 import scratch
 from lmconman import config as configuration
-from lmconman import conversations, passwords, sessions, storage
+from lmconman import conversations, passwords, replies, sessions, storage
 from lmconman.app import create_app
-from lmconman.db import call, connect
+from lmconman.db import Refused, call, connect
 from fake_servers import KEY, FakeServers
 
 STRONG = "Correct-Horse-42-Battery!"
@@ -37,14 +35,103 @@ def setUpModule():
     scratch.require()
 
 
-def events(response: httpx.Response) -> list[tuple[str, dict]]:
-    """The server-sent events of RESPONSE, as names and data."""
+def events_in(text: str) -> list[tuple[str, dict]]:
+    """The server-sent events in TEXT, as names and data."""
     found = []
-    for block in response.text.split("\n\n"):
+    for block in text.split("\n\n"):
         lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
         if "event" in lines:
             found.append((lines["event"], json.loads(lines["data"])))
     return found
+
+
+def events(response: httpx.Response) -> list[tuple[str, dict]]:
+    """The server-sent events of RESPONSE, as names and data."""
+    return events_in(response.text)
+
+
+class Page:
+    """A page's request to the application of TEST, called as an ASGI app in
+    the test's own process with CLIENT's session: the events it is answered
+    with, as they arrive, and the page going away. A page not TAKING stops
+    taking the answer at the first piece of a reply, and STUCK is set."""
+
+    def __init__(self, test: "ChatTest", client: httpx.AsyncClient, method: str, path: str,
+                 body: dict | None = None, taking: bool = True):
+        public = urlsplit(test.config.server.public_url)
+        cookie = test.config.auth.cookie_name
+        self.body = b"" if body is None else json.dumps(body).encode()
+        headers = [(b"host", public.netloc.encode()), (b"origin", test.origin.encode()),
+                   (b"cookie", f"{cookie}={client.cookies[cookie]}".encode())]
+        if body is not None:
+            headers += [(b"content-type", b"application/json"), (b"content-length", str(len(self.body)).encode())]
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
+                 "scheme": public.scheme, "path": path, "raw_path": path.encode(), "query_string": b"",
+                 "root_path": "", "client": ("127.0.0.1", 50000), "server": (public.hostname, public.port),
+                 "headers": headers}
+        self.taking = taking
+        self.requested = False
+        self.gone = asyncio.Event()
+        self.stuck = asyncio.Event()
+        self.status: int | None = None
+        self.chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self.text = ""
+        self.ended = False
+        self.task = asyncio.create_task(test.app(scope, self.receive, self.send))
+        test.addAsyncCleanup(self.leave)
+
+    async def receive(self) -> dict:
+        if not self.requested:
+            self.requested = True
+            return {"type": "http.request", "body": self.body, "more_body": False}
+        await self.gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(self, message: dict) -> None:
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+        elif message["type"] == "http.response.body":
+            body = message.get("body", b"")
+            if not self.taking and b"event: delta" in body:
+                self.stuck.set()
+                await self.gone.wait()
+            self.chunks.put_nowait(body)
+            if not message.get("more_body", False):
+                self.chunks.put_nowait(None)
+
+    async def event(self) -> tuple[str, dict] | None:
+        """The next event, or None when the answer has ended."""
+        async with asyncio.timeout(5):
+            while "\n\n" not in self.text:
+                if self.ended:
+                    return None
+                chunk = await self.chunks.get()
+                if chunk is None:
+                    self.ended = True
+                else:
+                    self.text += chunk.decode()
+        block, self.text = self.text.split("\n\n", 1)
+        return events_in(block + "\n\n")[0]
+
+    async def next(self, name: str) -> dict:
+        """The data of the next event named NAME, passing the others."""
+        while (found := await self.event()) is not None:
+            if found[0] == name:
+                return found[1]
+        raise AssertionError(f"the answer ended without an event named {name}")
+
+    async def rest(self) -> list[tuple[str, dict]]:
+        """The events left, until the answer ends."""
+        found = []
+        while (one := await self.event()) is not None:
+            found.append(one)
+        return found
+
+    async def leave(self) -> None:
+        """Goes away, and waits until the application has ended the request."""
+        self.gone.set()
+        async with asyncio.timeout(5):
+            await self.task
 
 
 class ChatTest(unittest.IsolatedAsyncioTestCase):
@@ -415,8 +502,158 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
                           {"role": "user", "content": "And this?"}])
 
 
-class StopTest(ChatTest):
-    """A reply the browser stops, by going away while it streams."""
+class ReplyTest(ChatTest):
+    """Replies written apart from any page: the pages that follow one and go
+    away, and stopping one."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.addAsyncCleanup(self.app.state.replies.stop_all)
+
+    def page(self, method: str, path: str, body: dict | None = None, taking: bool = True) -> Page:
+        """Alex's page, asking for METHOD PATH with BODY."""
+        return Page(self, self.alex, method, path, body, taking)
+
+    async def sending(self, content: str = "Hello") -> tuple[int, Page, int]:
+        """A conversation with the slow model, a page that sent CONTENT to it
+        and has read its reply's first piece, and the id of the person's
+        message."""
+        chat = await self.conversation(self.models["slow-model"])
+        page = self.page("POST", f"/api/conversations/{chat}/messages", {"content": content})
+        user = await page.next("user")
+        self.assertEqual((await page.next("delta"))["content"], "Half")
+        return chat, page, user["message_id"]
+
+    async def written(self, chat: int) -> None:
+        """Waits until CHAT's reply is no longer being written."""
+        async with asyncio.timeout(5):
+            while self.app.state.replies.running(chat) is not None:
+                await asyncio.sleep(0.01)
+
+    async def test_a_reply_goes_on_when_its_page_goes_away(self):
+        chat, page, user_id = await self.sending()
+        await page.leave()
+        shown = (await self.alex.get(f"/api/conversations/{chat}")).json()
+        self.assertEqual((shown["replying"], shown["replying_to"]), (True, user_id))
+        self.assertEqual([c["replying"] for c in (await self.alex.get("/api/conversations")).json()], [True])
+        self.fakes.gate.set()
+        await self.written(chat)
+        last = (await self.path(chat))[-1]
+        self.assertEqual((last["role"], last["state"], last["content"]), ("assistant", "complete", "Half"))
+        shown = (await self.alex.get(f"/api/conversations/{chat}")).json()
+        self.assertEqual((shown["replying"], shown["replying_to"]), (False, None))
+
+    async def test_a_reply_is_stored_after_the_session_that_sent_it_has_ended(self):
+        chat, page, user_id = await self.sending()
+        await page.leave()
+        self.assertEqual((await self.alex.post("/api/auth/sign-out")).status_code, 200)
+        self.fakes.gate.set()
+        await self.written(chat)
+        again = self.browser()
+        response = await again.post("/api/auth/sign-in", json={"username": "alex", "password": STRONG})
+        self.assertEqual(response.status_code, 200, response.text)
+        path = (await again.get(f"/api/conversations/{chat}/messages")).json()
+        self.assertEqual([(m["role"], m["state"], m["content"]) for m in path],
+                         [("user", "complete", "Hello"), ("assistant", "complete", "Half")])
+
+    async def test_a_reply_whose_model_is_removed_while_it_is_written_keeps_its_names(self):
+        chat, page, _ = await self.sending()
+        self.assertEqual((await self.alex.delete(f"/api/models/{self.models['slow-model']}")).status_code, 200)
+        self.fakes.gate.set()
+        await self.written(chat)
+        last = (await self.path(chat))[-1]
+        self.assertEqual((last["model_id"], last["model_name"], last["connection_name"], last["content"]),
+                         (None, "slow-model", "slow", "Half"))
+
+    async def test_a_page_that_takes_nothing_does_not_hold_the_reply(self):
+        response = await self.alex.post("/api/admin/connections",
+                                        json={"name": "halting", "base_url": "http://halting.example.lan/v1"})
+        await self.alex.post(f"/api/connections/{response.json()['connection_id']}/check")
+        models = {m["name"]: m["model_id"] for m in (await self.alex.get("/api/models")).json()}
+        chat = await self.conversation(models["halting-model"])
+        page = self.page("POST", f"/api/conversations/{chat}/messages", {"content": "Hello"}, taking=False)
+        async with asyncio.timeout(5):
+            await page.stuck.wait()
+        self.fakes.gate.set()
+        await self.written(chat)
+        last = (await self.path(chat))[-1]
+        self.assertEqual((last["state"], last["content"]), ("complete", "One two three"))
+
+    async def test_another_page_follows_the_reply_from_its_first_event(self):
+        chat, page, user_id = await self.sending()
+        joined = self.page("GET", f"/api/conversations/{chat}/reply")
+        self.assertEqual(await joined.next("user"), {"message_id": user_id})
+        self.assertEqual((await joined.next("delta"))["content"], "Half")
+        self.assertEqual(joined.status, 200)
+        self.fakes.gate.set()
+        done = await page.next("done")
+        self.assertEqual((await joined.next("done"), done["state"]), (done, "complete"))
+        self.assertEqual((await page.rest(), await joined.rest()), ([], []))
+        self.assertRefused(await self.alex.get(f"/api/conversations/{chat}/reply"), 404, "no_such_reply")
+
+    async def test_stop_stores_the_reply_as_stopped_and_ends_its_streams(self):
+        chat, page, _ = await self.sending()
+        joined = self.page("GET", f"/api/conversations/{chat}/reply")
+        await joined.next("delta")
+        self.assertEqual((await self.alex.post(f"/api/conversations/{chat}/stop")).json(), {"stopped": chat})
+        last = (await self.path(chat))[-1]
+        self.assertEqual((last["role"], last["state"], last["content"]), ("assistant", "stopped", "Half"))
+        self.assertEqual((await page.rest(), await joined.rest()),
+                         ([("done", {"state": "stopped"})], [("done", {"state": "stopped"})]))
+        self.assertRefused(await self.alex.post(f"/api/conversations/{chat}/stop"), 404, "no_such_reply")
+
+    async def test_a_conversation_has_one_reply_being_written_at_a_time(self):
+        chat, page, user_id = await self.sending()
+        before = await self.path(chat)
+        async with asyncio.timeout(5):
+            self.assertRefused(await self.alex.post(f"/api/conversations/{chat}/messages", json={"content": "Again"}),
+                               409, "reply_running")
+            self.assertRefused(await self.alex.post(f"/api/conversations/{chat}/regenerate",
+                                                    json={"parent_id": user_id}), 409, "reply_running")
+        self.assertEqual(await self.path(chat), before)
+        other = await self.conversation(self.qwen)
+        self.assertEqual((await self.send(other, "Meanwhile"))[-1][0], "done")
+        self.assertIsNotNone(self.app.state.replies.running(chat))
+
+    async def test_only_the_conversations_owner_follows_or_stops_its_reply(self):
+        chat, page, _ = await self.sending()
+        following = Page(self, self.sam, "GET", f"/api/conversations/{chat}/reply")
+        self.assertEqual(await following.rest(), [])
+        self.assertEqual((following.status, json.loads(following.text)), (404, {"error": "no_such_conversation"}))
+        self.assertRefused(await self.sam.post(f"/api/conversations/{chat}/stop"), 404, "no_such_conversation")
+        self.assertIsNotNone(self.app.state.replies.running(chat))
+        self.assertEqual([c["replying"] for c in (await self.sam.get("/api/conversations")).json()], [])
+
+    async def test_deleting_a_conversation_stops_its_reply_first(self):
+        chat, page, _ = await self.sending()
+        self.assertEqual((await self.alex.delete(f"/api/conversations/{chat}")).json(), {"deleted": chat})
+        self.assertIsNone(self.app.state.replies.running(chat))
+        self.assertEqual(await page.rest(), [("done", {"state": "stopped"})])
+
+    async def test_the_application_forgets_replies_left_when_it_starts_and_stores_its_own_when_it_stops(self):
+        left = await self.conversation(self.qwen)
+        token_hash = sessions.token_hash(self.alex.cookies[self.config.auth.cookie_name])
+        async with connect(self.config.db) as conn:
+            user_id = (await call(conn, "add_user_message", token_hash, left, None, "Hello", None))[0]["add_user_message"]
+            leftover = (await call(conn, "start_reply", token_hash, left, user_id, self.qwen))[0]["start_reply"]
+        said = asyncio.Queue()
+        told = asyncio.Queue()
+        lifespan = asyncio.create_task(self.app({"type": "lifespan", "asgi": {"version": "3.0"}}, said.get, told.put))
+        said.put_nowait({"type": "lifespan.startup"})
+        async with asyncio.timeout(5):
+            self.assertEqual((await told.get())["type"], "lifespan.startup.complete")
+        async with connect(self.config.db) as conn:
+            with self.assertRaises(Refused) as refused:
+                await call(conn, "finish_reply", token_hash, leftover, "x", None, "complete", None, None, None)
+        self.assertEqual(refused.exception.key, "no_such_reply")
+        chat, page, _ = await self.sending()
+        await page.leave()
+        said.put_nowait({"type": "lifespan.shutdown"})
+        async with asyncio.timeout(5):
+            self.assertEqual((await told.get())["type"], "lifespan.shutdown.complete")
+            await lifespan
+        last = (await self.path(chat))[-1]
+        self.assertEqual((last["state"], last["content"]), ("stopped", "Half"))
 
     async def started(self):
         """A conversation with the slow model, a person's message in it, and
@@ -425,10 +662,12 @@ class StopTest(ChatTest):
         token_hash = sessions.token_hash(self.alex.cookies[self.config.auth.cookie_name])
         async with connect(self.config.db) as conn:
             user_id = (await call(conn, "add_user_message", token_hash, chat, None, "Hello", None))[0]["add_user_message"]
+            pending_id = (await call(conn, "start_reply", token_hash, chat, user_id,
+                                     self.models["slow-model"]))[0]["start_reply"]
             access = (await call(conn, "model_access", token_hash, self.models["slow-model"]))[0]
         request = SimpleNamespace(app=self.app)
-        replies = conversations.reply(request, token_hash, chat, user_id, self.models["slow-model"], access,
-                                      [{"role": "user", "content": "Hello"}], None, None)
+        replies = conversations.reply(request, token_hash, pending_id, access, [{"role": "user", "content": "Hello"}],
+                                      None, None)
         return chat, replies
 
     async def test_a_reply_stopped_while_streaming_is_kept_as_stopped(self):
@@ -457,61 +696,25 @@ class StopTest(ChatTest):
         stopped = (await self.path(chat))[-1]
         self.assertEqual((stopped["state"], stopped["content"]), ("stopped", "Half"))
 
-    async def test_a_reply_waiting_on_its_piece_when_the_browser_goes_is_stored_at_once(self):
-        """The application called as an ASGI app, with a model server that
-        sends three pieces at once: the browser takes none of them, so the
-        reply waits on handing over its second piece when the request ends.
-        With the garbage collector off, nothing but the response closes the
-        reply, and it is stored as stopped, with what had arrived, by the time
-        the request has ended."""
-        response = await self.alex.post("/api/admin/connections",
-                                        json={"name": "halting", "base_url": "http://halting.example.lan/v1"})
-        await self.alex.post(f"/api/connections/{response.json()['connection_id']}/check")
-        models = {m["name"]: m["model_id"] for m in (await self.alex.get("/api/models")).json()}
-        chat = await self.conversation(models["halting-model"])
-        public = urlsplit(self.config.server.public_url)
-        cookie = self.config.auth.cookie_name
-        body = json.dumps({"content": "Hello"}).encode()
-        path = f"/api/conversations/{chat}/messages"
-        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
-                 "scheme": public.scheme, "path": path, "raw_path": path.encode(), "query_string": b"",
-                 "root_path": "", "client": ("127.0.0.1", 50000), "server": (public.hostname, public.port),
-                 "headers": [(b"host", public.netloc.encode()), (b"origin", self.origin.encode()),
-                             (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
-                             (b"cookie", f"{cookie}={self.alex.cookies[cookie]}".encode())]}
-        requested = False
-        never = asyncio.Event()
-        first_piece = asyncio.Event()
-
-        async def receive():
-            nonlocal requested
-            if not requested:
-                requested = True
-                return {"type": "http.request", "body": body, "more_body": False}
-            await never.wait()
-
-        async def send(message):
-            if message["type"] == "http.response.body" and b"event: delta" in message.get("body", b""):
-                first_piece.set()
-                await never.wait()
-
-        gc.disable()
-        self.addCleanup(gc.enable)
-        request = asyncio.create_task(self.app(scope, receive, send))
-        await asyncio.wait_for(first_piece.wait(), 5)
-        await asyncio.sleep(0.2)
-        request.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await request
-        stopped = (await self.path(chat))[-1]
-        self.assertEqual((stopped["role"], stopped["state"]), ("assistant", "stopped"))
-        self.assertTrue(stopped["content"].startswith("One"), stopped["content"])
-
-    async def test_a_browser_going_away_under_uvicorn_stops_the_reply(self):
+    async def test_a_browser_going_away_under_uvicorn_leaves_the_reply_going(self):
         """The application served by Uvicorn on 127.0.0.1:8644, in this
         process: a browser reads the reply's first piece over a real
-        connection and closes it, and the reply is stored as stopped."""
+        connection and closes it; once the page's following has ended, the
+        reply is still being written, and is stored whole when it ends."""
         chat = await self.conversation(self.models["slow-model"])
+        closed = asyncio.Event()
+        follow = replies.Running.follow
+
+        async def followed(running):
+            try:
+                async for event in follow(running):
+                    yield event
+            finally:
+                closed.set()
+
+        patcher = mock.patch.object(replies.Running, "follow", followed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=SERVER_PORT, log_level="warning"))
         serving = asyncio.create_task(server.serve())
 
@@ -533,21 +736,22 @@ class StopTest(ChatTest):
                     if line.startswith("event: delta"):
                         break
         async with asyncio.timeout(5):
-            while (path := await self.path(chat))[-1]["role"] != "assistant":
-                await asyncio.sleep(0.05)
-        self.assertEqual((path[-1]["state"], path[-1]["content"]), ("stopped", "Half"))
+            await closed.wait()
+        self.assertIsNotNone(self.app.state.replies.running(chat))
+        self.fakes.gate.set()
+        await self.written(chat)
+        last = (await self.path(chat))[-1]
+        self.assertEqual((last["state"], last["content"]), ("complete", "Half"))
 
 
 def load_tests(loader, tests, pattern):
-    """ChatTest's tests, and StopTest's own, which would otherwise run
+    """ChatTest's tests, and ReplyTest's own, which would otherwise run
     ChatTest's again."""
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(ChatTest))
-    for name in ("test_a_reply_stopped_while_streaming_is_kept_as_stopped",
-                 "test_a_reply_closed_after_its_first_piece_is_kept_as_stopped",
-                 "test_a_reply_waiting_on_its_piece_when_the_browser_goes_is_stored_at_once",
-                 "test_a_browser_going_away_under_uvicorn_stops_the_reply"):
-        suite.addTest(StopTest(name))
+    for name in loader.getTestCaseNames(ReplyTest):
+        if name in vars(ReplyTest):
+            suite.addTest(ReplyTest(name))
     return suite
 
 

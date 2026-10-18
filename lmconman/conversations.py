@@ -3,9 +3,13 @@ sending a message or regenerating a reply, whose reply streams back as
 server-sent events while it is written, and counting a draft with the
 conversation before it is sent, for the context meter.
 
-A reply is stored when it ends: complete, failed with its error, or stopped,
-with what had arrived, when the browser goes away before it ends, as it does
-when the person presses Stop.
+A reply is written apart from any page, as lmconman/replies.py runs it: the
+page that sends a message follows its reply, and so does a page that opens
+the conversation while it is being written, from its first event. A page that
+goes away only stops following. A reply is stored when it ends: complete,
+failed with its error, or stopped, with what had arrived, when the person
+stops it, POST .../stop, or the application stops. A conversation has one
+reply being written at a time.
 
 A person's message may have images attached, from their own files. Every
 image on the conversation's path is sent with each message, read from disk,
@@ -20,7 +24,11 @@ answers, when the request added one; "queue" while it waits in a line, with
 the number of requests "ahead" of it, and 0 when its turn comes; "delta" for
 each piece, with its "content" and "reasoning"; and at the end "done", with
 the reply's id, its state and its counts, or "failed", with its id and its
-error; or "error" with a refusal's key, if the reply could not be stored.
+error; or "error" with a refusal's key, if the reply could not be stored; or,
+for a reply stopped, "done" with the state "stopped" alone.
+
+Each conversation, as GET gives it, says whether its reply is being written,
+"replying", and one alone, "replying_to", which message that reply answers.
 """
 
 import asyncio
@@ -126,12 +134,12 @@ def event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(data)}\n\n"
 
 
-async def reply(request: Request, token_hash: bytes, conversation_id: int, parent_id: int,
-                model_id: int, access: dict, messages: list[dict], output_limit: int | None,
-                user_id: int | None) -> AsyncIterator[str]:
-    """Streams the model's reply to MESSAGES as events, and stores it as the
-    reply to PARENT_ID when it ends. Stopped by the browser going away, it is
-    stored as stopped, with what had arrived."""
+async def reply(request: Request, token_hash: bytes, pending_id: int, access: dict, messages: list[dict],
+                output_limit: int | None, user_id: int | None) -> AsyncIterator[str]:
+    """Streams the model's reply to MESSAGES as events, and stores it when it
+    ends as the reply start_reply recorded as PENDING_ID with TOKEN_HASH,
+    whether that session still exists or not. Stopped, cancelled or closed,
+    it is stored as stopped, with what had arrived."""
     config = request.app.state.config
     content: list[str] = []
     reasoning: list[str] = []
@@ -140,9 +148,9 @@ async def reply(request: Request, token_hash: bytes, conversation_id: int, paren
 
     async def store() -> int:
         async with connect(config.db) as conn:
-            return (await call(conn, "add_reply", token_hash, conversation_id, parent_id, model_id, None,
-                               "".join(content), "".join(reasoning) or None, state, error,
-                               usage.prompt_tokens, usage.completion_tokens))[0]["add_reply"]
+            return (await call(conn, "finish_reply", token_hash, pending_id, "".join(content),
+                               "".join(reasoning) or None, state, error,
+                               usage.prompt_tokens, usage.completion_tokens))[0]["finish_reply"]
 
     if user_id is not None:
         yield event("user", {"message_id": user_id})
@@ -202,9 +210,7 @@ async def ready_model(conn, token_hash: bytes, conversation_id: int) -> tuple[di
 
 class EventStream(StreamingResponse):
     """EVENTS as a stream of server-sent events, kept from caches, closed
-    when the response ends, however it ends. A response that stops while it
-    hands over a piece leaves EVENTS waiting at that piece, for the garbage
-    collector to close, and a reply stored only then."""
+    when the response ends, however it ends."""
 
     def __init__(self, events: AsyncGenerator[str, None]):
         super().__init__(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
@@ -244,9 +250,13 @@ class ConversationSettings(BaseModel):
 
 
 @router.get("/conversations")
-async def conversations(token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> list[dict]:
-    """One's own conversations, the most recently changed first."""
-    return await call(conn, "conversations", token_hash)
+async def conversations(request: Request, token_hash: bytes = Depends(sessions.current),
+                        conn=Depends(db)) -> list[dict]:
+    """One's own conversations, the most recently changed first, each saying
+    whether its reply is being written."""
+    replying = request.app.state.replies.ids()
+    return [{**row, "replying": row["conversation_id"] in replying}
+            for row in await call(conn, "conversations", token_hash)]
 
 
 @router.post("/conversations")
@@ -259,10 +269,14 @@ async def create_conversation(body: NewConversation, token_hash: bytes = Depends
 
 
 @router.get("/conversations/{conversation_id}")
-async def conversation(conversation_id: int, token_hash: bytes = Depends(sessions.current),
+async def conversation(conversation_id: int, request: Request, token_hash: bytes = Depends(sessions.current),
                        conn=Depends(db)) -> dict:
-    """One of one's own conversations, with its model and settings."""
-    return (await call(conn, "conversation", token_hash, conversation_id))[0]
+    """One of one's own conversations, with its model and settings, whether
+    its reply is being written, and the message that reply answers, or
+    null."""
+    row = (await call(conn, "conversation", token_hash, conversation_id))[0]
+    running = request.app.state.replies.running(conversation_id)
+    return {**row, "replying": running is not None, "replying_to": running.parent_id if running else None}
 
 
 @router.put("/conversations/{conversation_id}/title")
@@ -292,10 +306,12 @@ async def set_conversation_settings(conversation_id: int, body: ConversationSett
 
 
 @router.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: int, token_hash: bytes = Depends(sessions.current),
-                              conn=Depends(db)) -> dict:
+async def delete_conversation(conversation_id: int, request: Request,
+                              token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
     """Deletes one of one's own conversations, with every version of its
-    messages."""
+    messages, its reply being written stopped first."""
+    await call(conn, "conversation", token_hash, conversation_id)
+    await request.app.state.replies.stop(conversation_id)
     await call(conn, "delete_conversation", token_hash, conversation_id)
     return {"deleted": conversation_id}
 
@@ -336,7 +352,9 @@ async def send(conversation_id: int, body: Send, request: Request, token_hash: b
     the conversation when it is null, and streams the model's reply. What the
     model is sent is made, its images read, before the message is added.
     Editing a message is sending another after the same reply. The first
-    message of an untitled conversation gives it its title."""
+    message of an untitled conversation gives it its title. Refuses a
+    conversation whose reply is being written as reply_running."""
+    request.app.state.replies.refuse_if_running(conversation_id)
     conversation, access = await ready_model(conn, token_hash, conversation_id)
     await attachable(conn, token_hash, body.file_ids, access)
     outgoing = chat_messages(conversation["system_prompt"],
@@ -347,8 +365,12 @@ async def send(conversation_id: int, body: Send, request: Request, token_hash: b
                           body.file_ids or None))[0]["add_user_message"]
     if body.parent_id is None and not conversation["title"] and title_from(body.content):
         await call(conn, "rename_conversation", token_hash, conversation_id, title_from(body.content))
-    return streamed(reply(request, token_hash, conversation_id, user_id, conversation["model_id"], access,
-                          outgoing, conversation["output_limit"], user_id))
+    pending_id = (await call(conn, "start_reply", token_hash, conversation_id, user_id,
+                             conversation["model_id"]))[0]["start_reply"]
+    running = request.app.state.replies.start(
+        conversation_id, user_id,
+        reply(request, token_hash, pending_id, access, outgoing, conversation["output_limit"], user_id))
+    return streamed(running.follow())
 
 
 @router.post("/conversations/{conversation_id}/regenerate")
@@ -356,7 +378,9 @@ async def regenerate(conversation_id: int, body: Regenerate, request: Request,
                      token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> StreamingResponse:
     """Streams another reply to PARENT_ID, a person's message on the path the
     conversation shows, from the conversation's model; the earlier replies
-    stay."""
+    stay. Refuses a conversation whose reply is being written as
+    reply_running."""
+    request.app.state.replies.refuse_if_running(conversation_id)
     conversation, access = await ready_model(conn, token_hash, conversation_id)
     path = await call(conn, "messages", token_hash, conversation_id)
     place = next((i for i, m in enumerate(path) if m["message_id"] == body.parent_id and m["role"] == "user"),
@@ -365,8 +389,36 @@ async def regenerate(conversation_id: int, body: Regenerate, request: Request,
         raise Refused("parent_invalid")
     outgoing = await with_images(request, conn, token_hash,
                                  chat_messages(conversation["system_prompt"], path[:place + 1]), access)
-    return streamed(reply(request, token_hash, conversation_id, body.parent_id, conversation["model_id"], access,
-                          outgoing, conversation["output_limit"], None))
+    pending_id = (await call(conn, "start_reply", token_hash, conversation_id, body.parent_id,
+                             conversation["model_id"]))[0]["start_reply"]
+    running = request.app.state.replies.start(
+        conversation_id, body.parent_id,
+        reply(request, token_hash, pending_id, access, outgoing, conversation["output_limit"], None))
+    return streamed(running.follow())
+
+
+@router.get("/conversations/{conversation_id}/reply")
+async def follow_reply(conversation_id: int, request: Request, token_hash: bytes = Depends(sessions.current),
+                       conn=Depends(db)) -> StreamingResponse:
+    """Streams the reply being written in one's own conversation, from its
+    first event; refuses as no_such_reply when none is being written."""
+    await call(conn, "conversation", token_hash, conversation_id)
+    running = request.app.state.replies.running(conversation_id)
+    if running is None:
+        raise Refused("no_such_reply")
+    return streamed(running.follow())
+
+
+@router.post("/conversations/{conversation_id}/stop")
+async def stop_reply(conversation_id: int, request: Request, token_hash: bytes = Depends(sessions.current),
+                     conn=Depends(db)) -> dict:
+    """Stops the reply being written in one's own conversation, and answers
+    once it is stored as stopped, with what had arrived; refuses as
+    no_such_reply when none is being written."""
+    await call(conn, "conversation", token_hash, conversation_id)
+    if not await request.app.state.replies.stop(conversation_id):
+        raise Refused("no_such_reply")
+    return {"stopped": conversation_id}
 
 
 @router.post("/conversations/{conversation_id}/count")

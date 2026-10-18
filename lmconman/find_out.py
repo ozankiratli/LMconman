@@ -13,12 +13,14 @@ nothing. Each outcome gives the server's answer, or what the model said of the
 picture, or its transcript, and a transcript's accuracy. All of a connection's
 models are tested for what nothing says yet; one model alone is tested again
 for what was tested before. Each test loads the model on its server, as any
-request to it does, one model after another. The connection is then checked
-again, so that what a server reports only of a model it has loaded, as
-llama.cpp's router does, is recorded too.
+request to it does, and the models are tested one after another, every test
+of one, its window's included, before the next. Once a model's tests have
+run, the connection is checked again while the model is loaded, so that what
+a server reports only of a model it has loaded, as llama.cpp's router does,
+is recorded too.
 
-Then, given a guess, on the OpenAI-compatible protocol, each model that chats
-and whose window nothing gives, not even that check, has its window found by a
+Then, given a guess, on the OpenAI-compatible protocol, a model that chats and
+whose window nothing gives, not even that check, has its window found by a
 search: prompts of plain words, each for a reply of one token, from the guess,
 WINDOW_UP
 times longer after one the server takes and WINDOW_DOWN times shorter after
@@ -293,11 +295,11 @@ async def find_out_connection(connection_id: int, request: Request, body: FindOu
                               token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
     """Tests the models of a connection one manages for what is not known of
     them, or the one model_id names for what its server does not report and is
-    not set, tested before or not; records what the tests found, checks the
-    connection again, and then, given a guess, in tokens, searches from it for
-    the windows still unknown;
-    returns each test's outcome, and the connection and its models as they then
-    are. Refuses a guess below 1, a connection whose protocol is not known yet,
+    not set, tested before or not, model by model: records what a model's tests
+    found, checks the connection again once a test of it has run, and then,
+    given a guess, in tokens, searches from it for the model's window if it is
+    still unknown; returns each test's outcome, and the connection and its
+    models as they then are. Refuses a guess below 1, a connection whose protocol is not known yet,
     one whose key cannot be read, and a model_id that is not among the models
     its server listed at the last check."""
     body = body or FindOut()
@@ -320,7 +322,6 @@ async def find_out_connection(connection_id: int, request: Request, body: FindOu
         models = [m for m in models if m["model_id"] == body.model_id]
         if not models:
             raise Refused("no_such_model")
-    chosen = {m["model_id"] for m in models}
 
     def target_of(model: dict) -> dict:
         return {"model_name": model["name"], "base_url": access["base_url"], "protocol": protocol, "context": None,
@@ -361,16 +362,18 @@ async def find_out_connection(connection_id: int, request: Request, body: FindOu
             if any(value is not None for value in found.values()):
                 await call(conn, "record_tests", token_hash, model["model_id"], found["chat"], found["speech"],
                            found["images"], None)
-        result = await check_connection(config, http, access)
-        await call(conn, "record_check", token_hash, connection_id, *recorded(result))
-        if protocol == "openai" and body.guess is not None:
-            for model in await call(conn, "connection_models", token_hash, connection_id):
-                if (model["model_id"] in chosen and model["present"] and unknown(model, "context", again)
-                        and known(model, "chat") is True):
-                    failure, found_window, tries = await window(http, target_of(model), api_key, body.guess, turn)
-                    report(model, "context", failure, window=found_window, tries=tries)
-                    if found_window is not None:
-                        await call(conn, "record_tests", token_hash, model["model_id"], None, None, None,
-                                   found_window)
+            if tests:
+                result = await check_connection(config, http, access)
+                await call(conn, "record_check", token_hash, connection_id, *recorded(result))
+            if protocol != "openai" or body.guess is None:
+                continue
+            model = next((m for m in await call(conn, "connection_models", token_hash, connection_id)
+                          if m["model_id"] == model["model_id"]), None)
+            if (model is not None and model["present"] and unknown(model, "context", again)
+                    and known(model, "chat") is True):
+                failure, found_window, tries = await window(http, target, api_key, body.guess, turn)
+                report(model, "context", failure, window=found_window, tries=tries)
+                if found_window is not None:
+                    await call(conn, "record_tests", token_hash, model["model_id"], None, None, None, found_window)
     return {"tests": outcomes, "connection": (await call(conn, "managed_connection", token_hash, connection_id))[0],
             "models": await call(conn, "connection_models", token_hash, connection_id)}

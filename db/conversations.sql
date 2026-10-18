@@ -5,7 +5,10 @@
 -- Everything here belongs to one account and is reached only through that
 -- account's session: no function shows one person's conversations or files to
 -- anyone else, the admin included. Deleting an account deletes its
--- conversations, their messages and the records of its files.
+-- conversations, their messages and the records of its files. A reply being
+-- written is recorded when it starts, through the session that asked for it,
+-- and added when it ends with that session's token hash, whether the session
+-- still exists or not.
 --
 -- A conversation's messages form a tree. A user message follows a reply, or
 -- nothing when it opens the conversation; a reply follows a user message.
@@ -94,6 +97,22 @@ CREATE TABLE message_files (
   PRIMARY KEY (message_id, file_id)
 );
 CREATE INDEX message_files_file_id ON message_files (file_id);
+
+-- A reply being written: the person's message it answers, its model's and
+-- connection's names as they were when it started, and the token hash of the
+-- session that started it.
+CREATE TABLE pending_replies (
+  pending_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  conversation_id bigint NOT NULL,
+  parent_id bigint NOT NULL,
+  model_id bigint REFERENCES models ON DELETE SET NULL,
+  model_name text NOT NULL,
+  connection_name text NOT NULL,
+  token_hash bytea NOT NULL,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT parent_invalid FOREIGN KEY (conversation_id, parent_id)
+    REFERENCES messages (conversation_id, message_id) ON DELETE CASCADE
+);
 
 
 -- Helpers, not granted to the app role -------------------------------------
@@ -469,6 +488,79 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION add_reply(bytea, bigint, bigint, bigint, text, text, text, text, text, integer, integer)
   TO :"app_user";
+
+-- Records a reply the model P_MODEL_ID is starting to write in one of one's
+-- own conversations, after the user message P_PARENT_ID, with the model's
+-- name and its connection's as they are now. Returns its id, for
+-- finish_reply.
+CREATE FUNCTION start_reply(
+  p_token_hash bytea, p_conversation_id bigint, p_parent_id bigint, p_model_id bigint
+) RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+  v_model_name text;
+  v_connection_name text;
+  v_id bigint;
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  PERFORM _own_conversation(v_me.account_id, p_conversation_id);
+  IF NOT EXISTS (SELECT 1 FROM messages m
+                 WHERE m.message_id = p_parent_id AND m.conversation_id = p_conversation_id AND m.role = 'user') THEN
+    PERFORM _refuse('parent_invalid');
+  END IF;
+  SELECT m.name, k.name INTO v_model_name, v_connection_name
+    FROM models m JOIN connections k ON k.connection_id = m.connection_id
+    WHERE m.model_id = p_model_id;
+  IF NOT FOUND THEN
+    PERFORM _refuse('no_such_model');
+  END IF;
+  INSERT INTO pending_replies (conversation_id, parent_id, model_id, model_name, connection_name, token_hash)
+    VALUES (p_conversation_id, p_parent_id, p_model_id, v_model_name, v_connection_name, p_token_hash)
+    RETURNING pending_id INTO v_id;
+  RETURN v_id;
+END
+$$;
+GRANT EXECUTE ON FUNCTION start_reply(bytea, bigint, bigint, bigint) TO :"app_user";
+
+-- Adds the reply P_PENDING_ID, which start_reply recorded with the token hash
+-- P_TOKEN_HASH, whether that session still exists or not, as add_reply adds
+-- one: with the names start_reply kept, and its model's id while the model
+-- exists. Refuses a reply not recorded, or recorded with another token hash,
+-- or whose conversation is gone, as no_such_reply. Returns the message's id.
+CREATE FUNCTION finish_reply(
+  p_token_hash bytea, p_pending_id bigint, p_content text, p_reasoning text,
+  p_state text, p_error text, p_prompt_tokens integer, p_completion_tokens integer
+) RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_pending pending_replies;
+BEGIN
+  DELETE FROM pending_replies p WHERE p.pending_id = p_pending_id AND p.token_hash = p_token_hash
+    RETURNING * INTO v_pending;
+  IF NOT FOUND THEN
+    PERFORM _refuse('no_such_reply');
+  END IF;
+  RETURN _add_message(v_pending.conversation_id, v_pending.parent_id, 'assistant', coalesce(p_content, ''),
+                      p_reasoning, v_pending.model_id, v_pending.model_name, v_pending.connection_name,
+                      p_prompt_tokens, p_completion_tokens, p_state, p_error, NULL);
+END
+$$;
+GRANT EXECUTE ON FUNCTION finish_reply(bytea, bigint, text, text, text, text, integer, integer) TO :"app_user";
+
+-- Forgets every reply recorded as being written, as the backend starts, when
+-- none is. Returns how many there were.
+CREATE FUNCTION forget_pending_replies() RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  DELETE FROM pending_replies;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END
+$$;
+GRANT EXECUTE ON FUNCTION forget_pending_replies() TO :"app_user";
 
 -- Shows the version P_MESSAGE_ID in its place in one of one's own
 -- conversations, and below it the newest message at each step. Returns the

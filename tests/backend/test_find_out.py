@@ -211,6 +211,24 @@ class FindOutTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([seen[n]["chat"] for n in "abc"], [True, True, True])
         self.assertIs(seen["c"]["speech"], False)
 
+    async def test_on_a_server_holding_one_model_each_window_is_recorded_while_its_model_is_loaded(self):
+        self.fakes.router_loaded = {"a"}
+        self.fakes.router_holds_one = True
+        router = await self.checked("router", "http://router.example.lan/v1")
+        found = await self.find_out(router, guess=4096)
+        self.assertEqual(self.windows(found), {})
+        models = self.by_name(found["models"])
+        self.assertEqual([models[n]["reported_context"] for n in "abc"], [4096, 8192, 2048])
+
+    async def test_every_test_of_a_model_its_windows_included_comes_before_the_next_models(self):
+        vision = await self.checked("vision", "http://vision.example.lan/v1")
+        found = await self.find_out(vision, guess=4096)
+        self.assertEqual([(t["name"], t["test"]) for t in found["tests"]],
+                         [("blind", "chat"), ("blind", "images"), ("blind", "speech"), ("blind", "context"),
+                          ("sees", "chat"), ("sees", "images"), ("sees", "speech"), ("sees", "context")])
+        asked = [json.loads(r.content)["model"] for r in self.fakes.requests if r.url.path == "/v1/chat/completions"]
+        self.assertEqual([m for n, m in enumerate(asked) if n == 0 or asked[n - 1] != m], ["blind", "sees"])
+
     async def test_the_tests_are_the_smallest_requests(self):
         router = await self.checked("router", "http://router.example.lan/v1")
         await self.find_out(router, guess=4096)

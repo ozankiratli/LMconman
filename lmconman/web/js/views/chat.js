@@ -4,7 +4,9 @@
 // the context meter, the light and dark button and the conversation's
 // settings; the open conversation; and the composer, with images to attach
 // while the model may be sent them, the microphone while a model is known to
-// transcribe, and Send, which becomes Stop while a reply streams. #/chat is a
+// transcribe, and Send, which becomes Stop while a reply streams. A reply goes
+// on when the page opens something else, the list marking its conversation,
+// and opening it again shows the reply as it comes. #/chat is a
 // new conversation, made when its first message is sent; #/chat/ID opens one;
 // #/transcribe, #/profile and #/admin show their screens beside the list. On a
 // phone the sidebar is a drawer the top bar opens. With no model to talk to,
@@ -35,7 +37,9 @@ function talks(model) {
   return model.chat === true || (model.chat === null && model.speech !== true);
 }
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// How often the list is read again while it marks a reply being written, in
+// milliseconds.
+const LIST_EVERY_MS = 3000;
 
 function noModels() {
   return h("div", { class: "empty enter" }, icon("plug"), h("h2", {}, "No model to talk to yet"),
@@ -56,8 +60,9 @@ export async function chat(app, allModels) {
     // A new conversation's model and settings, until its first message.
     model: null,
     settings: { system_prompt: "", output_limit: null },
-    // The reply streaming: { controller, live, base, person }, PERSON the
-    // { content, files } of the person's message sent with it, or null.
+    // The reply streaming: { id, controller, live, base, person, stopping },
+    // ID its conversation's, PERSON the { content, files } of the person's
+    // message sent with it, or null.
     reply: null,
     // The person's message being edited.
     editing: null,
@@ -122,7 +127,12 @@ export async function chat(app, allModels) {
           icon("logout"))));
   }
 
+  // Draws the list, and reads it again in LIST_EVERY_MS while it marks a
+  // reply being written.
+  let listTimer = 0;
   function drawList() {
+    clearTimeout(listTimer);
+    if (state.conversations.some((listed) => listed.replying)) listTimer = setTimeout(refreshList, LIST_EVERY_MS);
     if (state.conversations.length === 0) {
       list.replaceChildren(h("p", { class: "quiet" }, "No conversations yet."));
       return;
@@ -138,7 +148,8 @@ export async function chat(app, allModels) {
     const title = conversation.title || "Untitled";
     const item = h("li", { class: open ? "entry open" : "entry" },
       h("a", { class: "entry-link", href: `#/chat/${id}`, "aria-current": open ? "page" : null, onclick: () => setDrawer(false) },
-        title),
+        title, conversation.replying ? h("span", { class: "visually-hidden" }, ", a reply is being written") : null),
+      conversation.replying ? h("span", { class: "entry-replying", title: "A reply is being written" }) : null,
       h("span", { class: "entry-actions" },
         h("button", {
           type: "button", class: "button button-icon button-quiet button-small", "aria-label": `Rename ${title}`, title: "Rename",
@@ -383,7 +394,7 @@ export async function chat(app, allModels) {
 
   const band = bandSlot();
   const input = h("textarea", { class: "input composer-input", rows: "1", "aria-label": "Message" });
-  const send = h("button", { type: "button", onclick: () => (state.reply ? state.reply.controller.abort() : submit()) });
+  const send = h("button", { type: "button", onclick: () => (state.reply ? stop() : submit()) });
   const editBar = h("div", { class: "edit-bar", hidden: true }, icon("pencil"), h("span", { class: "edit-text" }, "Editing your last message"),
     h("button", {
       type: "button", class: "button button-icon button-quiet button-small", "aria-label": "Stop editing", title: "Stop editing",
@@ -450,7 +461,7 @@ export async function chat(app, allModels) {
       send.className = "button composer-send";
       send.replaceChildren(icon("player-stop"), h("span", { class: "label" }, "Stop"));
       send.setAttribute("aria-label", "Stop");
-      send.disabled = false;
+      send.disabled = state.reply.stopping;
     } else {
       send.className = "button button-main composer-send";
       send.replaceChildren(icon("send"), h("span", { class: "label" }, "Send"));
@@ -548,16 +559,36 @@ export async function chat(app, allModels) {
     });
   }
 
-  // Streams the reply to KIND, "messages" or "regenerate", with BODY, showing
-  // BASE, the person's message PERSON when there is one, and the reply as it
-  // comes; then shows the conversation as stored. True when the backend added
-  // the person's message, after which its images are the message's.
+  // Sends BODY to KIND, "messages" or "regenerate", and shows the reply as
+  // receive does, with BASE and PERSON. True when the backend added the
+  // person's message, after which its images are the message's.
   async function converse(kind, body, base, person) {
     let added = false;
     const id = state.conversation.conversation_id;
-    const newest = Math.max(0, ...state.path.map((message) => message.message_id));
+    await receive(id, `conversations/${id}/${kind}`, body, base, person, () => {
+      added = true;
+      images.clear(true);
+      refreshList();
+    });
+    return added;
+  }
+
+  // Follows the reply being written in the open conversation ID, from its
+  // first event, showing the path up to TO, the message it answers.
+  function join(id, to) {
+    const at = state.path.findIndex((message) => message.message_id === to);
+    receive(id, `conversations/${id}/reply`, undefined, at === -1 ? state.path : state.path.slice(0, at + 1), null,
+      () => {});
+  }
+
+  // Streams the reply PATH gives, sent BODY, or got when it is undefined,
+  // showing BASE, the person's message PERSON when there is one, and the
+  // reply as it comes, and calling ON_USER when the backend added the
+  // person's message; then shows the conversation ID as stored. A reply that
+  // ended before it was followed is not one that failed.
+  async function receive(id, path, body, base, person, onUser) {
     const reply = {
-      controller: new AbortController(), base, person,
+      id, controller: new AbortController(), base, person, stopping: false,
       live: liveReply(currentModel()?.name || state.conversation.model_name, keepAtBottom),
     };
     state.reply = reply;
@@ -566,56 +597,61 @@ export async function chat(app, allModels) {
     toBottom();
     let outcome = null;
     try {
-      await stream(`conversations/${id}/${kind}`, body, reply.controller.signal, (event) => {
-        if (event.event === "user") {
-          added = true;
-          images.clear(true);
-          refreshList();
-        } else if (event.event === "queue") reply.live.place(event.data.ahead);
+      await stream(path, body, reply.controller.signal, (event) => {
+        if (event.event === "user") onUser();
+        else if (event.event === "queue") reply.live.place(event.data.ahead);
         else if (event.event === "delta") reply.live.add(event.data.content, event.data.reasoning);
         else if (event.event === "failed") outcome = "failed";
-        else if (event.event === "done") outcome = "done";
+        else if (event.event === "done") outcome = event.data.state === "stopped" ? "stopped" : "done";
         else if (event.event === "error") outcome = new ApiError(500, event.data);
       });
     } catch (error) {
       if (error.name !== "AbortError") outcome = error;
     }
-    if (state.reply !== reply) return added;
-    const stopped = reply.controller.signal.aborted;
-    await settle(id, stopped, newest);
-    if (state.reply !== reply) return added;
+    if (state.reply !== reply) return;
+    if (outcome instanceof ApiError && outcome.key === "no_such_reply") outcome = null;
+    const trouble = await settle(id);
+    if (state.reply !== reply) return;
     state.reply = null;
     drawAll();
+    if (trouble) failed(trouble);
     if (outcome instanceof Error) failed(outcome);
-    status.textContent = stopped ? "Reply stopped." : outcome === "done" ? "Reply finished." : "The reply failed.";
+    status.textContent = outcome === "stopped" ? "Reply stopped." : outcome === "done" ? "Reply finished."
+      : outcome === null ? "" : "The reply failed.";
     measureSoon();
-    return added;
   }
 
-  // Reads the conversation as stored, after a reply. A stopped reply is stored
-  // as the browser goes away, so its conversation is read again for a few
-  // moments until it holds a reply newer than NEWEST.
-  async function settle(id, stopped, newest) {
-    for (let attempt = 0; attempt < (stopped ? 8 : 1); attempt += 1) {
-      if (attempt > 0) await pause(250);
-      try {
-        state.path = await api("GET", `conversations/${id}/messages`);
-      } catch (error) {
-        failed(error);
-        return;
-      }
-      const last = lastMessage();
-      if (!stopped || (last?.role === "assistant" && last.message_id > newest)) break;
-    }
+  // Reads the conversation ID as stored, after a reply; gives what refused
+  // it, or null.
+  async function settle(id) {
     try {
-      [state.conversation, state.conversations] = await Promise.all(
-        [api("GET", `conversations/${id}`), api("GET", "conversations")]);
+      [state.path, state.conversation, state.conversations] = await Promise.all(
+        [api("GET", `conversations/${id}/messages`), api("GET", `conversations/${id}`), api("GET", "conversations")]);
     } catch (error) {
+      return error;
+    }
+    return null;
+  }
+
+  // Asks the backend to stop the reply streaming; its stream ends with it,
+  // once it is stored as stopped.
+  async function stop() {
+    const reply = state.reply;
+    if (reply.stopping) return;
+    reply.stopping = true;
+    drawComposer();
+    try {
+      await api("POST", `conversations/${reply.id}/stop`);
+    } catch (error) {
+      if (error instanceof ApiError && error.key === "no_such_reply") return;
+      reply.stopping = false;
+      if (state.reply === reply) drawComposer();
       failed(error);
     }
   }
 
-  // Stops a reply streaming and leaves it, as opening another conversation does.
+  // Stops following the reply streaming, as opening another conversation
+  // does; the reply goes on.
   function leave() {
     if (!state.reply) return;
     state.reply.controller.abort();
@@ -676,7 +712,8 @@ export async function chat(app, allModels) {
         return;
       }
     }
-    drawAll();
+    if (state.conversation?.replying) join(id, state.conversation.replying_to);
+    else drawAll();
     fit();
     requestAnimationFrame(toBottom);
     measureSoon();
@@ -815,6 +852,7 @@ export async function chat(app, allModels) {
     leave: () => {
       leave();
       dropDraft();
+      clearTimeout(listTimer);
     },
   };
 }

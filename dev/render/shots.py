@@ -6,8 +6,9 @@
 
 With --flows, it takes no screenshots, and goes through signing in, out and
 up, a first password, and the chat: sending, regenerating, editing, stopping,
-retrying, the settings, renaming, exporting, deleting and importing, images
-and speech, and a reply's place in a line; then
+leaving a reply and coming back to it, retrying, the settings, renaming,
+exporting, deleting and importing, images and speech, and a reply's place in
+a line; then
 signing in through Nextcloud, the light and dark button, profile settings and
 administration, by the page's own controls, printing each step that passed
 and stopping at the first that fails.
@@ -574,7 +575,8 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     row of the list pointed at on a desktop, with its reasoning unfolded, and
     with its last message being edited, and the list as a drawer on a phone; the model picker open; the settings; deleting;
     exporting; a failed reply; a new conversation; a reply waiting for its first word, and
-    halfway; a reply waiting in a server's line; a message with an image, and two images being attached; the
+    halfway; a reply going on while a new conversation is open, its conversation marked in the list;
+    a reply waiting in a server's line; a message with an image, and two images being attached; the
     microphone recording; and Transcribe, before and after, with FILES."""
     page.open(f"#/chat/{ids['coast']}")
     page.wait_for('!document.querySelector(".meter").hidden')
@@ -629,6 +631,22 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
         page.wait_for(SAID + ' !== ""')
         newest = alex.get("/api/conversations").json()[0]["conversation_id"]
         alex.delete(f"/api/conversations/{newest}").raise_for_status()
+    servers.release.clear()
+    page.open("#/chat")
+    page.evaluate(f'({CHOOSE})("drafter-4b")')
+    page.evaluate(f'({CLICK_SEND})("Write me a short note for the neighbors.")')
+    page.wait_for('document.querySelector(".live .md") !== null')
+    page.evaluate('document.querySelector(".new-chat").click()')
+    page.wait_for('location.hash === "#/chat" && document.querySelector(".entry-replying") !== null')
+    if mobile:
+        page.evaluate('document.querySelector(".menu").click()')
+        page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
+    page.shot(name("chat-replying"))
+    if mobile:
+        page.evaluate('document.querySelector(".scrim").click()')
+    servers.release.set()
+    page.wait_for('document.querySelector(".entry-replying") === null')
+    alex.delete(f"/api/conversations/{alex.get('/api/conversations').json()[0]['conversation_id']}").raise_for_status()
     lined = alex.post("/api/admin/connections", json={"name": "line", "base_url": "http://queued.example.lan/v1"})
     lined.raise_for_status()
     alex.post(f"/api/connections/{lined.json()['connection_id']}/check").raise_for_status()
@@ -1352,6 +1370,32 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
         'document.querySelector(".stopped") !== null'), stored[-1]
     yield "Stop keeps what had arrived, marked as stopped"
 
+    servers.release.clear()
+    page.evaluate(f'({ENTER})("Write it again, all of it.")')
+    page.wait_for('document.querySelector(".live .md") !== null')
+    left = page.evaluate("location.hash")
+    page.evaluate('document.querySelector(".new-chat").click()')
+    page.wait_for(f'location.hash === "#/chat" && document.querySelector(".entry-link[href=\'{left}\'] ~ .entry-replying")'
+                  ' !== null')
+    page.evaluate(f"({CHOOSE})({json.dumps(qwen)})")
+    assert reply(f'({ENTER})("Meanwhile, hello.")') == "Reply finished."
+    marked = page.evaluate('[...document.querySelectorAll(".entry-replying")].map((m) => m.parentElement.querySelector(".entry-link")'
+                           '.getAttribute("href"))')
+    replying = alex.get(f"/api/conversations/{left.rsplit('/', 1)[1]}").json()["replying"]
+    assert marked == [left] and replying is True, (marked, replying)
+    yield "a reply goes on when New chat is clicked, its conversation marked in the list, while another conversation is answered"
+
+    page.evaluate(f'document.querySelector(".entry-link[href=\'{left}\']").click()')
+    page.wait_for('document.querySelector(".live .md") !== null'
+                  ' && document.querySelector(".composer-send").getAttribute("aria-label") === "Stop"')
+    page.evaluate(QUIET)
+    servers.release.set()
+    page.wait_for(SAID + ' === "Reply finished."', timeout=15)
+    stored = path()
+    assert stored[-2]["content"] == "Write it again, all of it." and stored[-1]["state"] == "complete", stored[-2:]
+    page.wait_for('document.querySelector(".entry-replying") === null')
+    yield "opening it again shows the reply as it comes, and it is stored whole, the mark gone"
+
     page.evaluate(f'({CHOOSE})("broken-model")')
     assert reply(f'({ENTER})("Try this one.")') == "The reply failed."
     assert page.evaluate('document.querySelector(".band-action").textContent').startswith(
@@ -1381,9 +1425,9 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
 
     page.evaluate(f'({CHOOSE})("odd-model")')
     assert reply(f'({ENTER})("Say something odd.")') == "Reply finished."
-    found = page.evaluate('[document.querySelectorAll(".md img, .md script, .md iframe").length,'
-                          ' document.querySelectorAll(".md a").length, document.title,'
-                          ' [...document.querySelectorAll(".md")].pop().textContent]')
+    found = page.evaluate('{ const odd = [...document.querySelectorAll(".md")].pop();'
+                          ' [odd.querySelectorAll("img, script, iframe").length, odd.querySelectorAll("a").length,'
+                          ' document.title, odd.textContent] }')
     assert found[:3] == [0, 0, "LMconman"] and found[3].startswith('<img src=x onerror="document.title'), found
     yield "markup and a script's address in a reply stay text"
 

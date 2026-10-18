@@ -109,13 +109,15 @@ export async function download(path, fallback) {
   return { blob, name: filenameOf(response.headers.get("Content-Disposition"), fallback) };
 }
 
-// Posts BODY to api/PATH and passes each event of the reply it streams to
-// ON_EVENT as it arrives. Throws ApiError for a refusal, or for an answer that
-// stops coming, and the AbortError of SIGNAL when the person stops it.
+// Posts BODY to api/PATH, or gets it when BODY is undefined, and passes each
+// event of the reply it streams to ON_EVENT as it arrives. Throws ApiError for
+// a refusal, or for an answer that stops coming, and the AbortError of SIGNAL
+// when the page stops following it.
 export async function stream(path, body, signal, onEvent) {
   let response;
   try {
-    response = await fetch(new URL(`api/${path}`, document.baseURI), request("POST", body, signal));
+    response = await fetch(new URL(`api/${path}`, document.baseURI),
+      request(body === undefined ? "GET" : "POST", body, signal));
   } catch (error) {
     if (error.name === "AbortError") throw error;
     throw new ApiError(0, null);

@@ -1,6 +1,6 @@
 // Tests of the calls to the backend telling the page when its session is gone,
-// and of a download's name, run with Node's own test runner, with the
-// browser's fetch and document made up:
+// of a download's name, and of how a stream is asked for, run with Node's own
+// test runner, with the browser's fetch and document made up:
 //
 //     node --test tests/web/
 
@@ -55,4 +55,18 @@ test("a download is the file answered, under the name its answer gives, else the
     ["http://lmconman.example.lan/api/conversations/3/export?format=markdown", "trip.md", "# Trip\n"]);
   globalThis.fetch = async () => new Response("{}", { status: 200 });
   assert.equal((await download("export", "lmconman-conversations.json")).name, "lmconman-conversations.json");
+});
+
+test("a stream is posted its body, or got without one, and gives its events", async () => {
+  const asked = [];
+  globalThis.fetch = async (address, options) => {
+    asked.push([String(address), options.method, options.body]);
+    return new Response('event: delta\ndata: {"content": "Hi"}\n\n', { status: 200 });
+  };
+  const given = [];
+  await stream("conversations/3/messages", { content: "Hello" }, undefined, (event) => given.push(event.event));
+  await stream("conversations/3/reply", undefined, undefined, (event) => given.push(event.event));
+  assert.deepEqual(asked, [["http://lmconman.example.lan/api/conversations/3/messages", "POST", '{"content":"Hello"}'],
+    ["http://lmconman.example.lan/api/conversations/3/reply", "GET", undefined]]);
+  assert.deepEqual(given, ["delta", "delta"]);
 });

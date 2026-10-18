@@ -49,7 +49,8 @@ DECLARE
     'add_file', 'add_reply', 'add_user_message', 'choose_version', 'conversation', 'conversations',
     'export_conversations', 'export_message', 'import_conversations',
     'create_conversation', 'delete_conversation', 'delete_file', 'file_access', 'files', 'messages',
-    'rename_conversation', 'set_conversation_model', 'set_conversation_settings'];
+    'rename_conversation', 'set_conversation_model', 'set_conversation_settings',
+    'start_reply', 'finish_reply', 'forget_pending_replies'];
   v_granted text[];
 BEGIN
   SELECT coalesce(array_agg(p.proname::text), '{}') INTO v_granted

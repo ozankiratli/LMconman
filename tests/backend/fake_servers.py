@@ -102,8 +102,8 @@ def ndjson(*objects: dict) -> bytes:
 
 
 class Trickle(httpx.AsyncByteStream):
-    """A streamed reply that sends one piece and then waits until GATE is set,
-    which a test of stopping never does."""
+    """A streamed reply that sends one piece and then waits until GATE is
+    set."""
 
     def __init__(self, gate: asyncio.Event):
         self.gate = gate
@@ -116,7 +116,7 @@ class Trickle(httpx.AsyncByteStream):
 
 class Halting(httpx.AsyncByteStream):
     """A streamed reply that sends three pieces at once and then waits until
-    GATE is set, which a test of stopping never does."""
+    GATE is set."""
 
     def __init__(self, gate: asyncio.Event):
         self.gate = gate
@@ -153,6 +153,7 @@ class FakeServers:
         self.gate = asyncio.Event()
         self.nextcloud_codes: dict[str, str] = {}
         self.router_loaded = {"a", "b"}
+        self.router_holds_one = False
 
     def bodies(self, path: str) -> list[dict]:
         """The JSON bodies of the requests to PATH, in order."""
@@ -278,7 +279,14 @@ class FakeServers:
     # and b are loaded; only a loaded model's entry carries its architecture.
     # A chat request loads the model it names, and so does GET /props for a
     # model unless it says autoload=false; /props answers for a loaded model.
+    # While router_holds_one is set, loading a model unloads the others, as on
+    # a server with room for one model.
     ROUTER_MODELS = {"a": (["text"], 4096), "b": (["text", "image"], 8192), "c": (["text", "image"], 2048)}
+
+    def _router_load(self, name: str) -> None:
+        if self.router_holds_one:
+            self.router_loaded = set()
+        self.router_loaded.add(name)
 
     def router(self, request: httpx.Request) -> httpx.Response:
         path, query = request.url.path, request.url.params
@@ -290,7 +298,7 @@ class FakeServers:
         if path == "/props" and query.get("model") in self.ROUTER_MODELS:
             name = query["model"]
             if query.get("autoload") != "false":
-                self.router_loaded.add(name)
+                self._router_load(name)
             if name not in self.router_loaded:
                 return httpx.Response(400, json={"error": {"message": "model is not loaded"}})
             return httpx.Response(200, json={"default_generation_settings": {"n_ctx": self.ROUTER_MODELS[name][1]}})
@@ -299,7 +307,7 @@ class FakeServers:
             name = body["model"]
             if name not in self.ROUTER_MODELS:
                 return httpx.Response(400, json={"error": {"message": "model not found"}})
-            self.router_loaded.add(name)
+            self._router_load(name)
             seen = picture_color(body) if "image" in self.ROUTER_MODELS[name][0] else None
             return said(seen or "Hi")
         return httpx.Response(404)

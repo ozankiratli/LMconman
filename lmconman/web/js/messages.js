@@ -20,6 +20,8 @@ const WORDS = {
   model_unavailable: "That model is not available any more. Choose another above.",
   no_such_conversation: "That conversation is not there any more.",
   no_such_message: "That message is not there any more.",
+  reply_running: "This conversation's reply is still being written. Wait for it, or stop it.",
+  no_such_reply: "That reply is not being written any more.",
   import_invalid: "That file is not one LMconman exported as JSON, or it was changed after.",
   parent_invalid: "The conversation changed in the meantime. Open it again and retry.",
   message_empty: "Write a message first.",
