@@ -242,7 +242,8 @@ export async function chat(app, allModels) {
 
   // The top bar --------------------------------------------------------------------
 
-  const picker = modelPicker(models, choose, speech.known.length > 0);
+  const picker = modelPicker(models, choose, speech.known.length > 0,
+    async () => new Set((await api("GET", "models/loaded")).loaded));
   const meterText = h("span", { class: "meter-text" });
   const meterFill = h("span", { class: "meter-fill" });
   const meter = h("div", { class: "meter", hidden: true }, meterText, h("span", { class: "meter-bar" }, meterFill));

@@ -154,6 +154,7 @@ class FakeServers:
         self.nextcloud_codes: dict[str, str] = {}
         self.router_loaded = {"a", "b"}
         self.router_holds_one = False
+        self.router_lists_status = True
 
     def bodies(self, path: str) -> list[dict]:
         """The JSON bodies of the requests to PATH, in order."""
@@ -276,32 +277,41 @@ class FakeServers:
         return httpx.Response(404)
 
     # llama.cpp started as a router (R-031), serving three models, of which a
-    # and b are loaded; only a loaded model's entry carries its architecture.
-    # A chat request loads the model it names, and so does GET /props for a
-    # model unless it says autoload=false; /props answers for a loaded model.
-    # While router_holds_one is set, loading a model unloads the others, as on
-    # a server with room for one model.
+    # and b are loaded. GET /v1/models and GET /models give the same list, each
+    # model with its status's value, loaded or unloaded, and an architecture,
+    # and a loaded one with its meta, as Z's router answered on 2026-10-18. A
+    # chat request loads the model it names, and so does GET /props for a model
+    # unless it says autoload=false. What an unloaded model's architecture
+    # holds, and what /props answers for it, the reads leave open; here they
+    # are text alone, and a window of UNLOADED_WINDOW, which are not the
+    # model's. While router_holds_one is set, loading a model unloads the
+    # others, as on a server with room for one model; while router_lists_status
+    # is not, GET /models is not served.
     ROUTER_MODELS = {"a": (["text"], 4096), "b": (["text", "image"], 8192), "c": (["text", "image"], 2048)}
+    UNLOADED_WINDOW = 1024
 
     def _router_load(self, name: str) -> None:
         if self.router_holds_one:
             self.router_loaded = set()
         self.router_loaded.add(name)
 
+    def _router_entry(self, name: str, inputs: list[str]) -> dict:
+        loaded = name in self.router_loaded
+        return {"id": name, "object": "model", "status": {"value": "loaded" if loaded else "unloaded"},
+                "architecture": {"input_modalities": inputs if loaded else ["text"]},
+                **({"meta": {"n_ctx_train": 32768}} if loaded else {})}
+
     def router(self, request: httpx.Request) -> httpx.Response:
         path, query = request.url.path, request.url.params
-        if path == "/v1/models":
+        if path == "/v1/models" or (path == "/models" and self.router_lists_status):
             return httpx.Response(200, json={"object": "list", "data": [
-                {"id": name, "object": "model", **({"architecture": {"input_modalities": inputs}}
-                                                   if name in self.router_loaded else {})}
-                for name, (inputs, _) in self.ROUTER_MODELS.items()]})
+                self._router_entry(name, inputs) for name, (inputs, _) in self.ROUTER_MODELS.items()]})
         if path == "/props" and query.get("model") in self.ROUTER_MODELS:
             name = query["model"]
             if query.get("autoload") != "false":
                 self._router_load(name)
-            if name not in self.router_loaded:
-                return httpx.Response(400, json={"error": {"message": "model is not loaded"}})
-            return httpx.Response(200, json={"default_generation_settings": {"n_ctx": self.ROUTER_MODELS[name][1]}})
+            window = self.ROUTER_MODELS[name][1] if name in self.router_loaded else self.UNLOADED_WINDOW
+            return httpx.Response(200, json={"default_generation_settings": {"n_ctx": window}})
         if path == "/v1/chat/completions" and request.method == "POST":
             body = json.loads(request.content)
             name = body["model"]
@@ -335,13 +345,18 @@ class FakeServers:
     # A plain OpenAI-compatible server whose chat refuses every request,
     # saying nothing of what its models do, that transcribes (R-006): any
     # recording as A made-up transcript, and find_out.CLIP, by whisper-1, with
-    # two words wrong, and by qwen3-4b, its first two words alone.
+    # two words wrong, and by qwen3-4b, its first two words alone. Like
+    # hailo-gw, it names the models it has loaded in GET /healthz, both, in the
+    # shape Z's hailo-gw answered on 2026-10-18.
     def openai(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [
                 {"id": "whisper-1", "object": "model", "owned_by": "gateway"},
                 {"id": "qwen3-4b", "object": "model", "owned_by": "gateway"},
             ]})
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"status": "ok", "loaded": ["qwen3-4b", "whisper-1"],
+                                             "default": "qwen3-4b"})
         if request.url.path == "/v1/audio/transcriptions" and request.method == "POST":
             if CLIP.read_bytes() not in request.content:
                 return httpx.Response(200, json={"text": "A made-up transcript."})

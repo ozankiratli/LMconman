@@ -1,5 +1,6 @@
 """Checking a model server: detecting its protocol, and listing the models it
-serves with what it reports about each.
+serves with what it reports about each; and asking it which models it has
+loaded.
 
 A connection's base URL is what the protocol's paths are added to: for the
 OpenAI-compatible protocol, the address its API is under, which usually ends in
@@ -21,6 +22,10 @@ ANSWER_TIMEOUT = 300
 # Where llama.cpp counts the tokens of a chat request before it is sent, under
 # an OpenAI-compatible base URL.
 INPUT_TOKENS_PATH = "/chat/completions/input_tokens"
+
+# How long asking a server what it has loaded waits, in seconds, to connect
+# and for each answer.
+LOADED_TIMEOUT = 3
 
 
 @dataclass(frozen=True)
@@ -122,15 +127,15 @@ async def list_openai(request: _Request, base: str) -> list[dict]:
     On a server that lists exactly one model, the context window is the one
     llama.cpp's GET /props gives for a slot, where it answers, and the model
     counts tokens when llama.cpp's input_tokens counts a short chat request. A
-    server that lists several may be llama.cpp's router, which gives the
-    architecture and meta of the models it has loaded, and loads a model for a
-    request that names it; for a model whose entry has either, the window is
-    the one GET /props gives for it, asked not to load it."""
+    server that lists several may be llama.cpp's router, which loads a model
+    for a request that names it, and whose GET <root>/models gives each
+    model's status; of a model whose status is loaded, what it reads comes
+    from its architecture, and its window from GET /props for it, asked not to
+    load it, and of any other model, neither."""
     body = _json(await request.send("GET", f"{base}/models"))
     if not _is_model_list(body):
         raise CheckFailed("unexpected_answer")
     models = []
-    loaded = []
     for entry in body["data"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
             raise CheckFailed("unexpected_answer")
@@ -139,15 +144,20 @@ async def list_openai(request: _Request, base: str) -> list[dict]:
         images = "image" in modalities if isinstance(modalities, list) else None
         models.append({"name": entry["id"], "chat": None, "images": images, "speech": None, "context": None,
                        "counts": False})
-        loaded.append(isinstance(architecture, dict) or isinstance(entry.get("meta"), dict))
     root = base[: -len("/v1")] if base.endswith("/v1") else base
     if len(models) == 1:
         models[0]["context"] = await _slot_context(request, root)
         models[0]["counts"] = await _counts_tokens(request, base, models[0]["name"])
     else:
-        for model, has_loaded in zip(models, loaded):
-            if has_loaded:
+        try:
+            statuses = _statuses(await request.send("GET", f"{root}/models")) or {}
+        except CheckFailed:
+            statuses = {}
+        for model in models:
+            if statuses.get(model["name"]) == "loaded":
                 model["context"] = await _slot_context(request, root, model["name"])
+            else:
+                model["images"] = None
     return models
 
 
@@ -173,6 +183,48 @@ async def list_ollama(request: _Request, base: str) -> list[dict]:
         models.append({"name": entry["name"], "chat": chat, "images": images, "speech": False, "context": None,
                        "counts": False})
     return models
+
+
+def _statuses(response: httpx.Response) -> dict[str, str] | None:
+    """Each model's status's value, by its id, in RESPONSE, llama.cpp's
+    router's answer to GET <root>/models; None when it is not such a list."""
+    body = _parse(response) if response.status_code == 200 else None
+    entries = body.get("data") if isinstance(body, dict) else None
+    statuses = {}
+    for entry in entries if isinstance(entries, list) else []:
+        status = entry.get("status") if isinstance(entry, dict) else None
+        if isinstance(status, dict) and isinstance(status.get("value"), str) and isinstance(entry.get("id"), str):
+            statuses[entry["id"]] = status["value"]
+    return statuses or None
+
+
+def _loaded_list(response: httpx.Response) -> set[str] | None:
+    """The names in the list "loaded" of RESPONSE, hailo-gw's answer to GET
+    <root>/healthz; None when it holds no such list."""
+    body = _parse(response) if response.status_code == 200 else None
+    names = body.get("loaded") if isinstance(body, dict) else None
+    return {name for name in names if isinstance(name, str)} if isinstance(names, list) else None
+
+
+async def loaded(http: httpx.AsyncClient, base_url: str, protocol: str, api_key: str | None) -> set[str] | None:
+    """The names of the models the server at BASE_URL says it has loaded, or
+    None when it says nothing, or does not answer within LOADED_TIMEOUT: on
+    the OpenAI-compatible protocol, llama.cpp's router, by each model's status
+    in GET <root>/models, or else hailo-gw, by the list "loaded" in GET
+    <root>/healthz. Ollama is not asked."""
+    if protocol != "openai":
+        return None
+    base = base_url.rstrip("/")
+    root = base[: -len("/v1")] if base.endswith("/v1") else base
+    request = _Request(http, {"Authorization": f"Bearer {api_key}"} if api_key else {},
+                       timeouts(LOADED_TIMEOUT, LOADED_TIMEOUT))
+    try:
+        statuses = _statuses(await request.send("GET", f"{root}/models"))
+        if statuses is not None:
+            return {name for name, value in statuses.items() if value == "loaded"}
+        return _loaded_list(await request.send("GET", f"{root}/healthz"))
+    except CheckFailed:
+        return None
 
 
 async def _slot_context(request: _Request, root: str, model: str | None = None) -> int | None:

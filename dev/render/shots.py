@@ -5,8 +5,8 @@
     LMCONMAN_CONFIG_DIR=.tmp/scratch/config .venv/bin/python dev/render/shots.py --flows OUT_DIR
 
 With --flows, it takes no screenshots, and goes through signing in, out and
-up, a first password, and the chat: sending, regenerating, editing, stopping,
-leaving a reply and coming back to it, retrying, the settings, renaming,
+up, a first password, and the chat: sending, the picker's marks, regenerating,
+editing, stopping, leaving a reply and coming back to it, retrying, the settings, renaming,
 exporting, deleting and importing, images and speech, and a reply's place in
 a line; then
 signing in through Nextcloud, the light and dark button, profile settings and
@@ -600,7 +600,8 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
         page.shot(name("chat-list"))
         page.evaluate('document.querySelector(".scrim").click()')
     page.evaluate('document.querySelector(".picker-button").click()')
-    page.wait_for('!document.querySelector(".picker-panel").hidden')
+    page.wait_for('!document.querySelector(".picker-panel").hidden'
+                  ' && document.querySelector(".picker-loaded:not([hidden])") !== null')
     page.shot(name("chat-picker"))
     page.evaluate('document.querySelector(".picker-button").click()')
     page.evaluate('document.querySelector("[aria-label=\'Conversation settings\']").click()')
@@ -1344,6 +1345,19 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
                           ' document.querySelector(".day-label").textContent]')
     assert shown[0].startswith("#/chat/") and shown[1:] == ["Hello there\nSecond line", qwen, "Hello", "Hello there", "Today"], shown
     yield "a message sent with Enter streams its reply under the model's name, and the conversation opens in the list"
+
+    page.evaluate('document.querySelector(".picker-button").click()')
+    page.wait_for('document.querySelector(".picker-loaded:not([hidden])") !== null')
+    marks = page.evaluate('[...document.querySelectorAll(".picker-option")].map((o) => ['
+                          ' o.querySelector(".picker-option-name").textContent,'
+                          ' o.closest(".picker-group").querySelector(".picker-connection").textContent,'
+                          ' !o.querySelector(".picker-loaded").hidden, o.querySelector(".picker-images") !== null])')
+    page.evaluate('document.querySelector(".picker-button").click()')
+    listed = [m for m in alex.get("/api/models").json()
+              if m["chat"] is True or (m["chat"] is None and m["speech"] is not True)]
+    assert [[name, where] for name, where, loaded, _ in marks if loaded] == [["qwen3-4b", "gateway"]], marks
+    assert sorted(name for name, _, _, images in marks if images) == sorted(m["name"] for m in listed if m["images"]), marks
+    yield "the picker ticks the model its server says is loaded, and shows an image on each model that reads images"
 
     assert reply('document.querySelector("[aria-label=Regenerate]").click()') == "Reply finished."
     assert path()[-1]["versions"] == 2, path()

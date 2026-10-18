@@ -1,14 +1,16 @@
 // The model picker in the top bar: a button showing the model and its
 // connection, opening a list of MODELS grouped by connection, one's own marked,
-// the chosen one ticked, with a chip on each that reads images, and, when
-// SPEECH is true, a line saying speech models are under Transcribe. ON_CHOOSE
-// is given the model picked. The arrow keys move through the list, Escape
-// closes it.
+// the chosen one checked, with a green tick in a square before each its server
+// says is loaded, an image after each that reads images, and, when SPEECH is
+// true, a line saying speech models are under Transcribe. LOADED gives, each time the
+// list opens, the ids of the models loaded, as a promise of a Set; their ticks
+// show once it is kept. ON_CHOOSE is given the model picked. The arrow keys
+// move through the list, Escape closes it.
 
 import { connectionLabel } from "../describe.js";
 import { h, icon } from "../dom.js";
 
-export function modelPicker(models, onChoose, speech = false) {
+export function modelPicker(models, onChoose, speech = false, loaded = async () => new Set()) {
   const name = h("span", { class: "picker-name" });
   const where = h("span", { class: "picker-where" });
   const button = h("button", {
@@ -33,13 +35,15 @@ export function modelPicker(models, onChoose, speech = false) {
     h("p", { class: "picker-connection" }, connectionLabel(list[0])),
     list.map((model) => h("button", {
       type: "button", class: "picker-option", role: "menuitemradio", "aria-checked": String(model.model_id === chosen),
+      dataset: { modelId: String(model.model_id) },
       onclick: () => {
         close(true);
         onChoose(model);
       },
-    }, h("span", { class: "picker-tick" }, model.model_id === chosen ? icon("check") : null),
+    }, h("span", { class: "picker-slot" },
+      h("span", { class: "picker-loaded", title: "Loaded", hidden: true }, icon("check", "Loaded"))),
     h("span", { class: "picker-option-name" }, model.name),
-    model.images ? h("span", { class: "chip" }, "images") : null)))));
+    model.images ? h("span", { class: "picker-images", title: "Reads images" }, icon("photo", "Reads images")) : null)))));
     if (speech) {
       panel.append(h("p", { class: "picker-foot" }, "Speech models are under ",
         h("a", { href: "#/transcribe", onclick: () => close(false) }, "Transcribe"), "."));
@@ -50,12 +54,30 @@ export function modelPicker(models, onChoose, speech = false) {
     if (!el.contains(event.target)) close(false);
   }
 
+  // Asks which models are loaded, and ticks them, while the list opened by
+  // the same asking is still open.
+  let asking = 0;
+  async function tickLoaded() {
+    const asked = ++asking;
+    let ids;
+    try {
+      ids = await loaded();
+    } catch {
+      return;
+    }
+    if (asked !== asking || panel.hidden) return;
+    for (const option of options()) {
+      option.querySelector(".picker-loaded").hidden = !ids.has(Number(option.dataset.modelId));
+    }
+  }
+
   function open() {
     draw();
     panel.hidden = false;
     button.setAttribute("aria-expanded", "true");
     (options().find((option) => option.getAttribute("aria-checked") === "true") || options()[0])?.focus();
     document.addEventListener("pointerdown", outside, true);
+    tickLoaded();
   }
 
   function close(returnFocus) {

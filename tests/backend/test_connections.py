@@ -108,10 +108,18 @@ class ServersTest(unittest.IsolatedAsyncioTestCase):
         result = await self.check("http://router.example.lan/v1")
         self.assertEqual([(m["name"], m["images"], m["context"], m["counts"]) for m in result.models],
                          [("a", False, 4096, False), ("b", True, 8192, False), ("c", None, None, False)])
-        self.assertEqual(self.fakes.paths("router"), ["/v1/api/version", "/v1/models", "/v1/models", "/props", "/props"])
+        self.assertEqual(self.fakes.paths("router"),
+                         ["/v1/api/version", "/v1/models", "/v1/models", "/models", "/props", "/props"])
         asked = [dict(r.url.params) for r in self.fakes.requests if r.url.path == "/props"]
         self.assertEqual(asked, [{"model": "a", "autoload": "false"}, {"model": "b", "autoload": "false"}])
         self.assertEqual(self.fakes.router_loaded, {"a", "b"})
+
+    async def test_several_models_without_a_status_report_neither_images_nor_a_window(self):
+        self.fakes.router_lists_status = False
+        result = await self.check("http://router.example.lan/v1")
+        self.assertEqual([(m["name"], m["images"], m["context"]) for m in result.models],
+                         [("a", None, None), ("b", None, None), ("c", None, None)])
+        self.assertNotIn("/props", self.fakes.paths("router"))
 
     async def test_a_protocol_given_is_not_detected(self):
         result = await self.check("http://llama.example.lan:8080/v1", protocol="openai")
@@ -197,6 +205,24 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((models["gemma4"]["chat"], models["gemma4"]["images"], models["gemma4"]["connection_name"]),
                          (True, True, "box"))
         self.assertIsNone(models["gemma4"]["context"])
+
+    async def test_the_models_their_servers_say_are_loaded(self):
+        for name, url in (("router", "http://router.example.lan/v1"), ("gateway", "http://openai.example.lan/v1"),
+                          ("vision", "http://vision.example.lan/v1")):
+            await self.alex.post(f"/api/connections/{await self.add(name, url)}/check")
+        response = await self.sam.post("/api/own/connections", json={"name": "mine", "base_url": "http://router.example.lan/v1"})
+        await self.sam.post(f"/api/connections/{response.json()['connection_id']}/check")
+        ids = {(m["connection_name"], m["name"]): m["model_id"] for m in (await self.sam.get("/api/models")).json()}
+        loaded = (await self.sam.get("/api/models/loaded")).json()["loaded"]
+        self.assertEqual(loaded, sorted(ids[k] for k in (("router", "a"), ("router", "b"), ("gateway", "qwen3-4b"),
+                                                         ("gateway", "whisper-1"), ("mine", "a"), ("mine", "b"))))
+        vision = [r.url.path for r in self.fakes.requests if r.url.host.startswith("vision.")]
+        self.assertEqual(vision[-2:], ["/models", "/healthz"])
+        self.assertEqual(self.fakes.router_loaded, {"a", "b"})
+        self.fakes.router_loaded.add("c")
+        loaded = (await self.alex.get("/api/models/loaded")).json()["loaded"]
+        self.assertIn(ids[("router", "c")], loaded)
+        self.assertNotIn(ids[("mine", "a")], loaded)
 
     async def test_a_key_is_stored_encrypted_never_returned_and_sent_to_its_server(self):
         locked = await self.add("gateway", "http://locked.example.lan/v1", f"  {KEY}\n")

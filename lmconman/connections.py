@@ -72,6 +72,32 @@ async def models(token_hash: bytes = Depends(sessions.current), conn=Depends(db)
     return await call(conn, "models", token_hash)
 
 
+@router.get("/models/loaded")
+async def loaded_models(request: Request, token_hash: bytes = Depends(sessions.current),
+                        conn=Depends(db)) -> dict:
+    """The ids of the models one may use whose servers say they have them
+    loaded, as "loaded", asking each connection's server once, all at once, as
+    servers.loaded does; a connection whose key cannot be read, or whose
+    server says nothing, marks none of its models."""
+    config = request.app.state.config
+    by_connection: dict[int, list[dict]] = {}
+    for model in await call(conn, "models", token_hash):
+        by_connection.setdefault(model["connection_id"], []).append(model)
+    asked = []
+    for listed in by_connection.values():
+        try:
+            access = (await call(conn, "model_access", token_hash, listed[0]["model_id"]))[0]
+            api_key = keys.decrypt(config.encryption_key, access["api_key"]) if access["api_key"] else None
+        except (Refused, keys.UndecryptableKey):
+            continue
+        asked.append((listed, access, api_key))
+    async with http_client(request) as http:
+        found = await asyncio.gather(*(servers.loaded(http, access["base_url"], access["protocol"], api_key)
+                                       for _, access, api_key in asked))
+    return {"loaded": sorted(model["model_id"] for (listed, _, _), names in zip(asked, found)
+                             for model in listed if names and model["name"] in names)}
+
+
 # Managing connections ---------------------------------------------------------
 
 class NewConnection(BaseModel):

@@ -449,8 +449,22 @@ a:hover { text-decoration: underline; }
 }
 .picker-option:hover { border-color: var(--hover-border); }
 .picker-option[aria-checked="true"] { background: var(--pressed-fill); box-shadow: var(--pressed-shadow); }
-.picker-tick { display: inline-flex; flex: none; width: 1.25em; color: var(--accent); }
+:root[data-theme$="-hc"] .picker-option[aria-checked="true"] { border-color: var(--accent); }
+.picker-slot { display: inline-flex; flex: none; width: 18px; }
 .picker-option-name { flex: 1; overflow-wrap: anywhere; }
+.picker-loaded {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--brand-con);
+  border-radius: 4px;
+  color: var(--brand-con);
+}
+.picker-loaded .icon { width: 14px; height: 14px; }
+.picker-images { display: inline-flex; flex: none; color: var(--muted); }
 .picker-foot { margin: 4px 8px 2px; color: var(--muted); font-size: 13px; }
 .chip {
   flex: none;
