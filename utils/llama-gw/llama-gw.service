@@ -1,0 +1,47 @@
+[Unit]
+Description=llama-gw, the gateway in front of llama.cpp's server
+Documentation=file:///opt/llama-gw/Manual.md
+# Starting the gateway starts the server; stopping or restarting the server
+# stops or restarts the gateway.
+Requires=llama-gw-server.service
+After=network-online.target llama-gw-server.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=llama-gw
+Group=llama-gw
+EnvironmentFile=/etc/llama-gw/llama-gw.env
+# Code dir is read-only, so no __pycache__; unbuffered so logs reach journald promptly.
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WorkingDirectory=/var/lib/llama-gw
+# Exactly one worker: its process keeps the line of requests.
+ExecStart=/usr/bin/python3 -m uvicorn llama_gw:app --app-dir /opt/llama-gw --host ${LLAMA_GW_BIND} --port ${LLAMA_GW_PORT} --workers 1
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# --- Hardening ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/llama-gw
+ReadOnlyPaths=/opt/llama-gw
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

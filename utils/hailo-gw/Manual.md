@@ -1,7 +1,5 @@
 # Hailo-10H AI Gateway Manual
 
-Oct 10, 2026 · @Z
-
 A Raspberry Pi 5 runs a vision model, text models and Whisper on its Hailo-10H NPU and serves them to clients on the local network, LMconman and Nextcloud among them, through hailo-gw, an OpenAI-compatible gateway on port 8090. The runtime is HailoRT 5.4.0; the original 5.1.1 setup, and how to go back to it, are in `HailoRT-5.1.1.md`.
 
 ## Architecture

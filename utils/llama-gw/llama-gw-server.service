@@ -1,0 +1,40 @@
+[Unit]
+Description=llama.cpp server behind llama-gw
+Documentation=file:///opt/llama-gw/Manual.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=llama-gw
+Group=llama-gw
+# The server's settings, as LLAMA_ARG_* variables, in the file the gateway reads too.
+EnvironmentFile=/etc/llama-gw/llama-gw.env
+WorkingDirectory=/var/lib/llama-gw
+# --no-ui: the server's own chat page is not served.
+ExecStart=/usr/local/bin/llama-server --no-ui
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# --- Hardening ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/llama-gw
+ReadOnlyPaths=/opt/llama-gw
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
