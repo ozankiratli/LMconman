@@ -582,3 +582,13 @@ These four entries share a task and a method, given once here; each entry names 
     - *Technical, Performance & Accuracy* has a column *Context Length*: **2048** for each of the six, DeepSeek-R1-Distill-Qwen-1.5B, Llama3.2-1B-Instruct, Qwen2.5-Coder-1.5B-Instruct, Qwen3-1.7B-Instruct, Qwen2-VL-2B-Instruct and Qwen3-VL-2B-Instruct. Each row's compiled model links to a file under `dev-public.hailo.ai/v5.4.0/`, so the lengths are given beside the 5.4.0 files.
     - **Left open:** whether the length counts the input and the output together, which the file does not say.
   - **Where it went:** `.claude/development-notes/the-backend.md` and `hailo-gw.md`, 2026-10-16.
+
+## R-038: Starlette's `responses.py`, read in a slip, not named and not cleared
+
+- **Named:** not named before the read; this entry was written after it, on 2026-10-17, to record it.
+- **Task:** the second stage of the line, hailo-gw's tickets (`the-backend.md`, 2026-10-17). A check in the agent's scratchpad found that a client leaving the gateway's line, by closing its stream, did not leave a place for the request behind it within 5 seconds. To see how the gateway's server learns that a client has gone, the agent searched the installed source.
+- **Source:** `.venv/lib/python3.14/site-packages/starlette/responses.py`, Starlette 1.7.0, as installed in LMconman's `.venv`, on 2026-10-17 at 15:45, by `grep -n` for `spec_version`, `listen_for_disconnect`, `async def __call__`, `iterate_in_threadpool`, `OSError` and `ClientDisconnect`.
+- **Facts sought:** none named.
+- **The slip:** the search printed twelve lines of the file, 23, 25, 165, 238, 244, 259, 267, 269, 272, 273, 282 and 343: two imports, the line that wraps a streamed body's iterator, the name of a method that listens for a disconnect, three `__call__` definitions, and the lines in which a streamed response reads the ASGI version a server gives, and either turns a write that fails into a client disconnect or listens for the disconnect beside the stream. The same check's test output also quoted lines of HTTPX's, HTTPcore's and Python's own source in its tracebacks, where the test's client failed as the server stopped. None of it was named or cleared. The agent stopped at the search, reported it to Z, and uses nothing of what the lines show until Z has ruled.
+- **Cleared:** 2026-10-17
+- **Done:** 2026-10-17. What the twelve lines show, and what they leave unknown, is written in `dev/facts/starlette-streaming-disconnect.md`, quoting no code. Nothing was read beyond them.

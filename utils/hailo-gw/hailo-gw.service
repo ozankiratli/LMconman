@@ -1,0 +1,51 @@
+[Unit]
+Description=Hailo-10H OpenAI-compatible inference gateway
+Documentation=file:///opt/hailo-gw/hailo_gw.py
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=hailo
+Group=hailo
+EnvironmentFile=/etc/hailo-gw/hailo-gw.env
+# Code dir is read-only, so no __pycache__; unbuffered so logs reach journald promptly.
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# HailoRT writes hailort.log into the working directory.
+WorkingDirectory=/var/lib/hailo-gw
+# Exactly one worker: its process keeps the line of requests and starts the process that owns the NPU.
+# HailoRT 5.4.0 Python binding lives in this venv (created with --system-site-packages,
+# so FastAPI/uvicorn/Pillow/numpy still come from apt).
+ExecStart=/opt/hailort5.4.0_venv/bin/python -m uvicorn hailo_gw:app --app-dir /opt/hailo-gw --host ${HAILO_GW_BIND} --port ${HAILO_GW_PORT} --workers 1
+Restart=on-failure
+RestartSec=10
+# Cold model loads take up to ~40 s each.
+TimeoutStartSec=180
+TimeoutStopSec=30
+
+# --- Hardening ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/hailo-gw
+ReadOnlyPaths=/opt/hailo-models-5.4.0 /opt/hailo-gw /opt/hailort5.4.0_venv
+DevicePolicy=closed
+# Device node name changes between HailoRT versions: /dev/hailo0 (5.1.1), /dev/h1x-0 (5.4.0)
+DeviceAllow=/dev/h1x-0 rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
