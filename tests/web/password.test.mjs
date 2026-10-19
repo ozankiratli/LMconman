@@ -11,17 +11,17 @@ const THRESHOLDS = { length: 16, uppercase: 2, lowercase: 2, digits: 2, symbols:
 
 test("a password meeting every rule", () => {
   assert.deepEqual(checklist("Correct-Horse-42-Battery!", THRESHOLDS),
-    { length: true, spaces: true, uppercase: true, lowercase: true, digits: true, symbols: true });
+    { length: true, uppercase: true, lowercase: true, digits: true, symbols: true });
 });
 
 test("a short password misses what it lacks", () => {
   assert.deepEqual(checklist("short", THRESHOLDS),
-    { length: false, spaces: true, uppercase: false, lowercase: true, digits: false, symbols: false });
+    { length: false, uppercase: false, lowercase: true, digits: false, symbols: false });
 });
 
-test("whitespace inside is refused, and at either end removed", () => {
-  assert.equal(checklist("Correct Horse-42-Battery!", THRESHOLDS).spaces, false);
-  assert.equal(checklist("  Correct-Horse-42-Battery!\t", THRESHOLDS).spaces, true);
+test("whitespace at either end is not counted", () => {
+  assert.equal(checklist("  Correct-Horse!\t", { ...THRESHOLDS, length: 14 }).length, true);
+  assert.equal(checklist("  Correct-Horse!\t", { ...THRESHOLDS, length: 15 }).length, false);
 });
 
 test("digits are not symbols", () => {
@@ -38,5 +38,5 @@ test("the labels say each threshold, in the singular for one", () => {
   assert.equal(labels.length, "At least 16 characters");
   assert.equal(labels.uppercase, "2 uppercase letters");
   assert.equal(labels.digits, "1 digit");
-  assert.equal(labels.spaces, "No spaces");
+  assert.deepEqual(Object.keys(labels), ["length", "uppercase", "lowercase", "digits", "symbols"]);
 });

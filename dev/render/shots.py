@@ -5,10 +5,11 @@
     LMCONMAN_CONFIG_DIR=.tmp/scratch/config .venv/bin/python dev/render/shots.py --flows OUT_DIR
 
 With --flows, it takes no screenshots, and goes through signing in, out and
-up, a first password, and the chat: sending, the picker's marks, regenerating,
-editing, stopping, leaving a reply and coming back to it, retrying, the settings, renaming,
-exporting, deleting and importing, images and speech, and a reply's place in
-a line; then
+up, a first password, and the chat: sending, the picker's marks, the picker on a phone, regenerating,
+editing, stopping, leaving a reply and coming back to it, retrying, the settings,
+with the theme buttons in them on a phone, renaming,
+exporting, deleting and importing, images and speech, the list on a phone, and
+a reply's place in a line; then
 signing in through Nextcloud, the light and dark button, profile settings and
 administration, by the page's own controls, printing each step that passed
 and stopping at the first that fails.
@@ -598,7 +599,7 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
         page.evaluate('document.querySelector(".menu").click()')
         page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
         page.shot(name("chat-list"))
-        page.evaluate('document.querySelector(".scrim").click()')
+        page.evaluate('document.querySelector(".sidebar-close").click()')
     page.evaluate('document.querySelector(".picker-button").click()')
     page.wait_for('!document.querySelector(".picker-panel").hidden'
                   ' && document.querySelector(".picker-loaded:not([hidden])") !== null')
@@ -645,7 +646,7 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
         page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
     page.shot(name("chat-replying"))
     if mobile:
-        page.evaluate('document.querySelector(".scrim").click()')
+        page.evaluate('document.querySelector(".sidebar-close").click()')
     servers.release.set()
     page.wait_for('document.querySelector(".entry-replying") === null')
     alex.delete(f"/api/conversations/{alex.get('/api/conversations').json()[0]['conversation_id']}").raise_for_status()
@@ -730,14 +731,24 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.wait_for('document.querySelector("[aria-busy=true]") === null')
     yield "profile settings change the display name, shown in the list's foot, and the username, lowercased as typed"
 
-    choose = '(text) => [...document.querySelectorAll(".choice")].find((c) => c.textContent === text).querySelector("input").click()'
-    page.evaluate(f'({choose})("Light, with high contrast")')
-    eventually(lambda: alex.get("/api/me").json()["theme"] == "light-hc", "the theme stored as light with high contrast")
-    assert page.evaluate("document.documentElement.dataset.theme") == "light-hc"
-    page.evaluate(f'({choose})("Dark")')
-    eventually(lambda: alex.get("/api/me").json()["theme"] == "dark", "the theme stored as dark again")
-    yield "the theme chosen in profile settings is applied, and the account keeps it"
+    assert page.evaluate('[...document.querySelectorAll(".settings h2")].every((t) => t.textContent !== "Theme")')
+    contrast = 'document.querySelector(".contrast-toggle")'
+    for press, theme, pressed in ((contrast, "dark-hc", "true"), (toggle, "light-hc", "true"),
+                                  (contrast, "light", "false"), (toggle, "dark", "false")):
+        page.evaluate(f'{press}.click()')
+        eventually(lambda: alex.get("/api/me").json()["theme"] == theme, f"the theme stored as {theme}")
+        page.wait_for(f'document.documentElement.dataset.theme === "{theme}"'
+                      f' && {contrast}.getAttribute("aria-pressed") === "{pressed}"')
+    yield ("profile settings have no theme; the high contrast button turns it on and off, pressed while it is on,"
+           " the light and dark button keeps it, and the account keeps each")
 
+    page.evaluate(f'({fill})("New password", "Brand New-Horse 55-Battery!")')
+    typed = page.evaluate('{ const l = [...document.querySelectorAll("label")].find((x) => x.textContent === "New password");'
+                          ' document.getElementById(l.htmlFor).value }')
+    rules = page.evaluate('[...document.querySelectorAll(".checklist-columns .rule")].map((r) => r.textContent)')
+    columns = page.evaluate('getComputedStyle(document.querySelector(".checklist-columns")).gridTemplateColumns.split(" ").length')
+    assert (typed, len(rules), columns) == ("BrandNew-Horse55-Battery!", 5, 2), (typed, rules, columns)
+    assert not any("space" in rule.lower() for rule in rules), rules
     new = "Brand-New-Horse-55-Battery!"
     page.evaluate(f'({fill})("Current password", "not-the-password")')
     page.evaluate(f'({fill})("New password", "{new}")')
@@ -749,7 +760,8 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.wait_for(f'{note}.includes("The password is changed")')
     assert alex.get("/api/me").status_code == 401
     alex = signed_in("alex", new)
-    yield "a wrong current password is refused; the right one changes the password and signs out the other sessions"
+    yield ("a password takes no spaces as they are typed, and its checklist, in two columns, has no line for them;"
+           " a wrong current password is refused; the right one changes the password and signs out the other sessions")
 
     page.evaluate(f'({click})("Sign out everywhere else")')
     page.wait_for(f'{note}.includes("Signed out of 1 other session.")')
@@ -765,21 +777,34 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.evaluate(f'{dialog}.close()')
     yield "giving up admin as the only admin shows the refusal, and only Close"
 
+    page.open("#/admin")
+    page.wait_for('document.querySelector(".connections") !== null')
+    tabs = page.evaluate('[...document.querySelectorAll(".tabs .tab")].map((t) => [t.textContent, t.getAttribute("aria-current")])')
+    assert tabs == [["Connections", "page"], ["Users", None]], tabs
+    yield "Administration opens on Connections, the first of its tabs"
+
     page.open("#/admin/users")
     page.wait_for('document.querySelector(".accounts") !== null')
     page.evaluate('document.querySelector(".switch-input").click()')
     eventually(lambda: alex.get("/api/auth/options").json()["sign_up_open"] is False, "sign-up closed")
     page.evaluate('document.querySelector(".switch-input").click()')
     eventually(lambda: alex.get("/api/auth/options").json()["sign_up_open"] is True, "sign-up open again")
+    head = page.evaluate('(() => { const head = document.querySelector(".section-head");'
+                         ' return [head.querySelector("h2").textContent, head.lastElementChild.textContent,'
+                         ' [...document.querySelectorAll(".settings-section h2")].map((t) => t.textContent)]; })()')
+    assert head == ["Sign-up", "Add user", ["Sign-up", "Accounts"]], head
     for username in ("robin", "kim"):
-        page.wait_for('document.querySelector("[aria-busy=true]") === null')
+        page.wait_for('document.querySelector("[aria-busy=true]") === null && document.querySelector("dialog[open]") === null')
+        page.evaluate(f'({click})("Add user")')
+        page.wait_for(f'{dialog}?.querySelector("h2")?.textContent === "Create an account"')
         page.evaluate(f'({fill})("Username", "{username}")')
         page.evaluate(f'({fill})("First password", "{PASSWORD}")')
         page.evaluate(f'({click})("Create account")')
-        page.wait_for(f'{note}.includes("Created {username}")')
+        page.wait_for(f'{dialog} === null && {note}.includes("Created {username}")')
     listed = {a["username"]: a for a in alex.get("/api/admin/accounts").json()}
     assert listed["robin"]["must_change_password"] and listed["kim"]["role"] == "member", listed
-    yield "the sign-up switch closes and opens sign-up; accounts are created with a first password to change"
+    yield ("the sign-up switch closes and opens sign-up; Add user, beside the card's heading, opens a dialog that creates"
+           " an account with a first password to change, and closes")
 
     def row(username: str) -> str:
         return f'[...document.querySelectorAll(".account")].find((r) => r.querySelector(".quiet").textContent === "{username}")'
@@ -815,10 +840,20 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     eventually(lambda: "kim" not in {a["username"] for a in alex.get("/api/admin/accounts").json()}, "kim deleted")
     yield "an account is deactivated and reactivated, and deleted after its confirmation"
 
+    editor = f'{dialog}?.querySelector("h2")?.textContent'
     page.open("#/admin/connections")
-    page.wait_for('document.querySelector(".connection-editor h2") !== null')
-    page.evaluate(f'({click})("Add a connection")')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "A new connection"')
+    page.wait_for('document.querySelector(".connection-item") !== null')
+    laid = page.evaluate('(() => { const items = [...document.querySelectorAll(".connection-item")];'
+                         ' const [a, b] = items.map((i) => i.getBoundingClientRect());'
+                         ' const bar = document.querySelector(".connections-bar"), r = bar.getBoundingClientRect();'
+                         ' const first = bar.firstElementChild.getBoundingClientRect(), last = bar.lastElementChild.getBoundingClientRect();'
+                         ' return [a.top === b.top && b.left > a.left, bar.firstElementChild.textContent, bar.lastElementChild.textContent,'
+                         ' Math.round(first.left - r.left), Math.round(r.right - last.right),'
+                         ' items.every((i) => i.querySelector(".connection-edit") !== null),'
+                         ' document.querySelector(".connections-card h2").textContent]; })()')
+    assert laid == [True, "Refresh all", "Add connection", 0, 0, True, "Connections"], laid
+    page.evaluate(f'({click})("Add connection")')
+    page.wait_for(f'{editor} === "A new connection"')
     page.evaluate(f'({fill})("Name", "spare")')
     page.evaluate(f'({fill})("Base URL", "http://down.example.lan/v1")')
     page.evaluate(f'({click})("Check")')
@@ -828,15 +863,27 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.wait_for('document.querySelector(".check-result").textContent.includes("OpenAI-compatible, 2 models: whisper-1, qwen3-4b")')
     assert "spare" not in {c["name"] for c in alex.get("/api/admin/connections").json()}
     page.evaluate(f'({click})("Save")')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "spare"'
+    page.wait_for(f'{dialog} === null && document.querySelector(".connection-models h2")?.textContent === "Models of spare"'
                   ' && document.querySelector(".model-table") !== null')
     spare = next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "spare")
     assert (spare["detected_protocol"], spare["models_found"]) == ("openai", 2), spare
-    yield "Check tries a connection without saving it, Unreachable and then found; Save adds it and checks it"
+    menus = page.evaluate('(async () => { const { reported } = await import("/js/describe.js");'
+                          ' const labels = [true, false, null].flatMap((v) => [true, false, null].map((t) => reported(v, t)));'
+                          ' const menus = [...document.querySelectorAll(".model-table tbody select")];'
+                          ' const probe = menus[0].cloneNode(false); probe.style.width = "auto";'
+                          ' for (const label of new Set(labels)) probe.add(new Option(label));'
+                          ' menus[0].after(probe); const widest = probe.getBoundingClientRect().width; probe.remove();'
+                          ' const widths = [...new Set(menus.map((m) => m.getBoundingClientRect().width))];'
+                          ' return [menus.length, widths.length, widths[0] >= widest]; })()')
+    assert menus == [6, 1, True], menus
+    yield ("the connections are cards side by side, each with an edit button, under Refresh all at the left and Add"
+           " connection at the right; Add connection opens the editor in a dialog, where Check tries a connection without"
+           " saving it, Unreachable and then found, and Save adds it, checks it and closes the dialog, its models shown,"
+           " each model's menus one width, wide enough for the longest choice")
 
     qwen_row = '[...document.querySelectorAll(".model-table tbody tr")].find((r) => r.querySelector("th").textContent === "qwen3-4b")'
     page.evaluate(f'{{ const r = {qwen_row}; const s = r.querySelector("select"); s.value = "no"; s.dispatchEvent(new Event("change"));'
-                  ' const w = r.querySelector("input"); w.value = "4096"; w.dispatchEvent(new Event("change")); }')
+                  ' const w = r.querySelector("input[type=number]"); w.value = "4096"; w.dispatchEvent(new Event("change")); }')
     eventually(lambda: (lambda m: (m["set_chat"], m["set_context"]) == (False, 4096))(next(
         m for m in alex.get(f"/api/connections/{spare['connection_id']}/models").json() if m["name"] == "qwen3-4b")),
         "qwen3-4b set not to chat, with a window of 4096")
@@ -857,19 +904,26 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     checked = checks()
     page.evaluate(f'({click})("Refresh all")')
     eventually(lambda: all(at > checked[id_] for id_, at in checks().items()), "every connection checked again")
-    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("spare")).click()')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "spare"')
-    page.evaluate('document.querySelector(".connection-editor .button-danger").click()')
-    page.wait_for(f'{dialog} !== null')
+    page.evaluate('document.querySelector("[aria-label=\'Edit: spare\']").click()')
+    page.wait_for(f'{editor} === "spare"')
+    foot = page.evaluate(f'(() => {{ const f = {dialog}.querySelector(".dialog-foot"), r = f.getBoundingClientRect();'
+                         ' const buttons = [...f.querySelectorAll("button")];'
+                         ' return [buttons.map((b) => b.textContent),'
+                         ' buttons[1].getBoundingClientRect().left > r.left + r.width / 2]; })()')
+    assert foot == [["Cancel", "Remove", "Save"], True], foot
     page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
+    page.wait_for('document.querySelectorAll("dialog[open]").length === 2')
+    page.evaluate('[...document.querySelectorAll("dialog[open]")].pop().querySelector(".button-danger").click()')
     eventually(lambda: "spare" not in {c["name"] for c in alex.get("/api/admin/connections").json()}, "spare removed")
-    yield "Refresh all checks every connection; a connection is removed after its confirmation"
+    page.wait_for(f'{dialog} === null && document.querySelector("[aria-label=\'Edit: spare\']") === null')
+    yield ("Refresh all checks every connection; a connection's edit button opens its editor, with Cancel at the left and"
+           " Remove and Save at the right, and Remove takes it away after its confirmation")
 
     def vault() -> dict:
         return next(c for c in alex.get("/api/admin/connections").json() if c["name"] == "vault")
 
-    page.evaluate(f'({click})("Add a connection")')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "A new connection"')
+    page.evaluate(f'({click})("Add connection")')
+    page.wait_for(f'{editor} === "A new connection"')
     page.evaluate(f'({fill})("Name", "vault")')
     page.evaluate(f'({fill})("Base URL", "http://locked.example.lan/v1")')
     page.evaluate(f'({click})("Check")')
@@ -878,13 +932,16 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.evaluate(f'({click})("Check")')
     page.wait_for('document.querySelector(".check-result").textContent.includes("2 models")')
     page.evaluate(f'({click})("Save")')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "vault"')
+    page.wait_for(f'{dialog} === null && document.querySelector(".connection-models h2")?.textContent === "Models of vault"')
     assert (vault()["has_key"], vault()["models_found"], vault()["check_error"]) == (True, 2, None), vault()
-    page.evaluate('[...document.querySelectorAll(".connection-editor .choice")]'
+    page.evaluate('document.querySelector("[aria-label=\'Edit: vault\']").click()')
+    page.wait_for(f'{editor} === "vault"')
+    page.evaluate(f'[...{dialog}.querySelectorAll(".choice")]'
                   '.find((c) => c.textContent === "Remove the saved key").querySelector("input").click()')
     page.evaluate(f'({click})("Save")')
     eventually(lambda: (lambda c: (c["has_key"], c["check_error"]) == (False, "unauthorized"))(vault()),
                "the key removed, and the server refusing the connection without it")
+    page.wait_for(f'{dialog} === null')
     yield "a key the server refuses is said; with the key, the connection is found and saved with it; the key is removed"
 
     def pi_model() -> dict:
@@ -902,7 +959,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
 
     page.wait_for('document.querySelector("[aria-busy=true]") === null')
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("pi")).click()')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "pi"'
+    page.wait_for('document.querySelector(".connection-models h2")?.textContent === "Models of pi"'
                   ' && document.querySelector(".model-table") !== null')
     sent = len(servers.requests)
     page.evaluate(f'({click})("Find out")')
@@ -929,7 +986,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
            " what was tested")
 
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("gateway")).click()')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "gateway"'
+    page.wait_for('document.querySelector(".connection-models h2")?.textContent === "Models of gateway"'
                   ' && document.querySelector(".model-table") !== null')
     rows = page.evaluate('[...document.querySelectorAll(".model-table tbody tr")]'
                          '.map((r) => [r.querySelector("th").textContent, r.querySelector(".model-find button")?.getAttribute("aria-label")])')
@@ -957,6 +1014,11 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
         return [m["name"] for m in alex.get("/api/models").json() if m["connection_name"] == "gateway"]
 
     switch = 'document.querySelector("[aria-label=\'On: qwen3-4b\']")'
+    first = page.evaluate('[document.querySelector(".model-table thead th").textContent,'
+                          ' [...document.querySelectorAll(".model-table tbody tr")].every((r) =>'
+                          ' r.firstElementChild.querySelector("input[type=checkbox]")?.getAttribute("aria-label")'
+                          ' === `On: ${r.querySelector("th").textContent}`)]')
+    assert first == ["On", True], first
     page.evaluate(f'{switch}.click()')
     eventually(lambda: gateway_models()["qwen3-4b"]["enabled"] is False, "qwen3-4b off")
     assert page.evaluate(f'{switch}.closest("tr").classList.contains("model-off")')
@@ -975,8 +1037,54 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.wait_for('document.querySelector("[aria-label=\'Remove: whisper-1\']") !== null')
     back = gateway_models()["whisper-1"]
     assert back["model_id"] != removed and back["enabled"] and back["set_speech"] is None, back
-    yield ("a model turned off leaves the lists and comes back on; a removed model leaves them, after asking,"
-           " and Refresh all brings it back as new")
+    yield ("each model's On is the first of its row; a model turned off leaves the lists and comes back on; a removed"
+           " model leaves them, after asking, and Refresh all brings it back as new")
+
+    opener = '[...document.querySelectorAll(".model-open")].find((b) => b.querySelector(".model-open-name").textContent === "qwen3-4b")'
+    gateway = '[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("gateway")).click()'
+    page.size(390, 844, True)
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".connection") !== null')
+    page.evaluate(gateway)
+    page.wait_for('document.querySelector(".connection-models h2")?.textContent === "Models of gateway"')
+    listed_here = page.evaluate('[document.querySelector(".models .table-scroll").checkVisibility(),'
+                                ' document.querySelector(".model-list").checkVisibility(),'
+                                ' [...document.querySelectorAll(".model-open-name")].map((n) => n.textContent),'
+                                ' [...document.querySelectorAll(".model-list-bar button")].map((b) => b.textContent)]')
+    assert listed_here == [False, True, ["qwen3-4b", "whisper-1"], ["Find out all"]], listed_here
+    page.evaluate(f'{opener}.click()')
+    page.wait_for(f'{editor} === "qwen3-4b"')
+    inside = page.evaluate(f'[[...{dialog}.querySelectorAll("label")].map((l) => l.textContent),'
+                           f' {dialog}.querySelector("input[type=checkbox]").checked,'
+                           f' [...{dialog}.querySelectorAll(".dialog-foot button")].map((b) => b.textContent)]')
+    assert inside == [["On", "Chats", "Reads images", "Transcribes", "Window"], True, ["Close", "Find out", "Remove"]], inside
+    page.evaluate(f'{{ const s = {dialog}.querySelectorAll("select")[1]; s.value = "yes"; s.dispatchEvent(new Event("change")); }}')
+    eventually(lambda: gateway_models()["qwen3-4b"]["set_images"] is True, "qwen3-4b set to read images, from its dialog")
+    page.evaluate(f'{dialog}.querySelector("input[type=checkbox]").click()')
+    eventually(lambda: gateway_models()["qwen3-4b"]["enabled"] is False, "qwen3-4b off, from its dialog")
+    page.evaluate(f'[...{dialog}.querySelectorAll(".dialog-foot button")].find((b) => b.textContent === "Close").click()')
+    page.wait_for(f'{dialog} === null && {opener}?.querySelector(".chip")?.textContent === "Off"')
+    page.evaluate(f'{opener}.click()')
+    page.wait_for(f'{editor} === "qwen3-4b"')
+    sent = len(servers.requests)
+    page.evaluate(f'[...{dialog}.querySelectorAll(".dialog-foot button")].find((b) => b.textContent === "Find out").click()')
+    page.wait_for(f'{editor} === "Find out what qwen3-4b can do?" && document.querySelectorAll("dialog[open]").length === 1')
+    page.evaluate(f'{dialog}.querySelector(".dialog-foot .button:not(.button-main)").click()')
+    page.wait_for(f'{dialog} === null')
+    assert len(servers.requests) == sent, servers.requests[sent:]
+    page.size(1280, 800, False)
+    qwen_cells = '[...document.querySelectorAll(".model-table tbody tr")].find((r) => r.querySelector("th").textContent === "qwen3-4b")'
+    wide = page.evaluate(f'[document.querySelector(".models .table-scroll").checkVisibility(),'
+                         f' document.querySelector(".model-list").checkVisibility(),'
+                         f' {qwen_cells}.querySelectorAll("select")[1].value, {qwen_cells}.querySelector("input[type=checkbox]").checked]')
+    assert wide == [True, False, "yes", False], wide
+    page.evaluate(f'{{ const r = {qwen_cells}; r.querySelector("input[type=checkbox]").click();'
+                  ' const s = r.querySelectorAll("select")[1]; s.value = "server"; s.dispatchEvent(new Event("change")); }')
+    eventually(lambda: (lambda m: (m["enabled"], m["set_images"]) == (True, None))(gateway_models()["qwen3-4b"]),
+               "qwen3-4b on again, as its server reports it")
+    yield ("on a phone each model is a row that opens its dialog: On, its three menus and its window, saved as they"
+           " change, and Find out, which asks first, and Remove; a model turned off is marked Off, and Find out all"
+           " heads the list; at a desktop's width the table, its row showing what the dialog changed")
 
     vision = alex.post("/api/admin/connections", json={"name": "vision", "base_url": "http://vision.example.lan/v1"})
     alex.post(f"/api/connections/{vision.json()['connection_id']}/check").raise_for_status()
@@ -1015,15 +1123,17 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     own = 'document.querySelector(".own-servers")'
     page.cookie(cookie, jamie.cookies[cookie])
     page.open("#/profile")
-    page.evaluate('[...document.querySelectorAll(".tab")].find((t) => t.textContent === "Model servers").click()')
-    page.wait_for(f'location.hash === "#/profile/servers"'
-                  f' && {own}?.querySelector(".connection-editor h2")?.textContent === "A new connection"')
-    assert page.evaluate('document.querySelector(".tab[aria-current=page]").textContent') == "Model servers"
+    page.evaluate('[...document.querySelectorAll(".tab")].find((t) => t.textContent === "Connections").click()')
+    page.wait_for(f'location.hash === "#/profile/connections"'
+                  f' && {own}?.querySelector(".connections")?.textContent === "No connections yet."')
+    assert page.evaluate('document.querySelector(".tab[aria-current=page]").textContent') == "Connections"
     assert page.evaluate(f'[{own}.querySelector("h2").textContent, {own}.querySelector(".connections").textContent]') == [
-        "Personal model servers", "No connections yet."]
+        "Personal Connections", "No connections yet."]
+    page.evaluate(f'({click})("Add connection")')
+    page.wait_for(f'{dialog}?.querySelector("h2")?.textContent === "A new connection"')
     page.evaluate(f'({fill})("Name", "pi"); ({fill})("Base URL", "http://llama.example.lan:8080/v1");'
-                  f' {own}.querySelector(".button-main").click()')
-    page.wait_for(f'{own}.querySelector(".connection-models h2")?.textContent === "Models of pi"')
+                  f' {dialog}.querySelector(".button-main").click()')
+    page.wait_for(f'{dialog} === null && {own}.querySelector(".connection-models h2")?.textContent === "Models of pi"')
     assert [c["name"] for c in jamie.get("/api/own/connections").json()] == ["pi"]
     assert len([c for c in alex.get("/api/admin/connections").json() if c["name"] == "pi"]) == 1
     page.open("#/chat")
@@ -1044,15 +1154,26 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.wait_for('document.querySelector(".member-servers") !== null')
     assert page.evaluate(members) == [["jamie", "pi", "http://llama.example.lan:8080/v1", QWEN, "Remove"]], \
         page.evaluate(members)
+    page.size(390, 844, True)
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".member-servers") !== null')
+    narrow = page.evaluate('(() => { const pane = document.querySelector(".settings"), edge = pane.getBoundingClientRect().right;'
+                           ' const [a, b] = [...document.querySelectorAll(".connection-item")].map((i) => i.getBoundingClientRect());'
+                           ' const add = [...document.querySelectorAll(".connections-bar button")].pop().getBoundingClientRect();'
+                           ' return [pane.scrollWidth <= pane.clientWidth, b.top > a.top && b.left === a.left, add.right <= edge]; })()')
+    page.size(1280, 800, False)
+    page.open("#/admin/connections")
+    page.wait_for('document.querySelector(".member-servers") !== null')
+    assert narrow == [True, True, True], narrow
     switch = '[...document.querySelectorAll(".switch-input")].find((s) => s.closest("section").querySelector("h2").textContent === "Members\' own servers")'
     page.evaluate(f'{switch}.click()')
     eventually(lambda: next(s for s in alex.get("/api/admin/settings").json()
                             if s["key"] == "allow_own_servers")["value"] is False, "adding closed")
     page.cookie(cookie, jamie.cookies[cookie])
-    page.open("#/profile/servers")
+    page.open("#/profile/connections")
     page.wait_for(f'{own}?.querySelector(".connection-models") !== null')
     shown = page.evaluate(f'[{own}.querySelector(".hint").textContent,'
-                          f' [...{own}.querySelectorAll("button")].some((b) => b.textContent === "Add a connection")]')
+                          f' [...{own}.querySelectorAll("button")].some((b) => b.textContent === "Add connection")]')
     assert shown == ["Your administrator has turned off adding servers of your own. The ones you have still work.",
                      False], shown
     page.cookie(cookie, alex.cookies[cookie])
@@ -1067,8 +1188,9 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     page.evaluate(f'{dialog}.querySelector(".button-danger").click()')
     page.wait_for('document.querySelector(".member-servers") === null')
     assert jamie.get("/api/own/connections").json() == []
-    yield ("the admin sees members' servers, closes adding them, which a member's profile then says, opens it again,"
-           " and removes one after asking")
+    yield ("the admin sees members' servers, and on a phone, with their table, the connections one to a row and nothing"
+           " past the screen; closes adding them, which a member's profile then says, opens it again, and removes one"
+           " after asking")
 
     page.open("#/profile")
     page.evaluate(f'({click})("Give up admin")')
@@ -1084,16 +1206,16 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     jamie = signed_in("jamie", PASSWORD)
     page.cookie(cookie, jamie.cookies[cookie])
     page.open("#/profile")
-    page.wait_for('document.querySelectorAll("input[type=radio]").length > 0')
+    page.wait_for('document.querySelector(".settings-section") !== null')
     other = signed_in("jamie", PASSWORD)
     other.post("/api/me/sign-out-others").raise_for_status()
     page.evaluate('window.dispatchEvent(new Event("focus"))')
     page.wait_for(signed_out)
     page.cookie(cookie, other.cookies[cookie])
     page.open("#/profile")
-    page.wait_for('document.querySelectorAll("input[type=radio]").length > 0')
+    page.wait_for('document.querySelector(".settings-section") !== null')
     signed_in("jamie", PASSWORD).post("/api/me/sign-out-others").raise_for_status()
-    page.evaluate('document.querySelectorAll("input[type=radio]")[1].click()')
+    page.evaluate('document.querySelector(".contrast-toggle").click()')
     page.wait_for(signed_out)
     yield ("a session ended under an open page sends it to signing in, when the page is seen again, and when it next"
            " asks the backend anything")
@@ -1123,9 +1245,9 @@ def settings_screens(page: Page, name) -> None:
     NAME(screen): profile settings' Account tab, at its top, at Your chats
     and at its end;
     deleting one's account, before and after its username is typed; giving up
-    admin as the only admin; their Model servers tab; the users, at their top and at the
+    admin as the only admin; their Connections tab; the users, at their top, adding one, and at the
     accounts; resetting a password; the connections, with the first chosen,
-    and its models; removing a connection; members' own servers; and Find out
+    and its models, and on a phone a model's dialog; its editor, and removing it; members' own servers; and Find out
     on pi, asked and done, after which what it found is forgotten again, so
     that every theme's screens show the same. A shot after a scroll waits two
     frames, until the scroll is drawn."""
@@ -1154,12 +1276,16 @@ def settings_screens(page: Page, name) -> None:
     page.wait_for(dialog)
     page.shot(name("profile-give-up"))
     page.evaluate(close)
-    page.open("#/profile/servers")
+    page.open("#/profile/connections")
     page.wait_for('document.querySelector(".own-servers .connection-models h2") !== null')
-    page.shot(name("profile-servers"))
+    page.shot(name("profile-connections"))
     page.open("#/admin/users")
     page.wait_for('document.querySelector(".accounts") !== null')
     page.shot(name("admin-users"))
+    page.evaluate(f'({button})("Add user")')
+    page.wait_for(dialog)
+    page.shot(name("admin-add-user"))
+    page.evaluate(close)
     page.evaluate(to_end)
     page.evaluate(drawn)
     page.shot(name("admin-accounts"))
@@ -1173,15 +1299,24 @@ def settings_screens(page: Page, name) -> None:
     page.evaluate('document.querySelector(".models").scrollIntoView()')
     page.evaluate(drawn)
     page.shot(name("admin-models"))
-    page.evaluate('document.querySelector(".connection-editor .button-danger").click()')
+    if page.evaluate('matchMedia("(max-width: 720px)").matches'):
+        page.evaluate('document.querySelector(".model-open").click()')
+        page.wait_for(dialog)
+        page.shot(name("admin-model"))
+        page.evaluate(close)
+        page.wait_for('document.querySelector("dialog[open]") === null')
+    page.evaluate('document.querySelector(".connection.chosen + .connection-edit").click()')
     page.wait_for(dialog)
+    page.shot(name("admin-edit"))
+    page.evaluate('document.querySelector("dialog[open] .button-danger").click()')
+    page.wait_for('document.querySelectorAll("dialog[open]").length === 2')
     page.shot(name("admin-remove"))
-    page.evaluate(close)
+    page.evaluate('[...document.querySelectorAll("dialog[open]")].reverse().forEach((d) => d.close())')
     page.evaluate('document.querySelector(".member-servers").scrollIntoView({ block: "center" })')
     page.evaluate(drawn)
     page.shot(name("admin-members"))
     page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("pi")).click()')
-    page.wait_for('document.querySelector(".connection-editor h2").textContent === "pi"'
+    page.wait_for('document.querySelector(".connection-models h2")?.textContent === "Models of pi"'
                   ' && document.querySelector(".model-table") !== null')
     page.evaluate('[...document.querySelectorAll(".connection-models button")].find((b) => b.textContent === "Find out").click()')
     page.wait_for(dialog)
@@ -1228,7 +1363,7 @@ def nextcloud_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[s
     page.open("#/profile")
     through_nextcloud(page, "Connect to Nextcloud", 'document.querySelector(".connected") !== null')
     assert page.evaluate('[location.hash, document.querySelector(".connected").textContent]') == [
-        "#/profile", "Connected to Nextcloud as nc-alex"]
+        "#/profile", "Connected as nc-alex"]
     assert alex.get("/api/me").json()["identities"] == {"nextcloud": "nc-alex"}
     yield "Connect to Nextcloud goes to Nextcloud and back, and profile settings show the Nextcloud user"
 
@@ -1252,7 +1387,7 @@ def nextcloud_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[s
     yield "a new Nextcloud user chooses a username, typed in capitals and kept in lowercase, for an account with no password"
 
     page.open("#/profile")
-    page.evaluate('[...document.querySelectorAll("button")].find((b) => b.textContent === "Disconnect").click()')
+    page.evaluate('[...document.querySelectorAll("button")].find((b) => b.textContent === "Disconnect from Nextcloud").click()')
     page.wait_for(f'({band}) === "Nextcloud is this account\'s only way in. Set a password first."')
     yield "Disconnect is refused while Nextcloud is the account's only way in"
 
@@ -1286,7 +1421,7 @@ def nextcloud_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[s
 
     page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
     page.open("#/profile")
-    page.evaluate('[...document.querySelectorAll("button")].find((b) => b.textContent === "Disconnect").click()')
+    page.evaluate('[...document.querySelectorAll("button")].find((b) => b.textContent === "Disconnect from Nextcloud").click()')
     page.wait_for('[...document.querySelectorAll("a")].some((a) => a.textContent.trim() === "Connect to Nextcloud")'
                   ' && [...document.querySelectorAll(".note")].some((n) => n.textContent === "Disconnected from Nextcloud.")')
     assert alex.get("/api/me").json()["identities"] == {}
@@ -1295,11 +1430,11 @@ def nextcloud_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[s
 
 def nextcloud_screens(page: Page, servers: ShotServers, cookie: str, back_as: str, name, n: int) -> None:
     """Nextcloud sign-in's screens, each a PNG at NAME(screen): profile
-    settings at the Nextcloud section; choosing a username as the new
-    Nextcloud user number N; and a refusal at Nextcloud. Signs out for the
-    last two, and back in with the session cookie BACK_AS."""
+    settings at the Account card, which holds Nextcloud; choosing a username
+    as the new Nextcloud user number N; and a refusal at Nextcloud. Signs out
+    for the last two, and back in with the session cookie BACK_AS."""
     page.open("#/profile")
-    page.evaluate('[...document.querySelectorAll(".settings-section h2")].find((t) => t.textContent === "Nextcloud")'
+    page.evaluate('[...document.querySelectorAll(".settings-section h2")].find((t) => t.textContent === "Account")'
                   '.parentElement.scrollIntoView()')
     page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
     page.shot(name("profile-nextcloud"))
@@ -1358,6 +1493,30 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert [[name, where] for name, where, loaded, _ in marks if loaded] == [["qwen3-4b", "gateway"]], marks
     assert sorted(name for name, _, _, images in marks if images) == sorted(m["name"] for m in listed if m["images"]), marks
     yield "the picker ticks the model its server says is loaded, and shows an image on each model that reads images"
+
+    page.size(390, 844, True)
+    page.evaluate('document.querySelector(".picker-button").click()')
+    page.wait_for('!document.querySelector(".picker-panel").hidden')
+    covered = page.evaluate('(() => { const r = document.querySelector(".picker-panel").getBoundingClientRect();'
+                            ' const title = document.querySelector(".picker-title");'
+                            ' return [[r.x, r.y, r.width, r.height], [innerWidth, innerHeight],'
+                            ' title.checkVisibility() && title.textContent,'
+                            ' document.activeElement === document.querySelector(".picker-option[aria-checked=true]")]; })()')
+    assert covered[0] == [0, 0, *covered[1]] and covered[2:] == ["Choose a model", True], covered
+    page.evaluate('document.querySelector(".picker-head button").click()')
+    closed = page.evaluate('[document.querySelector(".picker-panel").hidden,'
+                           ' document.activeElement === document.querySelector(".picker-button")]')
+    assert closed == [True, True], closed
+    page.size(1280, 800, False)
+    page.evaluate('document.querySelector(".picker-button").click()')
+    page.wait_for('!document.querySelector(".picker-panel").hidden')
+    under = page.evaluate('[document.querySelector(".picker-title").checkVisibility(),'
+                          ' document.querySelector(".picker-panel").getBoundingClientRect().top'
+                          ' > document.querySelector(".picker-button").getBoundingClientRect().bottom]')
+    page.evaluate('document.querySelector(".picker-button").click()')
+    assert under == [False, True], under
+    yield ("on a phone the picker covers the screen under its heading, with the chosen model focused,"
+           " and Close puts the focus back on its button; on a desktop it opens under its button, without the heading")
 
     assert reply('document.querySelector("[aria-label=Regenerate]").click()') == "Reply finished."
     assert path()[-1]["versions"] == 2, path()
@@ -1439,6 +1598,42 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
         assert time.monotonic() < deadline, settings
         time.sleep(0.05)
     yield "the settings refuse an output limit of 0, and keep the prompt and a limit of 256"
+
+    in_bar = 'document.querySelector(".topbar .theme-buttons")'
+    in_dialog = 'document.querySelector("dialog[open] .dialog-themes")'
+    contrast = 'document.querySelector("dialog[open] .contrast-toggle")'
+    flip = 'document.querySelector("dialog[open] .theme-toggle")'
+    start = alex.get("/api/me").json()["theme"]
+    alex.put("/api/me/theme", json={"theme": "dark"}).raise_for_status()
+    page.size(390, 844, True)
+    page.open(f"#/chat/{opened}")
+    page.evaluate('document.querySelector("[aria-label=\'Conversation settings\']").click()')
+    page.wait_for('document.querySelector("dialog[open]") !== null')
+    phone = page.evaluate(f'[{in_bar}.checkVisibility(), {in_dialog}.checkVisibility()]')
+    assert phone == [False, True], phone
+    for press, theme, pressed in ((contrast, "dark-hc", "true"), (flip, "light-hc", "true"),
+                                  (contrast, "light", "false"), (flip, "dark", "false")):
+        page.evaluate(f'{press}.click()')
+        eventually(lambda: alex.get("/api/me").json()["theme"] == theme, f"the theme stored as {theme}")
+        page.wait_for(f'document.documentElement.dataset.theme === "{theme}"'
+                      f' && {contrast}.getAttribute("aria-pressed") === "{pressed}"')
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    page.open("#/profile")
+    page.wait_for('document.querySelector(".topbar-panel .theme-buttons") !== null')
+    screen = page.evaluate('document.querySelector(".topbar-panel .theme-buttons").checkVisibility()')
+    assert screen is True, screen
+    page.size(1280, 800, False)
+    page.open(f"#/chat/{opened}")
+    page.evaluate('document.querySelector("[aria-label=\'Conversation settings\']").click()')
+    page.wait_for('document.querySelector("dialog[open]") !== null')
+    desktop = page.evaluate(f'[{in_bar}.checkVisibility(), {in_dialog}.checkVisibility()]')
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    assert desktop == [True, False], desktop
+    alex.put("/api/me/theme", json={"theme": start}).raise_for_status()
+    page.open(f"#/chat/{opened}")
+    yield ("on a phone the chat's top bar has no theme buttons and the conversation's settings have them: high contrast"
+           " turns on and off, pressed while on, light and dark keeps it, and the account keeps each; a screen's top bar"
+           " keeps them; at a desktop's width they are in the top bar and not in the settings")
 
     page.evaluate(f'({CHOOSE})("odd-model")')
     assert reply(f'({ENTER})("Say something odd.")') == "Reply finished."
@@ -1613,6 +1808,28 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
         == ["closed", None]
     yield "the logo goes home, to a new chat, and closes the drawer"
 
+    shown = ('(() => { const s = document.querySelector(".sidebar"), r = s.getBoundingClientRect();'
+             ' return [s.checkVisibility(), [r.x, r.y, r.width, r.height], [innerWidth, innerHeight],'
+             ' document.querySelector(".sidebar-close").checkVisibility(),'
+             ' document.activeElement === document.querySelector(".entry.open .entry-link"),'
+             ' document.activeElement === document.querySelector(".menu")]; })()')
+    page.size(390, 844, True)
+    page.open(f"#/chat/{alex.get('/api/conversations').json()[0]['conversation_id']}")
+    closed = page.evaluate(shown)
+    page.evaluate('document.querySelector(".menu").click()')
+    page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')
+    covering = page.evaluate(shown)
+    page.evaluate('document.querySelector(".sidebar-close").click()')
+    gone = page.evaluate(shown)
+    page.size(1280, 800, False)
+    column = page.evaluate(shown)
+    assert closed[0] is False and covering[:2] == [True, [0, 0, *covering[2]]] and covering[3:5] == [True, True], (closed, covering)
+    assert gone[0] is False and gone[5] is True and page.evaluate('document.querySelector(".shell").dataset.drawer') == "closed", gone
+    assert column[0] is True and column[1][:2] == [0, 0] and column[1][3] == column[2][1] and column[3] is False, column
+    yield ("on a phone the list is hidden until the menu opens it over the whole screen, under the logo and Close, with the"
+           " open conversation focused, and Close hides it and puts the focus back on the menu; at a desktop's width it is"
+           " a column, with no Close")
+
     opacities = '[...document.querySelectorAll(".entry")].map((e) => getComputedStyle(e.querySelector(".entry-actions")).opacity)'
     newest = alex.get("/api/conversations").json()[0]["conversation_id"]
     page.point(None)
@@ -1664,12 +1881,15 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
         return len([r for r in servers.requests if r.url.host == "laptop.example.lan" and r.url.path == "/v1/chat/completions"])
 
     page.open("#/admin/connections")
-    page.evaluate('[...document.querySelectorAll(".connection")].find((c) => c.textContent.startsWith("laptop")).click()')
-    page.wait_for('document.querySelector(".connection-editor h2")?.textContent === "laptop"')
-    page.evaluate('{ const l = [...document.querySelectorAll(".connection-editor label")].find((x) => x.textContent === "Requests at a time");'
+    page.wait_for('document.querySelector("[aria-label=\'Edit: laptop\']") !== null')
+    page.evaluate('document.querySelector("[aria-label=\'Edit: laptop\']").click()')
+    page.wait_for('document.querySelector("dialog[open] h2")?.textContent === "laptop"')
+    page.evaluate('{ const d = document.querySelector("dialog[open]");'
+                  ' const l = [...d.querySelectorAll("label")].find((x) => x.textContent === "Requests at a time");'
                   ' const e = document.getElementById(l.htmlFor); e.value = "1"; e.dispatchEvent(new Event("input"));'
-                  ' [...document.querySelectorAll(".connection-editor button")].find((b) => b.textContent === "Save").click(); }')
+                  ' d.querySelector(".button-main").click(); }')
     eventually(lambda: laptop()["requests_at_a_time"] == 1, "requests at a time stored as 1")
+    page.wait_for('document.querySelector("dialog[open]") === null')
     servers.release.clear()
     before = chats_to_laptop()
     holder = signed_in("alex", PASSWORD)

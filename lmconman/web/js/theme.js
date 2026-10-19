@@ -16,6 +16,14 @@ export function flipped(theme, deviceDark) {
   return `${isDark(theme, deviceDark) ? "light" : "dark"}${theme.endsWith("-hc") ? "-hc" : ""}`;
 }
 
+// The theme the contrast button makes of THEME: high contrast taken away, or
+// added, light or dark kept; following the device, the one it is showing,
+// with high contrast.
+export function contrasted(theme, deviceDark) {
+  if (theme.endsWith("-hc")) return theme.slice(0, -"-hc".length);
+  return `${isDark(theme, deviceDark) ? "dark" : "light"}-hc`;
+}
+
 export function applyTheme(theme) {
   const chosen = THEMES.includes(theme) ? theme : "device";
   document.documentElement.dataset.theme = chosen;

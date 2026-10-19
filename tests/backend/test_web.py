@@ -56,6 +56,16 @@ class ServingTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(kind, response.headers["content-type"], path)
             self.assertEqual(response.headers.get("cache-control"), "no-cache", path)
 
+    async def test_every_icon_the_page_names_is_served_as_an_image(self):
+        page = await self.browser.get("/")
+        links = re.findall(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"', page.text)
+        self.assertEqual(sorted(links), ["apple-touch-icon.png", "favicon.ico", "favicon.svg"])
+        for link in links:
+            response = await self.browser.get("/" + link)
+            self.assertEqual(response.status_code, 200, link)
+            self.assertTrue(response.headers["content-type"].startswith(("image/", "image/vnd")), link)
+            self.assertGreater(len(response.content), 400, link)
+
     async def test_the_api_is_not_shadowed_and_carries_the_headers_too(self):
         options = await self.browser.get("/api/auth/options")
         self.assertEqual(options.json()["password_rules"], passwords.rules())
@@ -105,7 +115,8 @@ class AgreementTest(unittest.TestCase):
                              check=True).stdout
         for sample, met in zip(samples, json.loads(out)):
             unmet = sorted(rule for rule, ok in met.items() if not ok)
-            self.assertEqual(unmet, sorted(passwords.rules_unmet(sample)), repr(sample))
+            # The password fields take no whitespace, so the checklist has no line for it.
+            self.assertEqual(unmet, sorted(set(passwords.rules_unmet(sample)) - {"spaces"}), repr(sample))
 
 
 if __name__ == "__main__":

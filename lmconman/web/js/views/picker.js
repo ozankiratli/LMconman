@@ -5,7 +5,8 @@
 // true, a line saying speech models are under Transcribe. LOADED gives, each time the
 // list opens, the ids of the models loaded, as a promise of a Set; their ticks
 // show once it is kept. ON_CHOOSE is given the model picked. The arrow keys
-// move through the list, Escape closes it.
+// move through the list, Escape closes it. A heading and Close sit above the
+// list, shown by app.css only on a phone, where the list covers the screen.
 
 import { connectionLabel } from "../describe.js";
 import { h, icon } from "../dom.js";
@@ -17,11 +18,17 @@ export function modelPicker(models, onChoose, speech = false, loaded = async () 
     type: "button", class: "button picker-button", "aria-haspopup": "menu", "aria-expanded": "false",
     onclick: () => (panel.hidden ? open() : close(true)),
   }, h("span", { class: "picker-label" }, name, where), icon("chevron-down"));
-  const panel = h("div", { class: "picker-panel card", role: "menu", "aria-label": "Models", hidden: true });
+  const menu = h("div", { class: "picker-menu", role: "menu", "aria-label": "Models" });
+  const panel = h("div", { class: "picker-panel card", hidden: true },
+    h("div", { class: "picker-head" },
+      h("h2", { class: "picker-title" }, "Choose a model"),
+      h("button", { type: "button", class: "button button-icon button-quiet", "aria-label": "Close", onclick: () => close(true) },
+        icon("x"))),
+    menu);
   const el = h("div", { class: "picker" }, button, panel);
   let chosen = null;
 
-  const options = () => [...panel.querySelectorAll(".picker-option")];
+  const options = () => [...menu.querySelectorAll(".picker-option")];
 
   function draw() {
     const groups = new Map();
@@ -29,7 +36,7 @@ export function modelPicker(models, onChoose, speech = false, loaded = async () 
       if (!groups.has(model.connection_id)) groups.set(model.connection_id, []);
       groups.get(model.connection_id).push(model);
     }
-    panel.replaceChildren(...[...groups.values()].map((list) => h("div", {
+    menu.replaceChildren(...[...groups.values()].map((list) => h("div", {
       class: "picker-group", role: "group", "aria-label": connectionLabel(list[0]),
     },
     h("p", { class: "picker-connection" }, connectionLabel(list[0])),
@@ -45,7 +52,7 @@ export function modelPicker(models, onChoose, speech = false, loaded = async () 
     h("span", { class: "picker-option-name" }, model.name),
     model.images ? h("span", { class: "picker-images", title: "Reads images" }, icon("photo", "Reads images")) : null)))));
     if (speech) {
-      panel.append(h("p", { class: "picker-foot" }, "Speech models are under ",
+      menu.append(h("p", { class: "picker-foot" }, "Speech models are under ",
         h("a", { href: "#/transcribe", onclick: () => close(false) }, "Transcribe"), "."));
     }
   }

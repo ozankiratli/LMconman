@@ -1,15 +1,15 @@
 // The connections of SCOPE: "admin", the household's, in administration's
-// Connections tab, or "own", one's own, in profile settings. Every
-// connection, with its protocol, whether it has a key and its last check, and
-// Refresh all, which checks them all. Beside the list, the editor of the
-// connection chosen, or of a new one, with Check,
-// which tries the editor's values and records nothing, Save, which saves them
-// and then checks the connection, and Remove. Under it, the connection's
-// models: what each can do and its window, as the server reported them unless
-// set here. ON_MODELS_CHANGE is called after a change that may change the
-// models anyone can use. One's own sit under a card of their own; while one
-// may not add them, Add is left out and the card says so, and with none to
-// show, there is nothing, null.
+// Connections tab, or "own", one's own, in profile settings, in a card: Refresh
+// all, which checks them all, Add connection, and every connection, with its
+// protocol, whether it has a key and its last check, and an edit button in its
+// corner. Under the card, the models of the connection chosen: what each can do
+// and its window, as the server reported them unless set here. Add connection
+// and the edit button open the editor in a dialog, with Check, which tries its
+// values and records nothing, Save, which saves them, checks the connection and
+// closes the dialog, and Remove. ON_MODELS_CHANGE is called after a change that
+// may change the models anyone can use. While one may not add one's own, Add
+// connection is left out and the card says so, and with none to show, there is
+// nothing, null.
 
 import { api } from "../api.js";
 import {
@@ -21,6 +21,7 @@ import { bandSlot, busy, confirmDialog, dialog, field, noteSlot } from "../ui.js
 
 const CAPABILITIES = [["chat", "Chats"], ["images", "Reads images"], ["speech", "Transcribes"]];
 let editors = 0;
+let fields = 0;
 
 function actions(...children) {
   return h("div", { class: "section-actions" }, ...children);
@@ -36,46 +37,50 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
   let chosen = connections[0]?.connection_id ?? null;
   const band = bandSlot();
   const list = h("ul", { class: "connections" });
-  const editorSlot = h("div", { class: "connection-editor" });
   const modelsSlot = h("div", { class: "connection-models" });
 
   const drawList = () => {
     list.replaceChildren(...(connections.length ? connections.map(item) : [h("li", { class: "quiet" }, "No connections yet.")]));
   };
-  // Shows the connection ID and its models, with what Find out found,
+  // Shows the connection ID chosen and its models, with what Find out found,
   // OUTCOMES, when given.
   const show = async (id, outcomes = null) => {
     chosen = id;
     drawList();
     const connection = connections.find((c) => c.connection_id === id) || null;
-    const [edited, listed] = await Promise.all([connection || !closed ? editor(connection) : null,
-      connection ? models(connection, outcomes) : null]);
-    editorSlot.replaceChildren(...(edited ? [edited] : []));
+    const listed = connection ? await models(connection, outcomes) : null;
     modelsSlot.replaceChildren(...(listed ? [listed] : []));
   };
+  // Reads the connections again and shows ID, or the first when ID is null.
   const reread = async (id) => {
     connections = await api("GET", listing());
-    await show(id);
+    await show(id ?? connections[0]?.connection_id ?? null);
     onModelsChange();
   };
 
   function item(connection) {
     const result = checkResult(connection);
     const here = connection.connection_id === chosen;
-    return h("li", {}, h("button", {
+    return h("li", { class: "connection-item" }, h("button", {
       type: "button", class: here ? "connection chosen" : "connection", "aria-pressed": String(here),
       onclick: () => show(connection.connection_id),
     },
     h("span", { class: "connection-name" }, connection.name, connection.has_key ? icon("key", "A key is saved") : null),
     h("span", { class: "connection-url" }, connection.base_url),
     h("span", { class: "connection-facts" }, h("span", {}, connectionProtocol(connection)),
-      h("span", { class: result.failed ? "chip chip-failed" : "chip" }, result.text))));
+      h("span", { class: result.failed ? "chip chip-failed" : "chip" }, result.text))),
+    h("button", {
+      type: "button", class: "button button-icon button-small button-quiet connection-edit",
+      "aria-label": `Edit: ${connection.name}`, title: "Edit", onclick: () => edit(connection),
+    }, icon("pencil")));
   }
 
-  async function editor(connection) {
+  // Opens the editor of CONNECTION, or of a new one when it is null, in a
+  // dialog, which closes once the connection is saved or removed and the
+  // connections are read again.
+  async function edit(connection) {
     const id = `editor-${++editors}`;
     const inner = bandSlot();
-    const note = noteSlot();
     const name = field("Name", { maxlength: "100" });
     name.input.value = connection?.name ?? "";
     const url = field("Base URL", { type: "url", spellcheck: "false", autocapitalize: "none", placeholder: "http://server.lan:8080/v1" });
@@ -125,57 +130,62 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
       }),
     }, icon("refresh"), "Check");
 
-    const save = h("button", {
-      type: "button", class: "button button-main",
-      onclick: () => busy(save, async () => {
+    let saveButton = null;
+    const save = () => busy(saveButton, async () => {
+      inner.clear();
+      try {
+        let target = connection?.connection_id;
+        if (target === undefined) {
+          target = (await api("POST", listing(), { ...values(), api_key: key.input.value || null })).connection_id;
+        } else {
+          await api("PUT", `connections/${target}`, values());
+          if (key.input.value || removeKey) {
+            await api("PUT", `connections/${target}/key`, { api_key: removeKey ? null : key.input.value });
+          }
+        }
+        await api("POST", `connections/${target}/check`);
+        await reread(target);
+        return true;
+      } catch (error) {
+        inner.show(refusal(error.key));
+        return undefined;
+      }
+    });
+
+    let removeButton = null;
+    const remove = async () => {
+      const sure = await confirmDialog({
+        title: "Remove this connection?", icon: "trash", action: "Remove",
+        lines: [h("strong", {}, connection.name),
+          own ? "Its models leave your list. Conversations keep their messages, and can go on with another model."
+            : "Its models disappear for everyone. Conversations keep their messages, and can go on with another model."],
+      });
+      if (!sure) return undefined;
+      return busy(removeButton, async () => {
         inner.clear();
         try {
-          let target = connection?.connection_id;
-          if (target === undefined) {
-            target = (await api("POST", listing(), { ...values(), api_key: key.input.value || null })).connection_id;
-          } else {
-            await api("PUT", `connections/${target}`, values());
-            if (key.input.value || removeKey) {
-              await api("PUT", `connections/${target}/key`, { api_key: removeKey ? null : key.input.value });
-            }
-          }
-          await api("POST", `connections/${target}/check`);
-          await reread(target);
-        } catch (error) {
-          inner.show(refusal(error.key));
-        }
-      }),
-    }, "Save");
-
-    const remove = connection ? h("button", {
-      type: "button", class: "button button-danger",
-      onclick: async () => {
-        const sure = await confirmDialog({
-          title: "Remove this connection?", icon: "trash", action: "Remove",
-          lines: [h("strong", {}, connection.name),
-            own ? "Its models leave your list. Conversations keep their messages, and can go on with another model."
-              : "Its models disappear for everyone. Conversations keep their messages, and can go on with another model."],
-        });
-        if (!sure) return;
-        try {
           await api("DELETE", `connections/${connection.connection_id}`);
-          connections = await api("GET", listing());
-          await show(connections[0]?.connection_id ?? null);
-          onModelsChange();
+          await reread(null);
+          return true;
         } catch (error) {
           inner.show(refusal(error.key));
+          return undefined;
         }
-      },
-    }, icon("trash"), "Remove") : null;
+      });
+    };
 
-    return h("section", { class: "card settings-section" },
-      h("h2", {}, connection ? connection.name : "A new connection"),
-      name.el, url.el,
-      h("div", { class: "field" }, h("label", { for: `${id}-protocol` }, "Protocol"), protocol),
-      key.el, forget,
-      h("div", { class: "fields-row fields-row-even" }, connect.el, answer.el),
-      atATime.el,
-      inner.el, result, actions(check, save, remove, note.el));
+    await dialog({
+      title: connection ? connection.name : "A new connection", icon: "server", focus: name.input,
+      content: [name.el, url.el,
+        h("div", { class: "field" }, h("label", { for: `${id}-protocol` }, "Protocol"), protocol),
+        key.el, forget,
+        h("div", { class: "fields-row fields-row-even" }, connect.el, answer.el),
+        atATime.el, actions(check), result, inner.el],
+      actions: [
+        ...(connection ? [{ label: "Remove", kind: "danger", bind: (button) => { removeButton = button; }, press: remove }] : []),
+        { label: "Save", kind: "main", bind: (button) => { saveButton = button; }, press: save },
+      ],
+    });
   }
 
   async function models(connection, outcomes) {
@@ -292,49 +302,105 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
       });
       return saving;
     };
+    // Removes MODEL, after asking.
+    const removeModel = async (model) => {
+      const sure = await dialog({
+        title: "Remove this model?", icon: "trash",
+        content: [h("p", {}, h("strong", {}, model.name)),
+          h("p", {}, "It leaves everyone's lists, with what is set and found out here. Conversations that use it keep "
+            + "their messages, and go on with another model. A check of the connection, or Refresh all, brings it "
+            + "back, as new, while its server lists it.")],
+        actions: [{ label: "Remove", kind: "danger", press: () => true }],
+      });
+      if (!sure) return;
+      inner.clear();
+      await saving;
+      try {
+        await api("DELETE", `models/${model.model_id}`);
+        connections = await api("GET", listing());
+        await show(connection.connection_id);
+        onModelsChange();
+      } catch (error) {
+        inner.show(refusal(error.key));
+      }
+    };
     const remover = (model) => h("button", {
-      type: "button", class: "button button-small", "aria-label": `Remove: ${model.name}`,
-      onclick: async () => {
-        const sure = await dialog({
-          title: "Remove this model?", icon: "trash",
-          content: [h("p", {}, h("strong", {}, model.name)),
-            h("p", {}, "It leaves everyone's lists, with what is set and found out here. Conversations that use it keep "
-              + "their messages, and go on with another model. A check of the connection, or Refresh all, brings it "
-              + "back, as new, while its server lists it.")],
-          actions: [{ label: "Remove", kind: "danger", press: () => true }],
-        });
-        if (!sure) return;
-        inner.clear();
-        await saving;
-        try {
-          await api("DELETE", `models/${model.model_id}`);
-          connections = await api("GET", listing());
-          await show(connection.connection_id);
-          onModelsChange();
-        } catch (error) {
-          inner.show(refusal(error.key));
-        }
-      },
+      type: "button", class: "button button-small", "aria-label": `Remove: ${model.name}`, onclick: () => removeModel(model),
     }, "Remove");
-    const row = (model) => {
+    // MODEL's menu for NAME, one of CAPABILITIES, labeled LABEL.
+    const menu = (model, name, label) => {
+      const { chosen: set, server, tested } = capability(model, name);
+      const choice = h("select", { class: "input input-small", "aria-label": `${label}: ${model.name}` },
+        h("option", { value: "server", selected: set === "server" }, reported(server, tested)),
+        h("option", { value: "yes", selected: set === "yes" }, "Yes"),
+        h("option", { value: "no", selected: set === "no" }, "No"));
+      choice.addEventListener("change", () => change(model, { [name]: choice.value === "server" ? null : choice.value === "yes" }));
+      return choice;
+    };
+    // MODEL's On, which turns it on and off and marks ROW, its row in the table.
+    const onBox = (model, row) => {
       const on = h("input", { type: "checkbox", checked: model.enabled, "aria-label": `On: ${model.name}` });
-      const tr = h("tr", { class: model.enabled ? null : "model-off" }, cells(model), h("td", { class: "model-on" }, on),
+      on.addEventListener("change", () => turn(model, on.checked, row));
+      return on;
+    };
+
+    // Each model's row in the table, and its row in the list a phone shows in
+    // place of the table, by model id.
+    const rows = new Map();
+    const items = new Map();
+    const row = (model) => {
+      const tr = h("tr", { class: model.enabled ? null : "model-off" });
+      tr.append(h("td", { class: "model-on" }, onBox(model, tr)),
+        h("th", { scope: "row" }, model.name, model.present ? null : h("span", { class: "quiet" }, " (not found at the last check)")),
+        ...CAPABILITIES.map(([name, label]) => h("td", {}, menu(model, name, label))),
+        h("td", {}, windowField(model)),
         h("td", { class: "model-find" }, model.present ? finder(model) : null, remover(model)));
-      on.addEventListener("change", () => turn(model, on.checked, tr));
+      rows.set(model.model_id, tr);
       return tr;
     };
-    const cells = (model) => [
-      h("th", { scope: "row" }, model.name, model.present ? null : h("span", { class: "quiet" }, " (not found at the last check)")),
-      CAPABILITIES.map(([name, label]) => {
-        const { chosen: set, server, tested } = capability(model, name);
-        const choice = h("select", { class: "input input-small", "aria-label": `${label}: ${model.name}` },
-          h("option", { value: "server", selected: set === "server" }, reported(server, tested)),
-          h("option", { value: "yes", selected: set === "yes" }, "Yes"),
-          h("option", { value: "no", selected: set === "no" }, "No"));
-        choice.addEventListener("change", () => change(model, { [name]: choice.value === "server" ? null : choice.value === "yes" }));
-        return h("td", {}, choice);
-      }),
-      h("td", {}, windowField(model))];
+    const item = (model) => {
+      const li = h("li", {}, h("button", { type: "button", class: "model-open", onclick: () => details(model) },
+        h("span", { class: "model-open-name" }, model.name),
+        model.present ? null : h("span", { class: "quiet" }, "not found at the last check"),
+        model.enabled ? null : h("span", { class: "chip" }, "Off")));
+      items.set(model.model_id, li);
+      return li;
+    };
+
+    // MODEL's settings in a dialog, opened from its row in the list: On, its
+    // menus and its window, each saved as it changes, and Find out and Remove,
+    // which close the dialog first. Once it closes, both of the model's rows are
+    // drawn again from what was saved.
+    const details = async (model) => {
+      const labeled = (label, control) => {
+        control.id = `model-field-${++fields}`;
+        return h("div", { class: "field" }, h("label", { for: control.id }, label), control);
+      };
+      const chosen = await dialog({
+        title: model.name, icon: "server", cancel: "Close",
+        content: [
+          h("label", { class: "choice" }, onBox(model, rows.get(model.model_id)), "On"),
+          ...CAPABILITIES.map(([name, label]) => labeled(label, menu(model, name, label))),
+          labeled("Window", windowField(model)),
+          model.present ? null : h("p", { class: "quiet" }, "Not found at the last check."),
+        ],
+        actions: [
+          ...(model.present ? [{ label: "Find out", kind: "plain", press: () => "find" }] : []),
+          { label: "Remove", kind: "danger", press: () => "remove" },
+        ],
+      });
+      if (chosen === "find") {
+        await findOut(model, items.get(model.model_id).querySelector("button"));
+        return;
+      }
+      if (chosen === "remove") {
+        await removeModel(model);
+        return;
+      }
+      await saving;
+      rows.get(model.model_id).replaceWith(row(model));
+      items.get(model.model_id).replaceWith(item(model));
+    };
     const windowField = (model) => {
       const tokens = h("input", {
         class: "input input-small", type: "number", min: "1", step: "1", "aria-label": `Window: ${model.name}`,
@@ -344,15 +410,18 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
       tokens.addEventListener("change", () => change(model, { context: tokens.value.trim() ? Number(tokens.value) : null }));
       return tokens;
     };
+    const present = found.some((model) => model.present);
     return card(
       h("p", { class: "hint" }, "What each model can do, and its window in tokens, as its server reports them, unless set here. "
         + "Find out tests what the server does not report. A model that is off is in no one's list."),
       inner.el, note.el,
       h("div", { class: "table-scroll" }, h("table", { class: "model-table" },
-        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Model"), CAPABILITIES.map(([, label]) => h("th", { scope: "col" }, label)),
-          h("th", { scope: "col" }, "Window"), h("th", { scope: "col", class: "model-on" }, "On"),
-          h("th", { scope: "col", class: "model-find" }, found.some((model) => model.present) ? finder(null) : null))),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col", class: "model-on" }, "On"), h("th", { scope: "col" }, "Model"),
+          CAPABILITIES.map(([, label]) => h("th", { scope: "col" }, label)), h("th", { scope: "col" }, "Window"),
+          h("th", { scope: "col", class: "model-find" }, present ? finder(null) : null))),
         h("tbody", {}, found.map(row)))),
+      h("div", { class: "model-list" }, present ? h("div", { class: "model-list-bar" }, finder(null)) : null,
+        h("ul", {}, found.map(item))),
       findings);
   }
 
@@ -370,17 +439,16 @@ export async function connectionsTab(onModelsChange, scope = "admin") {
     }),
   }, icon("refresh"), "Refresh all");
   const add = closed ? null
-    : h("button", { type: "button", class: "button", onclick: () => show(null) }, icon("plus"), "Add a connection");
+    : h("button", { type: "button", class: "button", onclick: () => edit(null) }, icon("plus"), "Add connection");
 
   await show(chosen);
-  const side = [actions(add, refresh), band.el, list];
-  return own
-    ? h("div", { class: "connections-tab" },
-      h("section", { class: "card settings-section connections-side" }, h("h2", {}, "Personal model servers"),
-        h("p", { class: "hint" }, closed
-          ? "Your administrator has turned off adding servers of your own. The ones you have still work."
-          : "Servers of your own, which only you see and use. Their models join the household's in your list."),
-        ...side),
-      editorSlot, modelsSlot)
-    : h("div", { class: "connections-tab" }, h("div", { class: "connections-side" }, ...side), editorSlot, modelsSlot);
+  return h("div", { class: "connections-tab" },
+    h("section", { class: "card settings-section connections-card" },
+      h("h2", {}, own ? "Personal Connections" : "Connections"),
+      own ? h("p", { class: "hint" }, closed
+        ? "Your administrator has turned off adding servers of your own. The ones you have still work."
+        : "Servers of your own, which only you see and use. Their models join the household's in your list.") : null,
+      h("div", { class: "connections-bar" }, refresh, add),
+      band.el, list),
+    modelsSlot);
 }

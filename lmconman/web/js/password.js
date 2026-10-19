@@ -3,7 +3,7 @@
 // counted as the backend's passwords.py counts them, as far as JavaScript's
 // Unicode properties match Python's; the backend still decides.
 
-export const RULES = ["length", "spaces", "uppercase", "lowercase", "digits", "symbols"];
+export const RULES = ["length", "uppercase", "lowercase", "digits", "symbols"];
 
 // PASSWORD as the backend checks it: in NFC, with whitespace at either end
 // removed.
@@ -17,7 +17,6 @@ export function checklist(password, thresholds) {
   const count = (pattern) => characters.filter((c) => pattern.test(c)).length;
   return {
     length: characters.length >= thresholds.length,
-    spaces: !characters.some((c) => /\s/u.test(c)),
     uppercase: count(/\p{Uppercase}/u) >= thresholds.uppercase,
     lowercase: count(/\p{Lowercase}/u) >= thresholds.lowercase,
     digits: count(/\p{Nd}/u) >= thresholds.digits,
@@ -30,7 +29,6 @@ export function ruleLabels(thresholds) {
   const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return {
     length: `At least ${some(thresholds.length, "character", "characters")}`,
-    spaces: "No spaces",
     uppercase: some(thresholds.uppercase, "uppercase letter", "uppercase letters"),
     lowercase: some(thresholds.lowercase, "lowercase letter", "lowercase letters"),
     digits: some(thresholds.digits, "digit", "digits"),

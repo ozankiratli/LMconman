@@ -34,7 +34,7 @@ A reference such as R-001 names the entry in `dev/READING-LOG.md` that records w
 
 ## Fonts
 
-- **Source Serif Pro**, by Adobe, [github.com/adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif), SIL Open Font License 1.1, with "Source" as a Reserved Font Name: the title's font, carried unmodified in `lmconman/web/vendor/source-serif-pro/` with the license. R-026.
+- **Source Serif Pro**, by Adobe, [github.com/adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif), SIL Open Font License 1.1, with "Source" as a Reserved Font Name: the title's font, carried unmodified in `lmconman/web/vendor/source-serif-pro/` with the license. R-026. Its Bold Italic letters, drawn as outlines, are also the favicon's `lmconman/web/favicon.svg`, and the images made from it.
 
 ## Nextcloud
 

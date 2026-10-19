@@ -1,12 +1,13 @@
-// Administration, for an admin: two tabs, Users and Connections, at
-// #/admin/users and #/admin/connections, the one shown drawn pressed. Users
-// holds the sign-up switch, creating an account with a first password, and the
-// accounts, each with its role, ways in and status, and what the admin may do
-// with it: make it an admin, reset its password, deactivate or reactivate it,
-// and delete it. One's own account, and another admin's beyond its password,
-// are left to their owner. Connections holds the household's connections and,
-// under them, members' own servers. ON_MODELS_CHANGE is called after a change
-// that may change the models anyone can use.
+// Administration, for an admin: two tabs, Connections and Users, at
+// #/admin/connections and #/admin/users, the one shown drawn pressed.
+// Connections holds the household's connections and, under them, members' own
+// servers. Users holds the sign-up switch, with Add user, which opens creating
+// an account with a first password in a dialog, and the accounts, each with
+// its role, ways in and status, and what
+// the admin may do with it: make it an admin, reset its password, deactivate
+// or reactivate it, and delete it. One's own account, and another admin's
+// beyond its password, are left to their owner. ON_MODELS_CHANGE is called
+// after a change that may change the models anyone can use.
 
 import { api } from "../api.js";
 import { accountStatus, waysIn } from "../describe.js";
@@ -17,11 +18,8 @@ import {
 } from "../ui.js";
 import { connectionsTab } from "./connections.js";
 
-function actions(...children) {
-  return h("div", { class: "section-actions" }, ...children);
-}
-
-function signUp(settings) {
+// The sign-up switch, and Add user, which calls ADD.
+function signUp(settings, add) {
   const band = bandSlot();
   const note = noteSlot();
   const open = settings.find((setting) => setting.key === "allow_auto_signup");
@@ -36,12 +34,16 @@ function signUp(settings) {
       band.show(refusal(error.key));
     }
   });
-  return section("Sign-up", toggle.el, band.el, note.el);
+  return h("section", { class: "card settings-section" },
+    h("div", { class: "section-head" }, h("h2", {}, "Sign-up"),
+      h("button", { type: "button", class: "button", onclick: add }, icon("user-plus"), "Add user")),
+    toggle.el, band.el, note.el);
 }
 
-function create(app, reload) {
+// Creating an account with a first password, in a dialog, which closes once
+// the account is created, ACCOUNTS has said so and read its list again.
+async function create(app, accounts) {
   const band = bandSlot();
-  const note = noteSlot();
   const username = field("Username", { autocomplete: "off", spellcheck: "false", autocapitalize: "none", maxlength: "50" },
     "Lowercase letters, digits, - and _.");
   username.input.addEventListener("input", () => {
@@ -50,31 +52,37 @@ function create(app, reload) {
   const display = field("Display name", { maxlength: "100" }, "The username, when left empty.");
   const first = passwordField("First password", "new-password");
   const rules = passwordChecklist(first.input, app.options.password_rules);
-  const go = h("button", {
-    type: "button", class: "button button-main",
-    onclick: () => busy(go, async () => {
-      band.clear();
-      if (!rules.allMet()) return band.show(refusal("password_weak"));
-      try {
-        await api("POST", "admin/accounts", {
-          username: username.input.value, password: first.input.value, display_name: display.input.value.trim() || null,
-        });
-        note.show(`Created ${username.input.value}, who chooses a password of their own at the first sign-in.`);
-        for (const each of [username, display, first]) each.input.value = "";
-        first.input.dispatchEvent(new Event("input"));
-        await reload();
-      } catch (error) {
-        band.show(refusal(error.key));
-      }
-      return null;
-    }),
-  }, icon("user-plus"), "Create account");
-  return section("Create an account",
-    h("p", { class: "hint" }, "The account changes its first password at its first sign-in."),
-    username.el, display.el, first.el, rules.el, band.el, actions(go, note.el));
+  let go = null;
+  await dialog({
+    title: "Create an account", icon: "user-plus", focus: username.input,
+    content: [h("p", { class: "hint" }, "The account changes its first password at its first sign-in."),
+      username.el, display.el, first.el, rules.el, band.el],
+    actions: [{
+      label: "Create account", kind: "main", bind: (button) => { go = button; },
+      press: () => busy(go, async () => {
+        band.clear();
+        if (!rules.allMet()) {
+          band.show(refusal("password_weak"));
+          return undefined;
+        }
+        try {
+          await api("POST", "admin/accounts", {
+            username: username.input.value, password: first.input.value, display_name: display.input.value.trim() || null,
+          });
+          await accounts.reload();
+          accounts.note.show(`Created ${username.input.value}, who chooses a password of their own at the first sign-in.`);
+          return true;
+        } catch (error) {
+          band.show(refusal(error.key));
+          return undefined;
+        }
+      }),
+    }],
+  });
 }
 
-// The accounts' section, listing FIRST until reload() reads the list again.
+// The accounts' section, listing FIRST until reload() reads the list again,
+// and its note.
 function accounts(app, first) {
   const band = bandSlot();
   const note = noteSlot();
@@ -159,13 +167,13 @@ function accounts(app, first) {
       ]));
   }
   list.replaceChildren(...first.map(row));
-  return { el: section("Accounts", band.el, note.el, list), reload };
+  return { el: section("Accounts", band.el, note.el, list), reload, note };
 }
 
 async function usersTab(app) {
   const [settings, list] = await Promise.all([api("GET", "admin/settings"), api("GET", "admin/accounts")]);
   const listed = accounts(app, list);
-  return h("div", { class: "settings-stack" }, signUp(settings), create(app, listed.reload), listed.el);
+  return h("div", { class: "settings-stack" }, signUp(settings, () => create(app, listed)), listed.el);
 }
 
 // Members' own model servers: the switch that lets members add them, and each
@@ -225,7 +233,7 @@ export async function adminPanel(app, tab, onModelsChange) {
     class: "button tab", href: `#/admin/${name}`, "aria-current": tab === name ? "page" : null,
   }, icon(iconName), label);
   return h("div", { class: "settings" }, h("div", { class: "settings-inner settings-wide" },
-    h("nav", { class: "tabs", "aria-label": "Administration" }, link("users", "Users", "users"),
-      link("connections", "Connections", "server")),
+    h("nav", { class: "tabs", "aria-label": "Administration" }, link("connections", "Connections", "server"),
+      link("users", "Users", "users")),
     ...(tab === "users" ? [await usersTab(app)] : [await connectionsTab(onModelsChange), await memberServers()])));
 }

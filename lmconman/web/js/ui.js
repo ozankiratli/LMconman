@@ -39,12 +39,19 @@ export function field(label, attributes, hint) {
   };
 }
 
-// A password field, with a button that shows or hides what is typed.
+// A password field, with a button that shows or hides what is typed. Spaces,
+// and any other whitespace, are taken out as they are typed or pasted.
 export function passwordField(label, autocomplete) {
   const id = `field-${++fields}`;
   const input = h("input", {
     id, class: "input", type: "password", autocomplete, required: true, spellcheck: "false",
     autocapitalize: "none",
+  });
+  input.addEventListener("input", () => {
+    if (!/\s/u.test(input.value)) return;
+    const caret = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\s/gu, "").length;
+    input.value = input.value.replace(/\s/gu, "");
+    input.setSelectionRange(caret, caret);
   });
   const toggle = h("button", {
     type: "button", class: "button button-icon", "aria-label": "Show password", "aria-pressed": "false",

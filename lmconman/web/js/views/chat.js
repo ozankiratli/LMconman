@@ -1,16 +1,18 @@
 // The chat: the conversations by day in the sidebar, with new, rename, export
 // and delete, Transcribe under New chat, and at its foot Administration for an
 // admin, and one's own name, which opens profile settings; the top bar, with the model picker,
-// the context meter, the light and dark button and the conversation's
-// settings; the open conversation; and the composer, with images to attach
+// the context meter, the high contrast and the light and dark buttons and the
+// conversation's settings, whose dialog holds those two buttons in their place
+// on a phone; the open conversation; and the composer, with images to attach
 // while the model may be sent them, the microphone while a model is known to
 // transcribe, and Send, which becomes Stop while a reply streams. A reply goes
 // on when the page opens something else, the list marking its conversation,
 // and opening it again shows the reply as it comes. #/chat is a
 // new conversation, made when its first message is sent; #/chat/ID opens one;
 // #/transcribe, #/profile and #/admin show their screens beside the list. On a
-// phone the sidebar is a drawer the top bar opens. With no model to talk to,
-// the conversation says how to get one.
+// phone the sidebar covers the screen when the top bar opens it, under the logo
+// and a Close that app.css shows only there. With no model to talk to, the
+// conversation says how to get one.
 
 import { ApiError, api, stream } from "../api.js";
 import { byDay } from "../days.js";
@@ -19,7 +21,7 @@ import { readsImages, speechModels } from "../media.js";
 import { failure, refusal } from "../messages.js";
 import { meterParts } from "../meter.js";
 import { conversationOf, panelOf } from "../routes.js";
-import { applyTheme, flipped, isDark } from "../theme.js";
+import { applyTheme, contrasted, flipped, isDark } from "../theme.js";
 import { bandSlot, brand, confirmDialog } from "../ui.js";
 import { adminPanel } from "./admin.js";
 import { attachments } from "./attachments.js";
@@ -81,27 +83,42 @@ export async function chat(app, allModels) {
     shell.dataset.drawer = open ? "open" : "closed";
     menu.setAttribute("aria-expanded", String(open));
   };
+  // Opening the list moves the focus to the open conversation, or to New chat.
   const menu = h("button", {
     type: "button", class: "button button-icon menu", "aria-label": "Conversations", "aria-expanded": "false",
-    "aria-controls": "sidebar", onclick: () => setDrawer(shell.dataset.drawer !== "open"),
+    "aria-controls": "sidebar",
+    onclick: () => {
+      const open = shell.dataset.drawer !== "open";
+      setDrawer(open);
+      if (open) (list.querySelector(".entry.open .entry-link") || newChat).focus();
+    },
   }, icon("menu-2"));
 
   const list = h("nav", { class: "sidebar-list", "aria-label": "Conversations" });
-  const transcribeLink = h("a", { class: "button button-quiet side-link", href: "#/transcribe", onclick: () => setDrawer(false) },
+  const newChat = h("a", {
+    class: "button new-chat", href: "#/chat",
+    onclick: (event) => {
+      setDrawer(false);
+      if (state.opened === null && conversationOf(location.hash) === null && !panelOf(location.hash)) {
+        event.preventDefault();
+        input.focus();
+      }
+    },
+  }, icon("plus"), "New chat");
+  const transcribeLink = h("a", { class: "button transcribe-link", href: "#/transcribe", onclick: () => setDrawer(false) },
     icon("wave-sine"), "Transcribe");
   const foot = h("div", { class: "sidebar-foot" });
   const sidebar = h("aside", { id: "sidebar", class: "sidebar" },
-    h("a", { class: "sidebar-brand", href: "#/chat", title: "Home", onclick: () => setDrawer(false) }, brand()),
-    h("a", {
-      class: "button new-chat", href: "#/chat",
-      onclick: (event) => {
-        setDrawer(false);
-        if (state.opened === null && conversationOf(location.hash) === null && !panelOf(location.hash)) {
-          event.preventDefault();
-          input.focus();
-        }
-      },
-    }, icon("plus"), "New chat"),
+    h("div", { class: "sidebar-head" },
+      h("a", { class: "sidebar-brand", href: "#/chat", title: "Home", onclick: () => setDrawer(false) }, brand()),
+      h("button", {
+        type: "button", class: "button button-icon button-quiet sidebar-close", "aria-label": "Close",
+        onclick: () => {
+          setDrawer(false);
+          menu.focus();
+        },
+      }, icon("x"))),
+    newChat,
     transcribeLink,
     list,
     foot);
@@ -287,9 +304,12 @@ export async function chat(app, allModels) {
 
   async function openSettings() {
     const current = state.conversation || state.settings;
+    dialogThemes = themeButtons();
     const chosen = await settingsDialog({
       systemPrompt: current.system_prompt, outputLimit: current.output_limit, context: currentModel()?.context,
+      themes: dialogThemes,
     });
+    dialogThemes = null;
     if (!chosen) return;
     if (!state.conversation) {
       state.settings = chosen;
@@ -722,30 +742,48 @@ export async function chat(app, allModels) {
 
   // The screens beside the list ---------------------------------------------------------
 
-  // The light and dark button: a sun in a dark theme and a moon in a light one.
-  // It switches the account's theme, keeping high contrast.
+  // The theme buttons: high contrast, pressed while it is on, which turns it
+  // on and off, keeping light or dark; and light and dark, a sun in a dark
+  // theme and a moon in a light one, which switches between them, keeping
+  // high contrast. Each stores the account's theme.
   const deviceDark = window.matchMedia("(prefers-color-scheme: dark)");
-  function themeButton() {
+  function themeButtons() {
+    const store = async (next) => {
+      applyTheme(next);
+      try {
+        changed(await api("PUT", "me/theme", { theme: next }));
+      } catch (error) {
+        failed(error);
+      }
+    };
     const dark = isDark(app.me.theme, deviceDark.matches);
+    const high = app.me.theme.endsWith("-hc");
     const label = dark ? "Switch to the light theme" : "Switch to the dark theme";
-    return h("button", {
-      type: "button", class: "button button-icon theme-toggle", "aria-label": label, title: label,
-      onclick: async () => {
-        const next = flipped(app.me.theme, deviceDark.matches);
-        applyTheme(next);
-        try {
-          changed(await api("PUT", "me/theme", { theme: next }));
-          if (state.panel === "profile") await showPanel({ name: "profile" });
-        } catch (error) {
-          failed(error);
-        }
-      },
-    }, icon(dark ? "sun" : "moon"));
+    return h("span", { class: "theme-buttons" },
+      h("button", {
+        type: "button", class: "button button-icon contrast-toggle", "aria-label": "High contrast",
+        "aria-pressed": String(high), title: high ? "Turn high contrast off" : "Turn high contrast on",
+        onclick: () => store(contrasted(app.me.theme, deviceDark.matches)),
+      }, h("span", { class: "contrast-glyph", "aria-hidden": "true" })),
+      h("button", {
+        type: "button", class: "button button-icon theme-toggle", "aria-label": label, title: label,
+        onclick: () => store(flipped(app.me.theme, deviceDark.matches)),
+      }, icon(dark ? "sun" : "moon")));
   }
 
-  let chatToggle = themeButton();
-  let panelToggle = null;
-  const topbar = h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, chatToggle, settingsButton);
+  // The theme buttons in the chat's top bar, in a screen's, and in the
+  // conversation's settings while their dialog is open.
+  let chatThemes = themeButtons();
+  let panelThemes = null;
+  let dialogThemes = null;
+
+  // Puts fresh theme buttons in the place of OLD, and returns them.
+  function redrawn(old) {
+    const fresh = themeButtons();
+    old.replaceWith(fresh);
+    return fresh;
+  }
+  const topbar = h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, chatThemes, settingsButton);
   const composer = h("footer", { class: "composer" }, band.el, editBar, mic.status, images.el,
     h("div", { class: "composer-row" }, imageButton, mic.button, imageInput, input, send));
   const main = h("main", { class: "main" });
@@ -757,14 +795,9 @@ export async function chat(app, allModels) {
     app.me = me;
     applyTheme(me.theme);
     drawLinks(state.panel);
-    const fresh = themeButton();
-    chatToggle.replaceWith(fresh);
-    chatToggle = fresh;
-    if (panelToggle) {
-      const again = themeButton();
-      panelToggle.replaceWith(again);
-      panelToggle = again;
-    }
+    chatThemes = redrawn(chatThemes);
+    if (panelThemes) panelThemes = redrawn(panelThemes);
+    if (dialogThemes) dialogThemes = redrawn(dialogThemes);
     if (before.role !== me.role && state.panel === "profile") showPanel({ name: "profile" });
   }
 
@@ -806,9 +839,9 @@ export async function chat(app, allModels) {
       body = h("div", { class: "settings" }, h("div", { class: "settings-inner" }, trouble.el));
     }
     if (state.panel !== panel.name) return;
-    panelToggle = themeButton();
+    panelThemes = themeButtons();
     main.replaceChildren(h("header", { class: "topbar topbar-panel" }, menu, h("h1", { class: "topbar-title" }, TITLES[panel.name]),
-      h("span", { class: "topbar-space" }), panelToggle), body, status);
+      h("span", { class: "topbar-space" }), panelThemes), body, status);
   }
 
   // Opens a new conversation with TEXT, a transcript, in its composer.
@@ -839,7 +872,7 @@ export async function chat(app, allModels) {
     await open(conversationOf(hash));
   }
 
-  shell.append(sidebar, h("div", { class: "scrim", onclick: () => setDrawer(false) }), main);
+  shell.append(sidebar, main);
   shell.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && shell.dataset.drawer === "open") {
       setDrawer(false);
