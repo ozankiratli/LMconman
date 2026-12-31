@@ -11,7 +11,8 @@ export function matches(text, query) {
 }
 
 // At most about LENGTH characters of TEXT on one line, as [before, hit, after]:
-// HIT is the first word of QUERY found in it, with some of the text before it;
+// HIT is the first word of QUERY found in it, with some of the text before it, from
+// the start of a word;
 // or "" when there is none, and the text is shown from its start.
 export function excerpt(text, query, length = 140) {
   const line = text.replace(/\s+/g, " ").trim();
@@ -20,7 +21,9 @@ export function excerpt(text, query, length = 140) {
     .sort((a, b) => a.at - b.at)[0];
   const cut = (from) => `${from > 0 ? "..." : ""}${line.slice(from, from + length)}${from + length < line.length ? "..." : ""}`;
   if (!found) return [cut(0), "", ""];
-  const from = found.at + found.size <= length ? 0 : Math.max(0, found.at - Math.floor(length / 3));
+  let from = found.at + found.size <= length ? 0 : Math.max(0, found.at - Math.floor(length / 3));
+  const space = line.indexOf(" ", from);
+  if (from > 0 && space !== -1 && space < found.at) from = space + 1;
   const shown = cut(from);
   const at = found.at - from + (from > 0 ? 3 : 0);
   return [shown.slice(0, at), shown.slice(at, at + found.size), shown.slice(at + found.size)];

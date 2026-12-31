@@ -25,9 +25,14 @@ test("an excerpt shows the first word found, in the text's own case", () => {
   assert.deepEqual(excerpt("The old Harbor", "harbor"), ["The old ", "Harbor", ""]);
   const [before, hit, after] = excerpt(`${"x ".repeat(200)}Lighthouse ${"y ".repeat(200)}`, "lighthouse", 60);
   assert.equal(hit, "Lighthouse");
-  assert.ok(before.startsWith("...x") || before.startsWith("... x"), before);
+  assert.ok(before.startsWith("...x"), before);
   assert.ok(after.endsWith("..."), after);
   assert.ok((before + hit + after).length <= 66);
+});
+
+test("an excerpt starts at a word", () => {
+  assert.equal(excerpt(`${"sparrow ".repeat(30)}kestrel`, "kestrel", 60)[0], "...sparrow sparrow ");
+  assert.equal(excerpt(`${"s".repeat(300)}kestrel`, "kestrel", 60)[0], `...${"s".repeat(20)}`);
 });
 
 test("messages are paired, each question with its reply, and the last may have none", () => {

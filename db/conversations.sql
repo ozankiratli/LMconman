@@ -419,6 +419,63 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION delete_conversation_and_files(bytea, bigint) TO :"app_user";
 
+-- What P_QUERY finds in one's own conversations: those whose title, or one of
+-- whose messages, in any version, holds every one of its words, in any order
+-- and case; at most P_LIMIT, the most recently changed first. Each has a row
+-- for each of up to three of its messages found, those on the path it shows
+-- first, then the newest, OTHER true for one that is not on that path, and
+-- TOTAL how many were found in it; or one row without a message when only its
+-- title was. A query of no words finds nothing.
+CREATE FUNCTION search_conversations(p_token_hash bytea, p_query text, p_limit integer)
+RETURNS TABLE (
+  conversation_id bigint, title text, updated_at timestamptz,
+  message_id bigint, role text, content text, other boolean, total bigint
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+  v_words text[];
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  v_words := array_remove(regexp_split_to_array(lower(coalesce(p_query, '')), '\s+'), '');
+  IF cardinality(v_words) = 0 THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+    WITH RECURSIVE found AS MATERIALIZED (
+      SELECT m.conversation_id, m.message_id
+      FROM messages m JOIN conversations c ON c.conversation_id = m.conversation_id
+      WHERE c.account_id = v_me.account_id
+        AND NOT EXISTS (SELECT 1 FROM unnest(v_words) w WHERE strpos(lower(m.content), w) = 0)
+    ), chats AS MATERIALIZED (
+      SELECT c.conversation_id, c.title, c.updated_at, c.leaf_id
+      FROM conversations c
+      WHERE c.account_id = v_me.account_id
+        AND (c.conversation_id IN (SELECT f.conversation_id FROM found f)
+             OR NOT EXISTS (SELECT 1 FROM unnest(v_words) w WHERE strpos(lower(c.title), w) = 0))
+      ORDER BY c.updated_at DESC, c.conversation_id DESC
+      LIMIT p_limit
+    ), path AS (
+      SELECT m.message_id, m.parent_id FROM chats c JOIN messages m ON m.message_id = c.leaf_id
+      UNION ALL
+      SELECT m.message_id, m.parent_id FROM messages m JOIN path p ON m.message_id = p.parent_id
+    ), ranked AS (
+      SELECT f.conversation_id, f.message_id, p.message_id IS NULL AS other,
+             count(*) OVER (PARTITION BY f.conversation_id) AS total,
+             row_number() OVER (PARTITION BY f.conversation_id
+                                ORDER BY p.message_id IS NULL, f.message_id DESC) AS place
+      FROM found f JOIN chats c ON c.conversation_id = f.conversation_id
+      LEFT JOIN path p ON p.message_id = f.message_id
+    )
+    SELECT c.conversation_id, c.title, c.updated_at, r.message_id, m.role, m.content, r.other, coalesce(r.total, 0)
+    FROM chats c
+    LEFT JOIN ranked r ON r.conversation_id = c.conversation_id AND r.place <= 3
+    LEFT JOIN messages m ON m.message_id = r.message_id
+    ORDER BY c.updated_at DESC, c.conversation_id DESC, r.place;
+END
+$$;
+GRANT EXECUTE ON FUNCTION search_conversations(bytea, text, integer) TO :"app_user";
+
 
 -- Messages ------------------------------------------------------------------
 

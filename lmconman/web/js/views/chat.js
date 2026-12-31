@@ -27,6 +27,7 @@ import { bandSlot, brand, confirmDialog } from "../ui.js";
 import { adminPanel } from "./admin.js";
 import { attachments } from "./attachments.js";
 import { chooseChats, chooseMessages, exportDialog } from "./exports.js";
+import { finder, reveal, searchGlyph } from "./finder.js";
 import { microphone } from "./microphone.js";
 import { modelPicker } from "./picker.js";
 import { profilePanel } from "./profile.js";
@@ -110,6 +111,14 @@ export async function chat(app, allModels) {
   }, icon("plus"), "New chat");
   const transcribeLink = h("a", { class: "button transcribe-link", href: "#/transcribe", onclick: () => setDrawer(false) },
     icon("wave-sine"), "Transcribe");
+  // Shown where the top bar has no room for the search, as on a phone.
+  const searchButton = h("button", {
+    type: "button", class: "button search-link",
+    onclick: () => {
+      setDrawer(false);
+      search.open();
+    },
+  }, searchGlyph(), "Search");
   const filesLink = h("a", { class: "button files-link", href: "#/profile/files", onclick: () => setDrawer(false) },
     icon("photo"), "Files");
   const foot = h("div", { class: "sidebar-foot" });
@@ -125,6 +134,7 @@ export async function chat(app, allModels) {
       }, icon("x"))),
     newChat,
     transcribeLink,
+    searchButton,
     list,
     filesLink,
     foot);
@@ -857,7 +867,39 @@ export async function chat(app, allModels) {
     old.replaceWith(fresh);
     return fresh;
   }
-  const topbar = h("header", { class: "topbar" }, menu, picker.el, h("span", { class: "topbar-space" }), meter, chatThemes, settingsButton);
+  const topbar = h("header", { class: "topbar" }, h("div", { class: "topbar-side" }, menu, picker.el),
+    h("div", { class: "topbar-side topbar-end" }, meter, chatThemes, settingsButton));
+
+  // The search in the top bar shown, and what was picked in it: the chat's id,
+  // the message's, and the words searched, kept in app through a chat drawn
+  // again.
+  const search = finder((id, message, query) => {
+    app.found = { id, message, query };
+    if (location.hash === `#/chat/${id}`) reach();
+    else location.hash = `#/chat/${id}`;
+  });
+
+  // Shows the message picked in the search once its chat is open, choosing the
+  // version that holds it when the chat shows another.
+  async function reach() {
+    const { id, message, query } = app.found || {};
+    app.found = null;
+    if (!message || state.conversation?.conversation_id !== id) return;
+    if (state.choosing) await state.choosing.catch(() => {});
+    if (!state.path.some((each) => each.message_id === message)) {
+      if (state.reply || state.editing) {
+        band.show("That message is in another version of this chat. Look for it again once the reply is finished, or the editing stopped.");
+        return;
+      }
+      await chooseVersion(message, -1);
+    }
+    requestAnimationFrame(() => {
+      const shown = conversation.querySelector(`.message[data-message="${message}"]`);
+      if (!shown) return;
+      reveal(shown, query);
+      stick = false;
+    });
+  }
   const composer = h("footer", { class: "composer" }, band.el, editBar, mic.status, images.el,
     h("div", { class: "composer-row" }, imageButton, mic.button, imageInput, input, send));
   const main = h("main", { class: "main" });
@@ -880,7 +922,8 @@ export async function chat(app, allModels) {
     state.tab = null;
     drawLinks(null, null);
     if (main.firstChild === topbar) return;
-    topbar.prepend(menu);
+    topbar.firstChild.prepend(menu);
+    topbar.firstChild.after(search.el);
     main.replaceChildren(topbar, conversation, composer, status);
   }
 
@@ -916,8 +959,9 @@ export async function chat(app, allModels) {
     }
     if (state.panel !== panel.name) return;
     panelThemes = themeButtons();
-    main.replaceChildren(h("header", { class: "topbar topbar-panel" }, menu, h("h1", { class: "topbar-title" }, TITLES[panel.name]),
-      h("span", { class: "topbar-space" }), panelThemes), body, status);
+    main.replaceChildren(h("header", { class: "topbar topbar-panel" },
+      h("div", { class: "topbar-side" }, menu, h("h1", { class: "topbar-title" }, TITLES[panel.name])), search.el,
+      h("div", { class: "topbar-side topbar-end" }, panelThemes)), body, status);
   }
 
   // Opens a new conversation with TEXT, a transcript, in its composer.
@@ -946,6 +990,7 @@ export async function chat(app, allModels) {
     }
     showChat();
     await open(conversationOf(hash));
+    reach();
   }
 
   shell.append(sidebar, main);

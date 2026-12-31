@@ -530,6 +530,24 @@ def long_chat(client: httpx.Client, model_id: int) -> int:
     return made
 
 
+def searched_chats(client: httpx.Client, model_id: int) -> tuple[int, int]:
+    """Two conversations of CLIENT's to search: Birds, whose first message
+    speaks of a kestrel far down and was then edited to speak of a heron; and
+    Kestrel notes, changed last, which speaks of one too; their ids."""
+    first = conversation(client, model_id, "Things seen this week:\n" + "a sparrow\n" * 80 + "and a kestrel over the barn\n"
+                         + "a sparrow\n" * 40)
+    client.post(f"/api/conversations/{first}/messages", json={"content": "And a heron?"}).raise_for_status()
+    client.put(f"/api/conversations/{first}/title", json={"title": "Birds"}).raise_for_status()
+    second = conversation(client, model_id, "Was that a kestrel by the lagoon?")
+    client.put(f"/api/conversations/{second}/title", json={"title": "Kestrel notes"}).raise_for_status()
+    return first, second
+
+
+def band_text(page: "Page") -> str:
+    """What the band over the composer says."""
+    return page.evaluate('document.querySelector(".composer .band").textContent')
+
+
 def media(out: Path) -> dict:
     """The files the screens and the flows choose, written into OUT/files: two
     images and a recording."""
@@ -591,7 +609,7 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     """The chat's screens, each a PNG at NAME(screen): a conversation, with a
     row of the list pointed at on a desktop, with its reasoning unfolded, and
     with its last message being edited, and the list as a drawer on a phone; the model picker open; the settings; deleting;
-    exporting, and choosing messages and chats to export; a failed reply; a new conversation; a reply waiting for its first word, and
+    exporting, and choosing messages and chats to export; a failed reply; a new conversation; the search, and a message picked in it; a reply waiting for its first word, and
     halfway; a reply going on while a new conversation is open, its conversation marked in the list;
     a reply waiting in a server's line; a message with an image, deleting its conversation, and a message whose image was deleted; two images being attached; the
     microphone recording; and Transcribe, before and after, with FILES."""
@@ -649,6 +667,19 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     page.shot(name("chat-failed"))
     page.open("#/chat")
     page.shot(name("chat-new"))
+    birds = searched_chats(alex, ids["models"][QWEN])
+    page.open(f"#/chat/{birds[1]}")
+    if mobile:
+        page.evaluate('document.querySelector(".menu").click()')
+        page.evaluate('document.querySelector(".search-link").click()')
+    page.evaluate('{ const i = document.querySelector(".finder input"); i.focus(); i.value = "kestrel"; i.dispatchEvent(new Event("input")); }')
+    page.wait_for('document.querySelector(".finder-hit") !== null')
+    page.shot(name("chat-search"))
+    page.evaluate('[...document.querySelectorAll(".finder-hit")].pop().click()')
+    page.wait_for('document.querySelector(".message.found") !== null')
+    page.shot(name("chat-search-found"))
+    for bird in birds:
+        alex.delete(f"/api/conversations/{bird}").raise_for_status()
     for model, screen, shown in (("slow-starter-1b", "chat-writing", ".live .writing"),
                                  ("drafter-4b", "chat-streaming", ".live .md")):
         servers.release.clear()
@@ -1838,6 +1869,100 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     page.open(f"#/chat/{opened}")
     page.wait_for('document.querySelector(".entry.open") !== null')
     yield "Choose chats, in a chat's export, lists every chat, that one ticked, searches their titles, and downloads those ticked in one file"
+
+    first, second = searched_chats(alex, model)
+    finding = ('(() => { const f = document.querySelector(".finder"); return {'
+               ' chats: [...f.querySelectorAll(".finder-title strong")].map((t) => t.textContent),'
+               ' hits: [...f.querySelectorAll(".finder-hit:not(.finder-title)")].map((b) => [b.querySelector(".finder-who").firstChild.textContent,'
+               ' b.querySelector(".chip")?.textContent || null, b.querySelector("mark")?.textContent]),'
+               ' count: f.querySelector("[role=status]").textContent, shown: !f.querySelector(".finder-panel").hidden }; })()')
+
+    def look_for(text: str) -> dict:
+        page.evaluate('document.querySelector(".finder [role=status]").textContent = "";'
+                      f' {{ const i = document.querySelector(".finder input"); i.focus(); i.value = {json.dumps(text)};'
+                      ' i.dispatchEvent(new Event("input")); }')
+        page.wait_for('document.querySelector(".finder [role=status]").textContent !== ""')
+        return page.evaluate(finding)
+
+    def key(name_: str) -> None:
+        page.evaluate(f'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {{ key: "{name_}", bubbles: true, cancelable: true }}))')
+
+    reached = ('(() => { const m = document.querySelector(".message.found"); if (!m) return null;'
+               ' const s = document.querySelector(".conversation").getBoundingClientRect();'
+               ' const r = [...CSS.highlights.get("found")][0].getBoundingClientRect();'
+               ' return [Number(m.dataset.message), r.top >= s.top && r.bottom <= s.bottom, document.activeElement === m]; })()')
+    page.open("#/chat")
+    middle = page.evaluate('(() => { const f = document.querySelector(".finder").getBoundingClientRect(),'
+                           ' b = document.querySelector(".topbar").getBoundingClientRect();'
+                           ' return Math.abs((f.left + f.right) / 2 - (b.left + b.right) / 2); })()')
+    assert middle < 2, middle
+    found = look_for("KESTREL")
+    assert found == {"chats": ["Kestrel notes", "Birds"], "count": "2 chats", "shown": True,
+                     "hits": [["You", None, "kestrel"], ["You", "another version", "kestrel"]]}, found
+    old = [m for m in alex.get(f"/api/conversations/{first}/messages").json()]
+    assert "kestrel" not in old[0]["content"], old
+    page.evaluate('[...document.querySelectorAll(".finder-hit")].pop().click()')
+    page.wait_for(f'location.hash === "#/chat/{first}" && {reached} !== null')
+    shown = alex.get(f"/api/conversations/{first}/messages").json()
+    assert "kestrel" in shown[0]["content"] and page.evaluate(reached) == [shown[0]["message_id"], True, True], page.evaluate(reached)
+    assert page.evaluate(finding)["shown"] is False
+    assert look_for("kestrel")["hits"][-1][1] is None
+    yield ("the search in the middle of the top bar finds chats by their messages, in any version, and their titles, marking one"
+           " in another version; picking it opens the chat in that version, at the word")
+
+    page.evaluate('[...document.querySelectorAll(".person button")].find((b) => b.textContent === "Edit").click()')
+    look_for("heron")
+    page.evaluate('[...document.querySelectorAll(".finder-hit")].pop().click()')
+    page.wait_for('document.querySelector(".composer .band") !== null')
+    assert "another version" in band_text(page)
+    page.evaluate('document.querySelector("[aria-label=\'Stop editing\']").click()')
+    page.open("#/profile/files")
+    found = look_for("Lagoon")
+    assert found["hits"] == [["You", None, "lagoon"]], found
+    key("ArrowDown")
+    key("ArrowDown")
+    assert page.evaluate('document.activeElement.textContent').startswith("You"), page.evaluate('document.activeElement.textContent')
+    key("Escape")
+    assert page.evaluate('[document.activeElement.type, document.querySelector(".finder-panel").hidden]') == ["search", True]
+    found = look_for("lagoon")
+    key("Enter")
+    page.wait_for(f'location.hash === "#/chat/{second}" && document.querySelector(".message") !== null')
+    found = look_for("no such words anywhere")
+    assert (found["chats"], found["count"]) == ([], "Nothing matches."), found
+    yield ("a message in another version waits while one is being edited; the search is on the settings' screens too; the arrow"
+           " keys go through what is found, Escape closes it, and Enter opens the first")
+
+    page.size(390, 844, True)
+    page.open("#/chat")
+    assert page.evaluate('document.querySelector(".finder").checkVisibility()') is False
+    page.evaluate('document.querySelector(".menu").click()')
+    page.evaluate('document.querySelector(".search-link").click()')
+    box = page.evaluate('(() => { const r = document.querySelector(".finder").getBoundingClientRect();'
+                        ' return [r.x, r.y, r.width, r.height, document.activeElement.type, document.querySelector(".shell").dataset.drawer]; })()')
+    assert box == [0, 0, 390, 844, "search", "closed"], box
+    assert look_for("kestrel")["chats"] == ["Kestrel notes", "Birds"]
+    page.evaluate('document.querySelector(".finder-close").click()')
+    assert page.evaluate('document.querySelector(".finder").checkVisibility()') is False
+    page.evaluate('document.querySelector(".menu").click()')
+    page.evaluate('document.querySelector(".search-link").click()')
+    look_for("kestrel")
+    page.evaluate('[...document.querySelectorAll(".finder-hit")].pop().click()')
+    page.wait_for(f'location.hash === "#/chat/{first}" && {reached} !== null')
+    assert page.evaluate(f'[{reached}[1], document.querySelector(".finder").checkVisibility()]') == [True, False]
+    for width in (740, 1000, 1001, 1280):
+        page.size(width, 800, False)
+        page.open(f"#/chat/{second}")
+        page.wait_for('!document.querySelector(".meter").hidden')
+        fits = page.evaluate('(() => { const [p, f, e] = [".picker-button", ".finder", ".topbar-end"].map((s) => document.querySelector(s));'
+                             ' const r = (x) => x.getBoundingClientRect(); const inBar = f.checkVisibility();'
+                             ' return [inBar, document.querySelector(".search-link").checkVisibility(), r(p).width >= 150,'
+                             ' r(p).right <= (inBar ? r(f).left : r(e).left), !inBar || r(f).right <= r(e).left, r(e).right <= innerWidth]; })()')
+        assert fits == [width > 1000, width <= 1000, True, True, True, True], (width, fits)
+    for chat in (first, second):
+        alex.delete(f"/api/conversations/{chat}").raise_for_status()
+    page.open(f"#/chat/{opened}")
+    page.wait_for('document.querySelector(".entry.open") !== null')
+    yield "on a phone, Search in the list opens the search over the whole screen, Close closes it, and picking opens the chat at the word; a narrow window has the same, and at every width the model picker keeps its room"
 
     page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
     page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')

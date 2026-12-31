@@ -212,6 +212,25 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.alex.delete(f"/api/conversations/{chat}")).json(), {"deleted": chat})
         self.assertEqual((await self.alex.get("/api/conversations")).json(), [])
 
+    async def test_searching_every_conversation(self):
+        chat = await self.conversation(self.qwen, "Weevils")
+        long = "filler " * 100 + "Zyzzyva" + " filler" * 200
+        await self.send(chat, long)
+        await self.send(chat, "Edited since")
+        titled = await self.conversation(self.qwen, "On the zyzzyva")
+        found = (await self.alex.post("/api/search", json={"query": " ZYZZYVA "})).json()
+        self.assertEqual(([c["conversation_id"] for c in found["chats"]], found["more"]), ([titled, chat], False))
+        self.assertEqual((found["chats"][0]["messages"], found["chats"][1]["total"]), ([], 1))
+        [message] = found["chats"][1]["messages"]
+        self.assertEqual((message["role"], message["other"]), ("user", True))
+        self.assertIn("Zyzzyva", message["content"])
+        self.assertTrue(message["content"].startswith("...") and len(message["content"]) < 900, message)
+        self.assertEqual((await self.sam.post("/api/search", json={"query": "zyzzyva"})).json(), {"chats": [], "more": False})
+        with mock.patch("lmconman.conversations.SEARCH_CHATS", 1):
+            capped = (await self.alex.post("/api/search", json={"query": "zyzzyva"})).json()
+        self.assertEqual((len(capped["chats"]), capped["more"]), (1, True))
+        self.assertRefused(await self.alex.post("/api/search", json={"query": "x" * 201}), 400, "request_invalid")
+
     async def test_deleting_a_conversation_offers_the_files_no_other_uses(self):
         def on_disk() -> int:
             return len(list((storage.account_folder(self.config, self.alex.account_id) / "images").iterdir()))

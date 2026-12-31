@@ -455,3 +455,5 @@ Rows `0001` to `0016` were written on 2026-10-11, after the fact, from `git log`
 | 01C7 | 2026-12-31 | 10:15 EST | 7ccad97 | Agent | adds a *Files* button under the list of conversations, where Z preferred it, opening the Files tab (`the-frontend.md`) | |
 | 01C8 | 2026-12-31 | 10:14 EST | d1e131c | Z | commits the files screen and the button to it (*"Feature: Files are now browsable and removable"*); the version switcher before it was committed as `7ccad97` (*"Feature: early versions of the edited prompts are browsable"*) | |
 | 01C9 | 2026-12-31 | 10:30 EST | d1e131c | Agent | builds choosing messages and chats to export, in searchable lists, as Z decided; finds that the update commands given for `lmcm_db` left new functions open to PUBLIC, and closes it in the next (`the-frontend.md`) | |
+| 01CA | 2026-12-31 | 10:36 EST | a5a1fc6 | Z | commits choosing messages and chats to export (*"Feature: Export multiple prompts in a chat or multiple chats together"*) | |
+| 01CB | 2026-12-31 | 10:46 EST | a5a1fc6 | Agent | builds the search over every chat, in the middle of the top bar, as Z decided; one function added to the schema (`the-frontend.md`) | |

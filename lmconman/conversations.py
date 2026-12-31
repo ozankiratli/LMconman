@@ -39,12 +39,13 @@ from collections.abc import AsyncGenerator, AsyncIterator
 import anyio
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lmconman import files, keys, meter, relay, servers, sessions
 from lmconman.accounts import db
 from lmconman.db import Refused, call, connect
 
+SEARCH_CHATS = 50
 router = APIRouter(prefix="/api")
 
 TITLE_LENGTH = 60
@@ -236,6 +237,10 @@ class NewConversation(BaseModel):
     model_id: int | None = None
 
 
+class Search(BaseModel):
+    query: str = Field(max_length=200)
+
+
 class Title(BaseModel):
     title: str
 
@@ -257,6 +262,33 @@ async def conversations(request: Request, token_hash: bytes = Depends(sessions.c
     replying = request.app.state.replies.ids()
     return [{**row, "replying": row["conversation_id"] in replying}
             for row in await call(conn, "conversations", token_hash)]
+
+
+def around(text: str, words: list[str]) -> str:
+    """The part of TEXT around the first of WORDS, lowercase, found in it."""
+    lower = text.lower()
+    at = min((found for word in words if (found := lower.find(word)) != -1), default=0)
+    start = max(0, at - 200)
+    return ("..." if start else "") + text[start:at + 600]
+
+
+@router.post("/search")
+async def search(body: Search, token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
+    """The conversations of one's own in whose title, or in one of whose
+    messages, in any version, every word of the query is, the most recently
+    changed first: at most SEARCH_CHATS, "more" true when there are others. Each has up to
+    three of those messages, the part of each around the first word, "other"
+    true for one not on the path shown, and their "total" number. The query is
+    in the body, which the server's log of requests leaves out."""
+    words = body.query.lower().split()
+    chats: dict[int, dict] = {}
+    for row in await call(conn, "search_conversations", token_hash, body.query, SEARCH_CHATS + 1):
+        chat = chats.setdefault(row["conversation_id"], {
+            **{key: row[key] for key in ("conversation_id", "title", "updated_at", "total")}, "messages": []})
+        if row["message_id"] is not None:
+            chat["messages"].append({"message_id": row["message_id"], "role": row["role"], "other": row["other"],
+                                     "content": around(row["content"], words)})
+    return {"chats": list(chats.values())[:SEARCH_CHATS], "more": len(chats) > SEARCH_CHATS}
 
 
 @router.post("/conversations")

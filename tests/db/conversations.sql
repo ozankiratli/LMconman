@@ -443,6 +443,43 @@ SELECT pg_temp.ok('an import with no messages, no leaf and no model one may use 
           AND updated_at = created_at AND account_id = :'sam_id'
    FROM conversations WHERE conversation_id = :empty));
 
+-- Searching ------------------------------------------------------------------
+
+SELECT create_conversation(pg_temp.t('alex'), 'Quokka facts', :qwen) AS s1 \gset
+SELECT add_user_message(pg_temp.t('alex'), :s1, NULL, 'Where do zyzzyva weevils live?', NULL) AS s1u1 \gset
+SELECT add_reply(pg_temp.t('alex'), :s1, :s1u1, :qwen, NULL, 'A ZYZZYVA lives 100% in palms_here', 'zyzzyva reasoning', 'complete', NULL, 1, 1) AS s1r1 \gset
+SELECT add_user_message(pg_temp.t('alex'), :s1, NULL, 'Edited, without the word', NULL) AS s1u2 \gset
+SELECT create_conversation(pg_temp.t('alex'), 'Zyzzyva and weevils', :qwen) AS s2 \gset
+UPDATE conversations SET updated_at = now() - interval '1 day' WHERE conversation_id = :s2;
+SELECT create_conversation(pg_temp.t('sam'), 'Zyzzyva too', NULL) AS s3 \gset
+SELECT pg_temp.ok('a search finds messages in any version and titles, of one''s own conversations, the latest first',
+  (SELECT array_agg(array[conversation_id, message_id, total]) FROM search_conversations(pg_temp.t('alex'), 'zyzzyva', 50))
+    = ARRAY[[:s1, :s1r1, 2], [:s1, :s1u1, 2], [:s2, NULL, 0]]::bigint[][]);
+SELECT pg_temp.ok('  saying which are not in the version shown',
+  (SELECT bool_and(other) FROM search_conversations(pg_temp.t('alex'), 'zyzzyva', 50) WHERE message_id IS NOT NULL));
+SELECT choose_version(pg_temp.t('alex'), :s1u1);
+SELECT pg_temp.ok('  and which are, once chosen',
+  (SELECT bool_and(NOT other) FROM search_conversations(pg_temp.t('alex'), 'zyzzyva', 50) WHERE message_id IS NOT NULL));
+SELECT pg_temp.ok('  every word is needed, in any order and case, in the one text',
+  (SELECT array_agg(coalesce(message_id, 0)) FROM search_conversations(pg_temp.t('alex'), '  WEEVILS   zyzzyva ', 50))
+    = ARRAY[:s1u1, 0]::bigint[]);
+SELECT pg_temp.ok('  a % and a _ are themselves',
+  (SELECT count(*) FROM search_conversations(pg_temp.t('alex'), '100% palms_', 50)) = 1
+  AND NOT EXISTS (SELECT 1 FROM search_conversations(pg_temp.t('alex'), 'zyz%va', 50)));
+SELECT pg_temp.ok('  a model''s reasoning is not searched, and no words find nothing',
+  NOT EXISTS (SELECT 1 FROM search_conversations(pg_temp.t('alex'), 'zyzzyva reasoning', 50))
+  AND NOT EXISTS (SELECT 1 FROM search_conversations(pg_temp.t('alex'), '  ', 50)));
+SELECT pg_temp.ok('  and no more conversations come back than asked for',
+  (SELECT count(DISTINCT conversation_id) FROM search_conversations(pg_temp.t('alex'), 'zyzzyva', 1)) = 1);
+SELECT pg_temp.ok('  nor more than three messages of one, those shown first, with the number found',
+  (SELECT count(*) = 3 AND min(total) = 5 AND bool_and(NOT other) FROM (
+     SELECT add_user_message(pg_temp.t('alex'), :s1, :s1r1, 'zyzzyva again', NULL) AS u) a,
+     LATERAL (SELECT add_reply(pg_temp.t('alex'), :s1, a.u, :qwen, NULL, 'zyzzyva reply', NULL, 'complete', NULL, 1, 1) AS r) b,
+     LATERAL (SELECT add_user_message(pg_temp.t('alex'), :s1, b.r, 'zyzzyva last', NULL) AS l) d,
+     LATERAL (SELECT * FROM search_conversations(pg_temp.t('alex'), 'zyzzyva', 50) WHERE d.l > 0 AND message_id IS NOT NULL) e));
+SELECT delete_conversation(pg_temp.t('alex'), :s1), delete_conversation(pg_temp.t('alex'), :s2),
+  delete_conversation(pg_temp.t('sam'), :s3);
+
 -- Deleting -------------------------------------------------------------------
 
 SELECT add_file(pg_temp.t('alex'), 'image', 'images/only.png', 'only.png', 5, 'image/png') AS only_here \gset

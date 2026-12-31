@@ -178,6 +178,10 @@ The admin adds the model servers LMconman uses. A connection has a name, a base 
 
 **Speech** is transcribed by a model on a server with the OpenAI-compatible transcription endpoint, `/audio/transcriptions` under its base URL; Ollama has none. A plain OpenAI-compatible server does not say which of its models transcribe, so the admin marks them, or lets Find out test them. A model marked as not transcribing, or on an Ollama connection, is not asked. Audio up to `storage.max_upload_mb` is taken as WAV, FLAC, Ogg, WebM, MP4 or MP3. A file transcribed on the *Transcribe* screen is kept with its transcript among the person's files; a recording made with the microphone in the chat box is transcribed into the message and not kept.
 
+## Searching
+
+*Search all chats*, in the middle of the top bar, or *Search* in the list of conversations on a phone or in a narrow window, looks through every one of a person's own conversations: their titles, and every message in them, in every version. A conversation is found when its title, or one of its messages, holds every word typed, in any order, in capitals or not; a part of a word counts, and a model's reasoning is not searched. The 50 most recently changed are listed, each with up to three of the messages found. *another version* marks a message the conversation does not show now, because it was edited or regenerated since; opening it switches the conversation to that version. The search runs on LMconman's own database, and what is typed is not written to the server's log of requests.
+
 ## Files
 
 *Files*, under the list of conversations and in profile settings, lists a person's own files, newest first: the images attached to their chats or imported with them, the audio files they transcribed, and the transcripts. It gives their number and size together, and filters them by kind, or to the images no chat uses. *Download* and *Delete* are beside each file, and *Delete selected* deletes the ones ticked.

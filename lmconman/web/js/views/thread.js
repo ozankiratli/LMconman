@@ -56,7 +56,7 @@ function versions(message, onChoose) {
 export function personMessage(message, onEdit, onChoose) {
   const images = (message.files || []).filter((file) => file.kind === "image");
   const others = versions(message, onChoose);
-  return h("article", { class: "message person", "aria-label": "You" },
+  return h("article", { class: "message person", "aria-label": "You", dataset: message.message_id ? { message: message.message_id } : null },
     images.length ? h("div", { class: "thumbs" }, images.map(thumbnail)) : null,
     message.content ? h("div", { class: "bubble" }, message.content) : null,
     !message.content.trim() && !message.files?.length ? h("p", { class: "quiet image-deleted" }, "Image deleted") : null,
@@ -70,7 +70,7 @@ export function personMessage(message, onEdit, onChoose) {
 export function replyMessage(message, { onRegenerate, onRetry, onExport, onChoose }) {
   const name = message.model_name || "a model no longer listed";
   const others = versions(message, onChoose);
-  return h("article", { class: "message reply", "aria-label": `Reply from ${name}` },
+  return h("article", { class: "message reply", "aria-label": `Reply from ${name}`, dataset: { message: message.message_id } },
     modelName(message.model_name),
     message.reasoning ? h("details", { class: "reasoning" }, h("summary", {}, linesOf(message.reasoning)),
       h("div", { class: "reasoning-text" }, message.reasoning)) : null,

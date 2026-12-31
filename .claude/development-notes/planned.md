@@ -9,8 +9,7 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
 1. **The open items**, one at a time, in the order the agent proposed and Z took up:
-   1. **Searching every chat** (Z, 2026-12-31: *"We need a search function to be able to search all chats too."*), a line of its own that came out of choosing messages to export. To be designed.
-   2. **Text sizes and spacing**, deferred with it: *"We should defer last two for after everything is done when we are polishing the app."*
+   1. **Text sizes and spacing**, deferred with it: *"We should defer last two for after everything is done when we are polishing the app."*
 2. **The code's folder renamed** to `lib/`, with `lib/lmcm/` and `lib/web/` (`versioning-and-updates.md`, 2026-10-24): settled as coming before versioning; the agent proposed it before the installer too, whose paths depend on it.
 3. **The deployment stages** (`versioning-and-updates.md`, parts 3 and 6): an installer, of which only `install/create_database.sh`, `install/build_schema.sh` and `install/refresh_models.sh` exist; the service file; `X-Accel-Buffering`; and the manual's section on Apache, on LMconman's machine, after its reads, with the ways to get a certificate the household's devices trust (`the-backbone.md`). Z, 2026-10-22: *"1. Apache. 2. LMconman's machine. 3. Both. But I want to move slowly here."*
 4. **Versioning and the update system** (`versioning-and-updates.md`, 2026-10-23 and 2026-10-24), from 0.0.1: the schema brought to a version from whatever it was, `lmcmctl`, and a web updater with a revert. The design is still under discussion.
@@ -18,7 +17,7 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 
 ## Built
 
-*As of 2026-12-31.* Everything here is committed, up to `d1e131c`, except the last item. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
+*As of 2026-12-31.* Everything here is committed, up to `a5a1fc6`, except the last item. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
 
 - **The design is done**: the backbone, the interface and the palette (`the-backbone.md`, `the-interface.md`, `the-palette.md`). Z committed it as *"Design is done"* (`85b56d4`).
 - **The database is built**, in four stages (`the-database.md`, 2026-10-12): the rebuild, accounts, connections and models, and conversations, messages and files. Both databases exist: `lmcm_db`, Z's, and `lmcm_scratch_db`, the agent's for tests, configured in `.tmp/scratch/config/`.
@@ -45,7 +44,8 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 - **hailo-gw and llama-gw live in this repository, under `utils/`** (Z, 2026-10-17), in place of the gists and of repositories of their own: *"The development of hailo-gw and llama-gw is very intertwined with LMconman. Here's the new plan. We have a working hailo-gw. We will move it to utils/hailo-gw now and start tracking."* hailo-gw is in `utils/hailo-gw`; llama-gw, llama-serve renamed, goes the same way, as the agent reads it, in `utils/llama-gw`, where it now is (2026-10-18).
 - **Choosing an earlier version of a message** (`the-frontend.md`, 2026-12-31): *< 2 / 3 >* under a message with more than one version. Z looked at it, *"That looks good."*, and committed it (`7ccad97`).
 - **A screen for each person's files** (`the-frontend.md`, 2026-12-31): the *Files* tab in profile settings, with a button to it under the list of conversations, *Image deleted* in a message that held nothing else, and the offer to delete a chat's images with it. Z committed it (`d1e131c`). `lmcm_db` needs two functions added, not a rebuild.
-- **Choosing messages and chats to export** (`the-frontend.md`, 2026-12-31): searchable lists in the export dialog and in *Your chats*. Not committed, and not looked at by Z yet. `lmcm_db` needs one function added and one replaced, not a rebuild.
+- **Choosing messages and chats to export** (`the-frontend.md`, 2026-12-31): searchable lists in the export dialog and in *Your chats*. Z committed it (`a5a1fc6`). `lmcm_db` needs one function added and one replaced, not a rebuild.
+- **Searching every chat** (`the-frontend.md`, 2026-12-31): in the middle of the top bar, every version searched and marked. Not committed, and not looked at by Z yet. `lmcm_db` needs one function added, not a rebuild.
 - **Nothing else of the application is built.** Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Decided, and not built yet

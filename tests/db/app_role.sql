@@ -49,7 +49,7 @@ DECLARE
     'add_file', 'add_reply', 'add_user_message', 'choose_version', 'conversation', 'conversation_files', 'conversations',
     'export_conversations', 'export_message', 'export_messages', 'import_conversations',
     'create_conversation', 'delete_conversation', 'delete_conversation_and_files', 'delete_file', 'file_access', 'files', 'messages',
-    'rename_conversation', 'set_conversation_model', 'set_conversation_settings',
+    'rename_conversation', 'search_conversations', 'set_conversation_model', 'set_conversation_settings',
     'start_reply', 'finish_reply', 'forget_pending_replies'];
   v_granted text[];
 BEGIN
