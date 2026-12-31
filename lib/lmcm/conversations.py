@@ -3,7 +3,7 @@ sending a message or regenerating a reply, whose reply streams back as
 server-sent events while it is written, and counting a draft with the
 conversation before it is sent, for the context meter.
 
-A reply is written apart from any page, as lmconman/replies.py runs it: the
+A reply is written apart from any page, as lib/lmcm/replies.py runs it: the
 page that sends a message follows its reply, and so does a page that opens
 the conversation while it is being written, from its first event. A page that
 goes away only stops following. A reply is stored when it ends: complete,
@@ -16,7 +16,7 @@ image on the conversation's path is sent with each message, read from disk,
 to a model that reads images or is not known not to; a model known not to is
 sent the text alone, and refuses new images.
 
-A reply waits for its turn in its connection's line (lmconman/line.py), and
+A reply waits for its turn in its connection's line (lib/lmcm/line.py), and
 then, when the server keeps a line of its own, in that one.
 
 The events a reply streams are "user", with the id of the person's message it
@@ -41,9 +41,9 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from lmconman import files, keys, meter, relay, servers, sessions
-from lmconman.accounts import db
-from lmconman.db import Refused, call, connect
+from lmcm import files, keys, meter, relay, servers, sessions
+from lmcm.accounts import db
+from lmcm.db import Refused, call, connect
 
 SEARCH_CHATS = 50
 router = APIRouter(prefix="/api")

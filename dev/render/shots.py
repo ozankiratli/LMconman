@@ -59,13 +59,13 @@ from starlette.responses import HTMLResponse
 from starlette.routing import Route
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "lib"))
 sys.path.insert(0, str(ROOT / "tests" / "backend"))
 
 import scratch  # noqa: E402
 from fake_servers import KEY, NEXTCLOUD_CLIENT_ID, NEXTCLOUD_CLIENT_SECRET, FakeServers  # noqa: E402
-from lmconman import config as configuration  # noqa: E402
-from lmconman.app import create_app  # noqa: E402
+from lmcm import config as configuration  # noqa: E402
+from lmcm.app import create_app  # noqa: E402
 
 PORT = 8644
 BASE = f"http://127.0.0.1:{PORT}"

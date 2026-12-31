@@ -7,7 +7,7 @@ variable LMCONMAN_CONFIG_DIR names. A secret left empty there is taken from
 Run as a script, this prints settings as shell assignments, for the scripts in
 install/, with the secrets filled in the same way:
 
-    python -I lmconman/config.py VAR=section.key ...
+    python -I lib/lmcm/config.py VAR=section.key ...
 """
 
 import os
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 # The largest file one may upload, in megabytes, when storage.max_upload_mb is
 # not set.

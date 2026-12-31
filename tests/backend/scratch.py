@@ -2,17 +2,20 @@
 configuration in LMCONMAN_CONFIG_DIR names. They refuse to run without
 LMCONMAN_CONFIG_DIR, or with it naming config/. They can rebuild and seed that
 database's schema, with no dump, and query it as the owner role to see what was
-stored."""
+stored. Importing this puts lib/, where the lmcm package is, on Python's path;
+it needs no database."""
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import psycopg
 
-from lmconman import config as configuration
-
 ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "lib"))
+
+from lmcm import config as configuration  # noqa: E402
 
 
 def require() -> None:

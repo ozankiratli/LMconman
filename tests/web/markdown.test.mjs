@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { BLOCKS, INLINES, inline, parse } from "../../lmconman/web/js/markdown.js";
+import { BLOCKS, INLINES, inline, parse } from "../../lib/web/js/markdown.js";
 
 const text = (value) => ({ type: "text", text: value });
 

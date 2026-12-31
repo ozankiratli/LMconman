@@ -9,14 +9,14 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
 1. **The open items**: all built, the last, theming, on 2026-12-31 (under *Built*).
-2. **The code's folder renamed** to `lib/`, with `lib/lmcm/` and `lib/web/` (`versioning-and-updates.md`, 2026-10-24): settled as coming before versioning; the agent proposed it before the installer too, whose paths depend on it.
+2. **The code's folder renamed** to `lib/`: built on 2026-12-31 (under *Built*).
 3. **The deployment stages** (`versioning-and-updates.md`, parts 3 and 6): an installer, of which only `install/create_database.sh`, `install/build_schema.sh` and `install/refresh_models.sh` exist; the service file; `X-Accel-Buffering`; and the manual's section on Apache, on LMconman's machine, after its reads, with the ways to get a certificate the household's devices trust (`the-backbone.md`). Z, 2026-10-22: *"1. Apache. 2. LMconman's machine. 3. Both. But I want to move slowly here."*
 4. **Versioning and the update system** (`versioning-and-updates.md`, 2026-10-23 and 2026-10-24), from 0.0.1: the schema brought to a version from whatever it was, `lmcmctl`, and a web updater with a revert. The design is still under discussion.
 5. **Deploying LMconman**, after all of these.
 
 ## Built
 
-*As of 2026-12-31.* Everything here is committed, up to `bca0c38`, except where an item says otherwise. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
+*As of 2026-12-31.* Everything here is committed, up to `c82b6f1`, except where an item says otherwise. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
 
 - **The design is done**: the backbone, the interface and the palette (`the-backbone.md`, `the-interface.md`, `the-palette.md`). Z committed it as *"Design is done"* (`85b56d4`).
 - **The database is built**, in four stages (`the-database.md`, 2026-10-12): the rebuild, accounts, connections and models, and conversations, messages and files. Both databases exist: `lmcm_db`, Z's, and `lmcm_scratch_db`, the agent's for tests, configured in `.tmp/scratch/config/`.
@@ -45,9 +45,10 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 - **A screen for each person's files** (`the-frontend.md`, 2026-12-31): the *Files* tab in profile settings, with a button to it under the list of conversations, *Image deleted* in a message that held nothing else, and the offer to delete a chat's images with it. Z committed it (`d1e131c`). `lmcm_db` needs two functions added, not a rebuild.
 - **Choosing messages and chats to export** (`the-frontend.md`, 2026-12-31): searchable lists in the export dialog and in *Your chats*. Z committed it (`a5a1fc6`). `lmcm_db` needs one function added and one replaced, not a rebuild.
 - **Searching every chat** (`the-frontend.md`, 2026-12-31): in the middle of the top bar, every version searched and marked. Z committed it (`bca0c38`). `lmcm_db` needs one function added, not a rebuild.
-- **Text sizes and spacing on touch screens** (`the-frontend.md`, 2026-12-31): 16 px fields, 40 px small buttons, a wider tap area for a file's tick box, and *Delete* apart from *Export* in the list. Not committed yet.
-- **The text size** (`the-frontend.md`, 2026-12-31): small, medium, large or huge, in profile settings' new *Appearance* tab, kept by the browser. Not committed yet.
-- **The custom theme** (`the-frontend.md`, 2026-12-31): one for each person, kept with the account, on or off by a switch in the *Appearance* tab, every color in it changeable, and a third choice of the light and dark button while it is on. Not committed yet. `lmcm_db` needs two columns and a function added and one replaced, by a script given to Z, not a rebuild.
+- **Text sizes and spacing on touch screens** (`the-frontend.md`, 2026-12-31): 16 px fields, 40 px small buttons, a wider tap area for a file's tick box, and *Delete* apart from *Export* in the list. Z committed it (`c82b6f1`).
+- **The text size** (`the-frontend.md`, 2026-12-31): small, medium, large or huge, in profile settings' new *Appearance* tab, kept by the browser. Z committed it (`c82b6f1`).
+- **The custom theme** (`the-frontend.md`, 2026-12-31): one for each person, kept with the account, on or off by a switch in the *Appearance* tab, every color in it changeable, and a third choice of the light and dark button while it is on. Z committed it (`c82b6f1`). `lmcm_db` needs two columns and a function added and one replaced, by a script given to Z, not a rebuild.
+- **The code is in `lib/`** (`versioning-and-updates.md`, 2026-12-31): the Python package in `lib/lmcm/`, renamed from `lmconman` to `lmcm`, and the interface in `lib/web/`. Not committed yet. Where an item above names `lmconman/`, it is now `lib/lmcm/`, and Uvicorn is started with `--app-dir lib`.
 - **Nothing else of the application is built.** Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Decided, and not built yet

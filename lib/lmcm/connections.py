@@ -17,10 +17,10 @@ from fastapi import APIRouter, Depends, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
-from lmconman import keys, servers, sessions
-from lmconman.accounts import db
-from lmconman.config import Config
-from lmconman.db import Refused, call
+from lmcm import keys, servers, sessions
+from lmcm.accounts import db
+from lmcm.config import Config
+from lmcm.db import Refused, call
 
 router = APIRouter(prefix="/api")
 

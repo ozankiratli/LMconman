@@ -39,7 +39,7 @@ a chat message, runs only while DESCRIBING is True, and what it finds is not
 recorded.
 
 Each test, and each try of a search, waits for its own turn in the
-connection's line (lmconman/line.py).
+connection's line (lib/lmcm/line.py).
 """
 
 import base64
@@ -55,10 +55,10 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from lmconman import keys, meter, relay, sessions
-from lmconman.accounts import db
-from lmconman.connections import check_connection, http_client, recorded
-from lmconman.db import Refused, call
+from lmcm import keys, meter, relay, sessions
+from lmcm.accounts import db
+from lmcm.connections import check_connection, http_client, recorded
+from lmcm.db import Refused, call
 
 router = APIRouter(prefix="/api")
 

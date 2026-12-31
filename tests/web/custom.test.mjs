@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAIN, MORE, contrast, fit, fromHsl, isDarkColor, mix, moreColors, resolve, toHsl, typedColor, warnings } from "../../lmconman/web/js/custom.js";
+import { MAIN, MORE, contrast, fit, fromHsl, isDarkColor, mix, moreColors, resolve, toHsl, typedColor, warnings } from "../../lib/web/js/custom.js";
 
-const css = readFileSync(new URL("../../lmconman/web/themes.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../../lib/web/themes.css", import.meta.url), "utf8");
 const themes = Object.fromEntries(["dark", "light", "dark-hc", "light-hc"].map((name) => {
   const block = css.slice(css.indexOf("{", css.indexOf(`[data-theme="${name}"]`)));
   return [name, Object.fromEntries([...block.slice(0, block.indexOf("}")).matchAll(/--([a-z0-9-]+): (#[0-9a-fA-F]{6});/g)]

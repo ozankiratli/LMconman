@@ -18,9 +18,9 @@ import httpx
 
 import scratch
 from fake_servers import EXPLAINED, HEARD_BADLY, HEARD_WELL, FakeServers
-from lmconman import config as configuration
-from lmconman import find_out, meter, passwords
-from lmconman.app import create_app
+from lmcm import config as configuration
+from lmcm import find_out, meter, passwords
+from lmcm.app import create_app
 
 STRONG = "Correct-Horse-42-Battery!"
 

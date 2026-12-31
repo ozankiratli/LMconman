@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Speak Find out's audio clip from its text, find_out.SPEECH.
 
-    .venv/bin/python dev/speech/speak.py lmconman/find_out.wav
+    .venv/bin/python dev/speech/speak.py lib/lmcm/find_out.wav
 
 The clip is never edited by hand: when SPEECH changes, this is run again.
 
@@ -21,9 +21,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "lib"))
 
-from lmconman.find_out import SPEECH  # noqa: E402
+from lmcm.find_out import SPEECH  # noqa: E402
 
 
 def main() -> None:

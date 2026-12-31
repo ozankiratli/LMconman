@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { importRefusal, refusal } from "../../lmconman/web/js/messages.js";
+import { importRefusal, refusal } from "../../lib/web/js/messages.js";
 
 test("a rule of the database an imported file broke is said as a file not LMconman's", () => {
   for (const key of ["import_invalid", "parent_invalid", "title_invalid", "error_invalid", "request_invalid"]) {

@@ -14,9 +14,9 @@ import httpx
 
 import scratch
 from fake_servers import FakeServers
-from lmconman import config as configuration
-from lmconman import passwords
-from lmconman.app import create_app
+from lmcm import config as configuration
+from lmcm import passwords
+from lmcm.app import create_app
 
 STRONG = "Correct-Horse-42-Battery!"
 LLAMA = "http://llama.example.lan:8080/v1"

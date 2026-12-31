@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { byDay, dayLabel } from "../../lmconman/web/js/days.js";
+import { byDay, dayLabel } from "../../lib/web/js/days.js";
 
 const NOW = new Date(2026, 9, 14, 0, 30);
 

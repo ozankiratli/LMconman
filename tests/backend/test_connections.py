@@ -17,10 +17,10 @@ from urllib.parse import urlsplit
 import httpx
 
 import scratch
-from lmconman import config as configuration
-from lmconman import keys, passwords, servers
-from lmconman.app import create_app
-from lmconman.refresh import refresh
+from lmcm import config as configuration
+from lmcm import keys, passwords, servers
+from lmcm.app import create_app
+from lmcm.refresh import refresh
 from fake_servers import KEY, FakeServers
 
 STRONG = "Correct-Horse-42-Battery!"

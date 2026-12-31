@@ -18,8 +18,8 @@ from pathlib import Path, PurePosixPath
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from lmconman import files, keys, relay, servers, sessions
-from lmconman.db import Refused, call, connect
+from lmcm import files, keys, relay, servers, sessions
+from lmcm.db import Refused, call, connect
 
 router = APIRouter(prefix="/api")
 

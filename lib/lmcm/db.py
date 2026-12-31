@@ -10,7 +10,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from lmconman.config import Db
+from lmcm.config import Db
 
 REFUSAL = "LM001"
 

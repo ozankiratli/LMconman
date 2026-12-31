@@ -38,10 +38,10 @@ from fastapi.responses import Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
-from lmconman import sessions, storage
-from lmconman.accounts import db
-from lmconman.db import Refused, call
-from lmconman.files import clean_name, image_type, refuse_declared_size
+from lmcm import sessions, storage
+from lmcm.accounts import db
+from lmcm.db import Refused, call
+from lmcm.files import clean_name, image_type, refuse_declared_size
 
 router = APIRouter(prefix="/api")
 

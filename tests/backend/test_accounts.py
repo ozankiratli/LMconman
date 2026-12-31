@@ -21,9 +21,9 @@ from urllib.parse import urlsplit
 import httpx
 
 import scratch
-from lmconman import config as configuration
-from lmconman import passwords
-from lmconman.app import create_app
+from lmcm import config as configuration
+from lmcm import passwords
+from lmcm.app import create_app
 
 STRONG = "Correct-Horse-42-Battery!"
 OTHER = "Another-Pass-77-Word!!"

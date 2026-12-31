@@ -2,7 +2,7 @@
 acting for no one. cron runs it every 30 minutes, through
 install/refresh_models.sh, from the repository's root:
 
-    .venv/bin/python -m lmconman.refresh
+    PYTHONPATH=lib .venv/bin/python -m lmcm.refresh
 
 It prints nothing when it finishes. A check that fails is recorded as that
 connection's error, as the admin's check is; only a failure of the refresh
@@ -14,10 +14,10 @@ import sys
 
 import httpx
 
-from lmconman import config as configuration
-from lmconman import servers
-from lmconman.connections import check_connection, recorded
-from lmconman.db import Refused, call, connect
+from lmcm import config as configuration
+from lmcm import servers
+from lmcm.connections import check_connection, recorded
+from lmcm.db import Refused, call, connect
 
 
 async def refresh(config: configuration.Config, transport: httpx.AsyncBaseTransport | None = None) -> int:

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { checklist, normalized, ruleLabels } from "../../lmconman/web/js/password.js";
+import { checklist, normalized, ruleLabels } from "../../lib/web/js/password.js";
 
 const THRESHOLDS = { length: 16, uppercase: 2, lowercase: 2, digits: 2, symbols: 2 };
 

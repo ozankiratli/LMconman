@@ -28,7 +28,7 @@ from typing import Any
 
 import httpx
 
-from lmconman import servers
+from lmcm import servers
 
 DETAIL_LENGTH = 1000
 PLACE_HEADER = {"X-Queue-Place": "1"}

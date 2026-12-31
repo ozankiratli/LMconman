@@ -14,8 +14,8 @@ from fastapi import APIRouter, Depends, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from lmconman import passwords, sessions, storage
-from lmconman.db import Refused, call, connect
+from lmcm import passwords, sessions, storage
+from lmcm.db import Refused, call, connect
 
 log = logging.getLogger(__name__)
 

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { contrasted, flipped, isDark } from "../../lmconman/web/js/theme.js";
+import { contrasted, flipped, isDark } from "../../lib/web/js/theme.js";
 
 test("light and dark swap, and high contrast stays", () => {
   assert.deepEqual(["dark", "light", "dark-hc", "light-hc"].map((theme) => flipped(theme, false)),

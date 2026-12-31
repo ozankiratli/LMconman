@@ -20,9 +20,9 @@ import httpx
 
 import scratch
 from fake_servers import NEXTCLOUD_CLIENT_ID, NEXTCLOUD_CLIENT_SECRET, FakeServers
-from lmconman import config as configuration
-from lmconman import passwords, signed
-from lmconman.app import create_app
+from lmcm import config as configuration
+from lmcm import passwords, signed
+from lmcm.app import create_app
 
 STRONG = "Correct-Horse-42-Battery!"
 

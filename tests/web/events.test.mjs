@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { eventReader } from "../../lmconman/web/js/events.js";
+import { eventReader } from "../../lib/web/js/events.js";
 
 const STREAM = 'event: user\ndata: {"message_id": 7}\n\n'
   + 'event: delta\ndata: {"content": "Hel", "reasoning": ""}\n\n'

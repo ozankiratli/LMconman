@@ -30,16 +30,16 @@ A reference such as R-001 names the entry in `dev/READING-LOG.md` that records w
 
 ## Tabler Icons
 
-- **Tabler Icons**, by Paweł Kuna, [github.com/tabler/tabler-icons](https://github.com/tabler/tabler-icons), MIT license: the interface's icons, of which those it uses are carried unmodified in `lmconman/web/vendor/tabler-icons/` with the license. R-010, R-013, R-025, R-039.
+- **Tabler Icons**, by Paweł Kuna, [github.com/tabler/tabler-icons](https://github.com/tabler/tabler-icons), MIT license: the interface's icons, of which those it uses are carried unmodified in `lib/web/vendor/tabler-icons/` with the license. R-010, R-013, R-025, R-039.
 
 ## Fonts
 
-- **Source Serif Pro**, by Adobe, [github.com/adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif), SIL Open Font License 1.1, with "Source" as a Reserved Font Name: the title's font, carried unmodified in `lmconman/web/vendor/source-serif-pro/` with the license. R-026. Its Bold Italic letters, drawn as outlines, are also the favicon's `lmconman/web/favicon.svg`, and the images made from it.
+- **Source Serif Pro**, by Adobe, [github.com/adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif), SIL Open Font License 1.1, with "Source" as a Reserved Font Name: the title's font, carried unmodified in `lib/web/vendor/source-serif-pro/` with the license. R-026. Its Bold Italic letters, drawn as outlines, are also the favicon's `lib/web/favicon.svg`, and the images made from it.
 
 ## Nextcloud
 
 - **Nextcloud's brand and trademark pages**, by Nextcloud, [nextcloud.com/brand](https://nextcloud.com/brand/) and [nextcloud.com/trademarks](https://nextcloud.com/trademarks/): the terms the *Sign in with Nextcloud* button shows Nextcloud's mark under. R-014.
-- **Font Awesome Free**, by Fonticons, Inc., [github.com/FortAwesome/Font-Awesome](https://github.com/FortAwesome/Font-Awesome), icons under CC BY 4.0: Nextcloud's mark on that button, carried in `lmconman/web/vendor/font-awesome/` with its license and attribution, and changed, its frame cropped to the mark without the word, as CC BY 4.0 allows with the change said. R-015, R-027.
+- **Font Awesome Free**, by Fonticons, Inc., [github.com/FortAwesome/Font-Awesome](https://github.com/FortAwesome/Font-Awesome), icons under CC BY 4.0: Nextcloud's mark on that button, carried in `lib/web/vendor/font-awesome/` with its license and attribution, and changed, its frame cropped to the mark without the word, as CC BY 4.0 allows with the change said. R-015, R-027.
 - **Nextcloud's administration manual**, by Nextcloud: its *OAuth2* page, [docs.nextcloud.com](https://docs.nextcloud.com/server/latest/admin_manual/configuration_server/oauth2.html), and its section on pretty URLs. R-017.
 - **The Nextcloud sign-in of another project of Z's**, Z's own work: the flow LMconman's Nextcloud sign-in follows.
 
@@ -60,7 +60,7 @@ What LMconman runs with is installed into `.venv` from `install/requirements.txt
 
 ## Find out's audio clip
 
-`lmconman/find_out.wav` is made by `dev/speech/speak.py` with two programs on the developer's machine, development tools that LMconman neither installs nor carries. Each license is as that machine's package metadata states it.
+`lib/lmcm/find_out.wav` is made by `dev/speech/speak.py` with two programs on the developer's machine, development tools that LMconman neither installs nor carries. Each license is as that machine's package metadata states it.
 
 - **eSpeak NG** 1.52.0, GPL-3.0-or-later, [github.com/espeak-ng/espeak-ng](https://github.com/espeak-ng/espeak-ng): speaks the clip, in its en-us voice.
 - **FFmpeg** 9.0.2, GPL-3.0-only as built there, [ffmpeg.org](https://ffmpeg.org): makes the clip a WAV of 16 kHz mono 16-bit samples.

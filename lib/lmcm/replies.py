@@ -9,7 +9,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 
-from lmconman.db import Refused
+from lmcm.db import Refused
 
 
 def _event(name: str, data: dict) -> str:

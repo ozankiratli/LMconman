@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { conversationOf, failedOf, panelOf, route } from "../../lmconman/web/js/routes.js";
+import { conversationOf, failedOf, panelOf, route } from "../../lib/web/js/routes.js";
 
 test("each view is named after the #", () => {
   assert.equal(route("#/sign-in"), "sign-in");

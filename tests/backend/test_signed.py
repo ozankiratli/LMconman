@@ -9,7 +9,8 @@ import types
 import unittest
 from unittest import mock
 
-from lmconman import signed
+import scratch  # noqa: F401
+from lmcm import signed
 
 SECRET = "made-up-state-secret"
 

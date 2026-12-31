@@ -17,12 +17,12 @@ from pathlib import Path
 import httpx
 
 import scratch
-from lmconman import app as application
-from lmconman import config as configuration
-from lmconman import passwords
+from lmcm import app as application
+from lmcm import config as configuration
+from lmcm import passwords
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-WEB = ROOT / "lmconman" / "web"
+WEB = ROOT / "lib" / "web"
 VENDOR = WEB / "vendor"
 
 
@@ -80,7 +80,7 @@ class AgreementTest(unittest.TestCase):
         derive = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(derive)
         self.assertEqual((WEB / "themes.css").read_text(), derive.css(),
-                         "run: python3 dev/palette/derive.py --css lmconman/web/themes.css")
+                         "run: python3 dev/palette/derive.py --css lib/web/themes.css")
 
     def test_the_vendored_files_are_as_carried(self):
         listed = {}

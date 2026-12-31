@@ -4,7 +4,7 @@ import re
 import shutil
 from pathlib import Path
 
-from lmconman.config import Config
+from lmcm.config import Config
 
 ACCOUNT_ID = re.compile(r"[a-z0-9]{8}")
 

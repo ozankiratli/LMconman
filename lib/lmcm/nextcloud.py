@@ -19,10 +19,10 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
-from lmconman import sessions, signed
-from lmconman.accounts import account, db, start_session
-from lmconman.config import Config
-from lmconman.db import Refused, call
+from lmcm import sessions, signed
+from lmcm.accounts import account, db, start_session
+from lmcm.config import Config
+from lmcm.db import Refused, call
 
 log = logging.getLogger(__name__)
 

@@ -2,7 +2,7 @@
 """Derive LMconman's four color themes from Z's colors, and measure them.
 
     python3 dev/palette/derive.py dev/palette/out/themes.json
-    python3 dev/palette/derive.py --css lmconman/web/themes.css
+    python3 dev/palette/derive.py --css lib/web/themes.css
 
 The second form writes the themes as the interface's CSS, which is never
 edited by hand.

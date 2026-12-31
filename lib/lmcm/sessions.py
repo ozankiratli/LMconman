@@ -7,8 +7,8 @@ from datetime import timedelta
 
 from fastapi import Request, Response
 
-from lmconman.config import Config
-from lmconman.db import Refused
+from lmcm.config import Config
+from lmcm.db import Refused
 
 
 def new_token() -> str:

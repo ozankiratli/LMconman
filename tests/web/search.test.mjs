@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { exchanges, excerpt, matches } from "../../lmconman/web/js/search.js";
+import { exchanges, excerpt, matches } from "../../lib/web/js/search.js";
 
 test("a text matches when it holds every word, in any order and case", () => {
   assert.equal(matches("The old Harbor at noon", "harbor OLD"), true);

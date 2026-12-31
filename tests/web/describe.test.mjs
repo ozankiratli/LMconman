@@ -9,7 +9,7 @@ import { test } from "node:test";
 import {
   accountStatus, capability, checkError, checkResult, connectionLabel, connectionProtocol, modelSettings, outcome,
   reported, waysIn, windowHint,
-} from "../../lmconman/web/js/describe.js";
+} from "../../lib/web/js/describe.js";
 
 test("a connection's protocol, as set, as detected, or not yet", () => {
   assert.equal(connectionProtocol({ protocol: "ollama", detected_protocol: "openai" }), "Ollama, set");

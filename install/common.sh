@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared by the scripts in install/, which source it: finds the configuration
-# and reads settings from it through lmconman/config.py. Sets root, config_dir,
+# and reads settings from it through lib/lmcm/config.py. Sets root, config_dir,
 # config, env_file and python.
 #
 # The configuration folder is config/, or the folder LMCONMAN_CONFIG_DIR names.
@@ -22,11 +22,11 @@ fail() {
 [[ -x $python ]] || fail "$python not found; create .venv first"
 
 # read_settings VAR=section.key ...: sets each VAR to that setting's value, or
-# to "" when it is not set, as lmconman/config.py reads it: a secret left empty
+# to "" when it is not set, as lib/lmcm/config.py reads it: a secret left empty
 # in config.yml comes from .env. A boolean reads as true or false.
 read_settings() {
   local assignments
-  assignments=$(LMCONMAN_CONFIG_DIR=$config_dir "$python" -I "$root/lmconman/config.py" "$@") || exit 1
+  assignments=$(LMCONMAN_CONFIG_DIR=$config_dir "$python" -I "$root/lib/lmcm/config.py" "$@") || exit 1
   eval "$assignments"
 }
 

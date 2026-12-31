@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { duration, readsImages, recordingType, renamed, size, speechModels } from "../../lmconman/web/js/media.js";
+import { duration, readsImages, recordingType, renamed, size, speechModels } from "../../lib/web/js/media.js";
 
 test("a model may be sent images unless it is known not to read them", () => {
   assert.deepEqual([true, null, false].map((images) => readsImages({ images })), [true, true, false]);

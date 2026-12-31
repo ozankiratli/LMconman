@@ -3,7 +3,7 @@ process through HTTPX's MockTransport; no request leaves it. Each answers as
 the reads in dev/READING-LOG.md describe its kind: Ollama (R-002, R-018,
 R-021), llama.cpp (R-003, R-019, R-022), and a plain OpenAI-compatible server
 (R-006); one more keeps a line, and says a request's place in it as
-lmconman/relay.py describes. A made-up Nextcloud answers the token and profile requests of signing
+lib/lmcm/relay.py describes. A made-up Nextcloud answers the token and profile requests of signing
 in, as the Nextcloud sign-in of Z's other project expects them answered
 (.claude/development-notes/the-backend.md, 2026-10-14).
 
@@ -21,7 +21,7 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from lmconman.find_out import CLIP, COLORS, SPEECH
+from lmcm.find_out import CLIP, COLORS, SPEECH
 
 KEY = "made-up-server-key"
 NEXTCLOUD_CLIENT_ID = "made-up-client"
@@ -130,7 +130,7 @@ class Halting(httpx.AsyncByteStream):
 
 class Queued(httpx.AsyncByteStream):
     """A streamed reply from a server that keeps a line, in the place lines
-    lmconman/relay.py describes: each of PLACES as a line, the first at once
+    lib/lmcm/relay.py describes: each of PLACES as a line, the first at once
     and each after WAIT seconds, then ENDING, the reply's events or an error
     line."""
 

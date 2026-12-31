@@ -13,4 +13,4 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 cd -- "$root"
-LMCONMAN_CONFIG_DIR=$config_dir exec "$python" -m lmconman.refresh
+LMCONMAN_CONFIG_DIR=$config_dir PYTHONPATH=$root/lib exec "$python" -m lmcm.refresh

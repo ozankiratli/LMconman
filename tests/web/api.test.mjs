@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 globalThis.document = { baseURI: "http://lmconman.example.lan/" };
 
-const { ApiError, api, download, onSessionLost, stream, upload } = await import("../../lmconman/web/js/api.js");
+const { ApiError, api, download, onSessionLost, stream, upload } = await import("../../lib/web/js/api.js");
 
 // Answers every request with STATUS and BODY, as JSON.
 function answering(status, body) {

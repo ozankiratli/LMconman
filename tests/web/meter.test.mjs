@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { compact, meterParts } from "../../lmconman/web/js/meter.js";
+import { compact, meterParts } from "../../lib/web/js/meter.js";
 
 test("a number of tokens in a few characters", () => {
   assert.deepEqual([0, 950, 1000, 1234, 8192, 10500, 131072, 1500000].map(compact),

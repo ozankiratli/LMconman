@@ -2,7 +2,7 @@
 
 Run with Uvicorn, which calls create_app:
 
-    .venv/bin/uvicorn --factory lmconman.app:create_app --host 127.0.0.1 --port 8642
+    .venv/bin/uvicorn --app-dir lib --factory lmcm.app:create_app --host 127.0.0.1 --port 8642
 """
 
 from contextlib import asynccontextmanager
@@ -14,9 +14,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lmconman import accounts, connections, conversations, exports, files, find_out, line, nextcloud, replies, speech
-from lmconman import config as configuration
-from lmconman.db import Refused, call, connect
+from lmcm import accounts, connections, conversations, exports, files, find_out, line, nextcloud, replies, speech
+from lmcm import config as configuration
+from lmcm.db import Refused, call, connect
 
 # The HTTP status of a refusal, by its key; any other key is 400. A key naming
 # something that does not exist is 404, and one naming something already taken
@@ -44,7 +44,7 @@ STATUS = {
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The interface's files, served at /.
-WEB = Path(__file__).resolve().parent / "web"
+WEB = Path(__file__).resolve().parent.parent / "web"
 
 # Headers every answer carries unless it sets its own: the page may load
 # scripts, styles, fonts and images only from its own origin, and runs no

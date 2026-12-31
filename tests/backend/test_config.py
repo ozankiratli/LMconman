@@ -1,4 +1,4 @@
-"""Tests of lmconman/config.py, on configurations written into temporary
+"""Tests of lib/lmcm/config.py, on configurations written into temporary
 folders. Needs no database.
 
     .venv/bin/python -m unittest discover -s tests/backend -p 'test_config.py'
@@ -12,7 +12,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from lmconman import config
+import scratch  # noqa: F401
+from lmcm import config
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -189,7 +190,7 @@ class ConfigTest(unittest.TestCase):
     def test_as_a_script_it_prints_shell_assignments(self):
         directory = self.folder(COMPLETE, "LMCONMAN_DB_ADMINPW=it's $here\n")
         result = subprocess.run(
-            [sys.executable, "-I", str(ROOT / "lmconman" / "config.py"),
+            [sys.executable, "-I", str(ROOT / "lib" / "lmcm" / "config.py"),
              "name=db.dbname", "pw=db.adminpw", "signup=auth.allow_auto_signup", "none=db.nothing"],
             env={**os.environ, "LMCONMAN_CONFIG_DIR": str(directory)},
             capture_output=True, text=True, check=True,

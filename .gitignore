@@ -229,5 +229,8 @@ __marimo__/
 # What dev/palette/ derives and renders; the scripts are tracked, their output is not
 /dev/palette/out/
 
+# LMconman's own code, which the pattern lib/ above would leave out
+!/lib/
+
 # The configuration, which holds secrets; config.yml.template is the tracked copy
 config/

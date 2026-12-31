@@ -19,10 +19,10 @@ import httpx
 import uvicorn
 
 import scratch
-from lmconman import config as configuration
-from lmconman import conversations, passwords, replies, sessions, storage
-from lmconman.app import create_app
-from lmconman.db import Refused, call, connect
+from lmcm import config as configuration
+from lmcm import conversations, passwords, replies, sessions, storage
+from lmcm.app import create_app
+from lmcm.db import Refused, call, connect
 from fake_servers import KEY, FakeServers
 
 STRONG = "Correct-Horse-42-Battery!"
@@ -226,7 +226,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Zyzzyva", message["content"])
         self.assertTrue(message["content"].startswith("...") and len(message["content"]) < 900, message)
         self.assertEqual((await self.sam.post("/api/search", json={"query": "zyzzyva"})).json(), {"chats": [], "more": False})
-        with mock.patch("lmconman.conversations.SEARCH_CHATS", 1):
+        with mock.patch("lmcm.conversations.SEARCH_CHATS", 1):
             capped = (await self.alex.post("/api/search", json={"query": "zyzzyva"})).json()
         self.assertEqual((len(capped["chats"]), capped["more"]), (1, True))
         self.assertRefused(await self.alex.post("/api/search", json={"query": "x" * 201}), 400, "request_invalid")

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FILTERS, kindName, loss, offer, total, use } from "../../lmconman/web/js/filelist.js";
+import { FILTERS, kindName, loss, offer, total, use } from "../../lib/web/js/filelist.js";
 
 const used = { kind: "image", size: 1500, messages: 2 };
 const once = { kind: "image", size: 500, messages: 1 };

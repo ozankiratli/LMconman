@@ -7,8 +7,9 @@ test's own process; their use by the application is tested in test_chat.py.
 import asyncio
 import unittest
 
-from lmconman import replies
-from lmconman.db import Refused
+import scratch  # noqa: F401
+from lmcm import replies
+from lmcm.db import Refused
 
 
 async def given(*events: str, gate: asyncio.Event | None = None):

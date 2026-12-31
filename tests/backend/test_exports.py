@@ -18,9 +18,9 @@ import httpx
 
 import scratch
 from fake_servers import FakeServers
-from lmconman import config as configuration
-from lmconman import passwords, storage
-from lmconman.app import create_app
+from lmcm import config as configuration
+from lmcm import passwords, storage
+from lmcm.app import create_app
 
 STRONG = "Correct-Horse-42-Battery!"
 PNG = b"\x89PNG\r\n\x1a\n" + b"made-up image data" * 10

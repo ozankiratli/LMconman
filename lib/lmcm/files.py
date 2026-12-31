@@ -17,9 +17,9 @@ from pathlib import Path, PurePosixPath
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 
-from lmconman import sessions, storage
-from lmconman.accounts import db
-from lmconman.db import Refused, call, connect
+from lmcm import sessions, storage
+from lmcm.accounts import db
+from lmcm.db import Refused, call, connect
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")

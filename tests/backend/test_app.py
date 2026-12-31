@@ -1,4 +1,4 @@
-"""Tests of lmconman/app.py and lmconman/db.py against a real database: the
+"""Tests of lib/lmcm/app.py and lib/lmcm/db.py against a real database: the
 one the configuration in LMCONMAN_CONFIG_DIR names, built and seeded, as the
 app role. The application runs in the test's own process; no server is
 started. Refuses to run without LMCONMAN_CONFIG_DIR, or with it naming config/.
@@ -11,9 +11,9 @@ import unittest
 import httpx
 
 import scratch
-from lmconman import config as configuration
-from lmconman.app import create_app, status_for
-from lmconman.db import Refused, call, connect
+from lmcm import config as configuration
+from lmcm.app import create_app, status_for
+from lmcm.db import Refused, call, connect
 
 
 def setUpModule():
