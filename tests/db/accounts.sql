@@ -165,6 +165,43 @@ SELECT pg_temp.refused('a new password not given',
 SELECT pg_temp.refused('a theme that does not exist',
   $$SELECT set_theme(pg_temp.t('kim'), 'blue')$$, 'theme_invalid');
 
+-- A theme of one's own --------------------------------------------------------------
+
+SELECT pg_temp.refused('the custom theme is not a choice before it is turned on',
+  $$SELECT set_theme(pg_temp.t('kim'), 'custom')$$, 'theme_invalid');
+SELECT set_custom_theme(pg_temp.t('kim'), true, '{"base": "light-hc", "colors": {"bg": "#102030"}}');
+SELECT pg_temp.ok('turning it on stores its colors and makes it the theme',
+  (SELECT (theme, custom_theme_on, custom_theme #>> '{colors,bg}') = ('custom', true, '#102030')
+   FROM session_check(pg_temp.t('kim'))));
+SELECT set_theme(pg_temp.t('kim'), 'dark');
+SELECT pg_temp.ok('  another theme can be chosen while it is on',
+  (SELECT (theme, custom_theme_on) = ('dark', true) FROM session_check(pg_temp.t('kim'))));
+SELECT set_custom_theme(pg_temp.t('kim'), false, '{"base": "light-hc", "colors": {"bg": "#102030"}}');
+SELECT pg_temp.ok('  turning it off leaves another theme as it is',
+  (SELECT theme FROM session_check(pg_temp.t('kim'))) = 'dark');
+SELECT set_custom_theme(pg_temp.t('kim'), true, '{"base": "light-hc", "colors": {"bg": "#102030"}}');
+SELECT set_custom_theme(pg_temp.t('kim'), false, '{"base": "light-hc", "colors": {"bg": "#102030"}}');
+SELECT pg_temp.ok('  turning it off while it is in use goes back to the theme it started from, and keeps its colors',
+  (SELECT (theme, custom_theme_on, custom_theme #>> '{colors,bg}') = ('light-hc', false, '#102030')
+   FROM session_check(pg_temp.t('kim'))));
+SELECT pg_temp.refused('a custom theme that is ' || what, format('SELECT set_custom_theme(pg_temp.t(%L), true, %L)', 'kim', custom),
+    'custom_theme_invalid')
+  FROM (VALUES
+    ('missing', NULL),
+    ('not an object', '[]'),
+    ('without a base', '{"colors": {}}'),
+    ('without colors', '{"base": "dark"}'),
+    ('from a theme that does not exist', '{"base": "device", "colors": {}}'),
+    ('a color by name', '{"base": "dark", "colors": {"bg": "red"}}'),
+    ('a color and more', '{"base": "dark", "colors": {"bg": "#102030; x"}}'),
+    ('a number for a color', '{"base": "dark", "colors": {"bg": 102030}}'),
+    ('a name with a space', '{"base": "dark", "colors": {"b g": "#102030"}}'),
+    ('more than its colors', '{"base": "dark", "colors": {}, "more": 1}'),
+    ('61 colors', (SELECT jsonb_build_object('base', 'dark', 'colors', jsonb_object_agg('c' || n, '#102030'))::text
+                   FROM generate_series(1, 61) AS n))) AS bad (what, custom);
+SELECT pg_temp.ok('  none of which changed it',
+  (SELECT (theme, custom_theme #>> '{colors,bg}') = ('light-hc', '#102030') FROM session_check(pg_temp.t('kim'))));
+
 -- One's own username and display name ---------------------------------------------
 
 SELECT set_username(pg_temp.t('sam'), 'samuel');

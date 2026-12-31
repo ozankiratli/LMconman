@@ -37,6 +37,8 @@ test("Transcribe, profile and administration are screens within the chat's view"
   assert.deepEqual(panelOf("#/profile/account"), { name: "profile", tab: "account" });
   assert.deepEqual(panelOf("#/profile/connections"), { name: "profile", tab: "connections" });
   assert.deepEqual(panelOf("#/profile/files"), { name: "profile", tab: "files" });
+  assert.deepEqual(panelOf("#/profile/appearance"), { name: "profile", tab: "appearance" });
+  assert.equal(panelOf("#/admin/appearance"), null);
   assert.deepEqual(panelOf("#/admin"), { name: "admin", tab: "connections" });
   assert.deepEqual(panelOf("#/admin/users"), { name: "admin", tab: "users" });
   assert.deepEqual(panelOf("#/admin/connections"), { name: "admin", tab: "connections" });

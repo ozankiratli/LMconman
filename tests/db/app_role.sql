@@ -35,7 +35,7 @@ DECLARE
     'admin_accounts', 'admin_create_account', 'admin_delete_account', 'admin_make_admin',
     'admin_reset_password', 'admin_set_active', 'admin_set_setting', 'admin_settings',
     'delete_own_account', 'give_up_admin', 'link_identity', 'password_salt', 'session_check',
-    'set_display_name', 'set_password', 'set_theme', 'set_username', 'sign_in_identity',
+    'set_custom_theme', 'set_display_name', 'set_password', 'set_theme', 'set_username', 'sign_in_identity',
     'sign_in_password', 'sign_out', 'sign_out_others', 'sign_up_identity', 'sign_up_open',
     'sign_up_password', 'unlink_identity',
     -- connections

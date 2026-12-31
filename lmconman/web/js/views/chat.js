@@ -827,32 +827,37 @@ export async function chat(app, allModels) {
   // The screens beside the list ---------------------------------------------------------
 
   // The theme buttons: high contrast, pressed while it is on, which turns it
-  // on and off, keeping light or dark; and light and dark, a sun in a dark
-  // theme and a moon in a light one, which switches between them, keeping
-  // high contrast. Each stores the account's theme.
+  // on and off, keeping light or dark; and light and dark, marked with the theme
+  // in use, a sun in a light one, a moon in a dark one and a ring of its colors
+  // in one's custom theme, which switches between them, keeping high contrast.
+  // While the custom theme is on, dark goes on to it, and it to light; it has no
+  // high contrast to turn on. Each stores the account's theme.
   const deviceDark = window.matchMedia("(prefers-color-scheme: dark)");
   function themeButtons() {
     const store = async (next) => {
-      applyTheme(next);
+      applyTheme(next, app.me.custom_theme);
       try {
         changed(await api("PUT", "me/theme", { theme: next }));
       } catch (error) {
         failed(error);
       }
     };
-    const dark = isDark(app.me.theme, deviceDark.matches);
+    const next = flipped(app.me.theme, deviceDark.matches, app.me.custom_theme_on);
+    const own = app.me.theme === "custom";
     const high = app.me.theme.endsWith("-hc");
-    const label = dark ? "Switch to the light theme" : "Switch to the dark theme";
+    const label = next === "custom" ? "Switch to your custom theme"
+      : isDark(next, false) ? "Switch to the dark theme" : "Switch to the light theme";
     return h("span", { class: "theme-buttons" },
       h("button", {
-        type: "button", class: "button button-icon contrast-toggle", "aria-label": "High contrast",
-        "aria-pressed": String(high), title: high ? "Turn high contrast off" : "Turn high contrast on",
+        type: "button", class: "button button-icon contrast-toggle", "aria-label": "High contrast", disabled: own,
+        "aria-pressed": String(high),
+        title: own ? "A custom theme has no high contrast" : high ? "Turn high contrast off" : "Turn high contrast on",
         onclick: () => store(contrasted(app.me.theme, deviceDark.matches)),
       }, h("span", { class: "contrast-glyph", "aria-hidden": "true" })),
       h("button", {
         type: "button", class: "button button-icon theme-toggle", "aria-label": label, title: label,
-        onclick: () => store(flipped(app.me.theme, deviceDark.matches)),
-      }, icon(dark ? "sun" : "moon")));
+        onclick: () => store(next),
+      }, own ? h("span", { class: "custom-glyph", "aria-hidden": "true" }) : icon(isDark(app.me.theme, deviceDark.matches) ? "moon" : "sun")));
   }
 
   // The theme buttons in the chat's top bar, in a screen's, and in the
@@ -909,7 +914,7 @@ export async function chat(app, allModels) {
   function changed(me) {
     const before = app.me;
     app.me = me;
-    applyTheme(me.theme);
+    applyTheme(me.theme, me.custom_theme);
     drawLinks(state.panel, state.tab);
     chatThemes = redrawn(chatThemes);
     if (panelThemes) panelThemes = redrawn(panelThemes);

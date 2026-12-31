@@ -60,14 +60,14 @@ async function view() {
   app.me = await signedIn();
   const name = route(location.hash);
   if (name === "nextcloud") {
-    if (app.me) applyTheme(app.me.theme);
+    if (app.me) applyTheme(app.me.theme, app.me.custom_theme);
     return { name, el: nextcloud(app) };
   }
   if (!app.me) {
     const signingUp = name === "sign-up" && app.options.password_login && app.options.sign_up_open;
     return signingUp ? { name: "sign-up", el: signUp(app) } : { name: "sign-in", el: signIn(app) };
   }
-  applyTheme(app.me.theme);
+  applyTheme(app.me.theme, app.me.custom_theme);
   if (app.me.must_change_password) return { name: "first-password", el: firstPassword(app) };
   return chat(app, await api("GET", "models"));
 }

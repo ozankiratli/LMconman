@@ -297,6 +297,13 @@ class Page:
             ' return [r.x + r.width / 2, r.y + r.height / 2]; })()')
         self.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
 
+    def drag(self, start: tuple, end: tuple):
+        """Presses the mouse at START, moves it to END, and lets it go there;
+        with the two the same, a click."""
+        for kind, (x, y) in (("mouseMoved", start), ("mousePressed", start), ("mouseMoved", end), ("mouseReleased", end)):
+            self.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "none" if kind == "mouseMoved" and start == end else "left",
+                                                   "buttons": 0 if kind == "mouseReleased" else 1, "clickCount": 1})
+
     def prefer(self, scheme: str):
         self.send("Emulation.setEmulatedMedia", {"features": [
             {"name": "prefers-color-scheme", "value": scheme},
@@ -773,7 +780,7 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
     dialog = 'document.querySelector("dialog[open]")'
 
     page.open("#/chat")
-    toggle = 'document.querySelector("[aria-label^=\'Switch to the\']")'
+    toggle = 'document.querySelector(".theme-toggle")'
     assert page.evaluate(f'{toggle}.getAttribute("aria-label")') == "Switch to the light theme"
     page.evaluate(f'{toggle}.click()')
     eventually(lambda: alex.get("/api/me").json()["theme"] == "light", "the theme stored as light")
@@ -811,6 +818,197 @@ def settings_flows(page: Page, cookie: str, servers: ShotServers) -> Iterator[st
                       f' && {contrast}.getAttribute("aria-pressed") === "{pressed}"')
     yield ("profile settings have no theme; the high contrast button turns it on and off, pressed while it is on,"
            " the light and dark button keeps it, and the account keeps each")
+
+    # Every text's size on the page, each written as it is styled.
+    texts = ('[...document.body.querySelectorAll("*")].filter((e) => e.checkVisibility() && [...e.childNodes]'
+             '.some((n) => n.nodeType === 3 && n.data.trim())).map((e) => parseFloat(getComputedStyle(e).fontSize))')
+    chosen = '[...document.querySelectorAll(".text-sizes [aria-pressed=true]")].map((b) => b.textContent)'
+    page.evaluate('document.querySelector(".tabs [href=\'#/profile/appearance\']").click()')
+    page.wait_for('document.querySelector(".text-sizes") !== null')
+    assert page.evaluate(chosen) == ["Medium"], page.evaluate(chosen)
+    medium = page.evaluate(texts)
+    assert len(medium) > 10 and page.evaluate("parseFloat(getComputedStyle(document.body).fontSize)") == 15, medium
+    for label, body in (("Small", 12), ("Large", 18), ("Huge", 22)):
+        page.evaluate(f'[...document.querySelectorAll(".text-sizes button")].find((b) => b.textContent === "{label}").click()')
+        assert page.evaluate(chosen) == [label], page.evaluate(chosen)
+        grown = page.evaluate(texts)
+        assert [round(size * 15 / body, 2) for size in grown] == [round(size, 2) for size in medium], (label, medium, grown)
+    heights = {}
+    for label in ("Small", "Medium", "Large"):
+        page.evaluate(f'[...document.querySelectorAll(".text-sizes button")].find((b) => b.textContent === "{label}").click()')
+        heights[label] = page.evaluate('document.querySelector(".text-sizes .button").offsetHeight')
+    assert heights["Small"] <= 32 and heights["Medium"] >= 40 and heights["Large"] >= 40, heights
+    page.evaluate('[...document.querySelectorAll(".text-sizes button")].find((b) => b.textContent === "Huge").click()')
+    page.cookie(cookie, None)
+    page.open("#/sign-in")
+    assert page.evaluate("parseFloat(getComputedStyle(document.body).fontSize)") == 22
+    page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
+    page.open("#/profile/appearance")
+    assert page.evaluate(chosen) == ["Huge"], page.evaluate(chosen)
+    page.evaluate('localStorage.setItem("lmconman.textSize", "enormous")')
+    page.open("#/profile/appearance")
+    assert page.evaluate(chosen) == ["Medium"], page.evaluate(chosen)
+    page.evaluate('[...document.querySelectorAll(".text-sizes button")].find((b) => b.textContent === "Medium").click()')
+    yield ("Appearance sets the text size, every text on the page growing or shrinking by the same measure, buttons and the"
+           " list's rows closer together at small, and the browser"
+           " keeps it when the page is loaded again and when signed out; a size it does not know is medium")
+
+    def stored() -> tuple:
+        me = alex.get("/api/me").json()
+        return me["theme"], me["custom_theme_on"], me["custom_theme"]
+
+    def open_picker(color: str) -> None:
+        page.evaluate(f'{{ const s = document.querySelector("[data-color={color}]"); s.focus(); s.click(); }}')
+        assert page.evaluate(f'{picker}.closest("dialog").matches(":modal")')
+
+    def close_picker(word: str) -> None:
+        page.evaluate(f'[...document.querySelectorAll("dialog[open] .dialog-foot button")].find((b) => b.textContent === "{word}").click()')
+        page.wait_for('document.querySelector("dialog") === null')
+
+    def type_code(value: str) -> None:
+        page.evaluate(f'{{ const i = {picker}.querySelector("[type=text]"); i.value = "{value}";'
+                      ' i.dispatchEvent(new Event("input")); i.dispatchEvent(new Event("change")); }')
+
+    def pick(color: str, value: str) -> None:
+        open_picker(color)
+        type_code(value)
+        close_picker("Save")
+
+    def slide(part: str, value: int) -> None:
+        page.evaluate(f'{{ const i = {picker}.querySelector("[data-part={part}]"); i.value = "{value}"; i.dispatchEvent(new Event("input")); }}')
+
+    picker = 'document.querySelector("dialog[open] .color-picker")'
+    places = f'[...{picker}.querySelectorAll("[type=range]")].map((s) => Number(s.value))'
+    behind = "getComputedStyle(document.body).backgroundColor"
+    shown = '[...document.querySelectorAll(".swatch-row")].filter((r) => r.checkVisibility()).length'
+    line = '(name) => document.querySelector(`[data-color=${name}]`).closest(".swatch-row").querySelector(".swatch-warning").textContent'
+    resets = '[...document.querySelectorAll(".swatch-row .button-small:not([hidden])")].map((b) => b.getAttribute("aria-label"))'
+    switch = 'document.querySelector(".switch-input")'
+    fixed = 'document.querySelector(".button-fixed")'
+    dark = page.evaluate(behind)
+    assert page.evaluate(shown) == 0
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: stored() == ("custom", True, {"base": "dark", "colors": {}}), "the custom theme on")
+    page.wait_for(f'{contrast}.disabled && {toggle}.getAttribute("aria-label") === "Switch to the light theme"')
+    assert page.evaluate(behind) == dark and page.evaluate(shown) == 8 and page.evaluate(f"{fixed}.hidden")
+    page.evaluate('document.querySelector(".more-colors summary").click()')
+    assert page.evaluate(shown) == 30, page.evaluate(shown)
+    open_picker("bg")
+    type_code("#f0e0c0")
+    assert page.evaluate(behind) == "rgb(240, 224, 192)" and stored()[2]["colors"] == {}, page.evaluate(behind)
+    close_picker("Cancel")
+    assert page.evaluate(behind) == dark and stored()[2]["colors"] == {} and page.evaluate(resets) == [], page.evaluate(behind)
+    pick("bg", "#f0e0c0")
+    eventually(lambda: stored()[2]["colors"] == {"bg": "#f0e0c0"}, "the page's color stored")
+    assert page.evaluate('[...document.querySelectorAll(".swatch-warning")].every((w) => w.textContent === "")')
+    assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "light"
+    pick("text", "#f0e0c0")
+    assert page.evaluate(f'({line})("text")').startswith("Hard to read on the page"), page.evaluate(f'({line})("text")')
+    assert page.evaluate("getComputedStyle(document.body).color") == "rgb(240, 224, 192)"
+    assert page.evaluate(resets) == ["Reset Page", "Reset Text"], page.evaluate(resets)
+    assert page.evaluate(f'[getComputedStyle({fixed}).color, getComputedStyle({fixed}).backgroundColor]') == ["rgb(0, 0, 0)", "rgb(255, 255, 255)"]
+    page.evaluate('document.querySelector("[aria-label=\'Reset Text\']").click()')
+    assert page.evaluate(f'({line})("text")') == "" and page.evaluate(resets) == ["Reset Page"]
+    eventually(lambda: stored()[2]["colors"] == {"bg": "#f0e0c0"}, "the text's color reset")
+    page.evaluate(f'{fixed}.click()')
+    eventually(lambda: stored()[2]["colors"] == {}, "every color reset")
+    assert page.evaluate(behind) == dark
+    page.evaluate(f'{fixed}.click()')
+    eventually(lambda: stored()[2]["colors"] == {"bg": "#f0e0c0"}, "the reset undone")
+    assert page.evaluate(behind) == "rgb(240, 224, 192)"
+    yield ("a custom theme starts as a copy of the one in use, shows a color as it is picked and stores it once saved, keeps"
+           " the rest readable, says what is hard to read, and resets one color or all, which can be undone")
+
+    open_picker("bg")
+    code = f'{picker}.querySelector("[type=text]").value'
+    samples = f'[...{picker}.querySelectorAll(".color-sample span")].map((s) => getComputedStyle(s).backgroundColor)'
+    assert page.evaluate(places) != [240, 100, 50] and page.evaluate(code) == "#f0e0c0"
+    type_code("00F")
+    assert page.evaluate(places) == [240, 100, 50] and page.evaluate(code) == "#0000ff", page.evaluate(places)
+    assert page.evaluate(samples) == ["rgb(240, 224, 192)", "rgb(0, 0, 255)"], page.evaluate(samples)
+    slide("Lightness", 25)
+    assert page.evaluate(behind) == "rgb(0, 0, 128)" and page.evaluate(code) == "#000080", page.evaluate(behind)
+    slide("Saturation", 0)
+    assert page.evaluate(places) == [240, 0, 25] and page.evaluate(behind) == "rgb(64, 64, 64)", page.evaluate(places)
+    slide("Saturation", 100)
+    type_code("no color")
+    assert page.evaluate(code) == "#000080" and page.evaluate(behind) == "rgb(0, 0, 128)"
+    assert page.evaluate('getComputedStyle(document.querySelector("dialog"), "::backdrop").backgroundColor') == "rgba(0, 0, 0, 0)"
+    assert stored()[2]["colors"] == {"bg": "#f0e0c0"}, stored()
+    tracks = page.evaluate(f'[...{picker}.querySelectorAll("[type=range]")].map((s) => getComputedStyle(s).backgroundImage)')
+    assert len(set(tracks)) == 3 and all(track.startswith("linear-gradient") for track in tracks), tracks
+    swatch = 'document.querySelector("[data-color=bg]")'
+    assert page.evaluate(f"getComputedStyle({swatch}).backgroundColor") == "rgb(0, 0, 128)"
+    page.evaluate(f'{picker}.querySelector("[type=text]").dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter" }}))')
+    page.wait_for('document.querySelector("dialog") === null')
+    eventually(lambda: stored()[2]["colors"] == {"bg": "#000080"}, "the color stored by Enter")
+    assert page.evaluate(f"document.activeElement === {swatch}")
+    open_picker("bg")
+    type_code("#f0e0c0")
+    page.evaluate('document.querySelector("dialog").requestClose()')
+    page.wait_for('document.querySelector("dialog") === null')
+    assert page.evaluate(behind) == "rgb(0, 0, 128)" and page.evaluate(f"getComputedStyle({swatch}).backgroundColor") == "rgb(0, 0, 128)"
+    pick("bg", "#f0e0c0")
+    eventually(lambda: stored()[2]["colors"] == {"bg": "#f0e0c0"}, "the page's color stored again")
+    yield ("a color's square opens a dialog over the page, not dimmed: sliders for hue, saturation and lightness, a gray keeping"
+           " its hue, a code of three or six digits, and the color before beside the one now; Save or Enter stores it, closing goes"
+           " back, and what is no color changes nothing")
+
+    middle = '(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }'
+    edge = page.evaluate('[...document.querySelectorAll(".swatch-row")].filter((r) => r.checkVisibility()).map((r) => r.querySelector(".swatch").getBoundingClientRect().left'
+                         ' - r.getBoundingClientRect().left)')
+    assert len(set(edge)) == 1 and edge[0] > 40, edge
+    assert page.evaluate('document.querySelector("[aria-label=\'Reset Page\']").getBoundingClientRect().right'
+                         ' < document.querySelector("[data-color=bg]").getBoundingClientRect().left')
+    at = page.evaluate(f'({middle})("[data-color=bg]")')
+    page.drag(at, at)
+    page.wait_for(f"{picker} !== null")
+    grown = page.evaluate('(() => { const d = document.querySelector("dialog"), s = getComputedStyle(d);'
+                          ' return [s.animationName, ...s.transformOrigin.split(" ").map(parseFloat).map((v, i) => v + [d.offsetLeft, d.offsetTop][i])]; })()')
+    assert grown[0] == "grow" and all(abs(a - b) < 1 for a, b in zip(grown[1:], at)), (grown, at)
+    box = page.evaluate('(() => { const r = document.querySelector("dialog").getBoundingClientRect(); return [r.x, r.y, r.right, r.bottom]; })()')
+    thumb = page.evaluate(f'({middle})("dialog [data-part=Lightness]")')
+    outside = (box[2] + 40, thumb[1])
+    page.drag(thumb, outside)
+    assert page.evaluate(places)[2] == 100 and page.evaluate(f"{picker} !== null"), page.evaluate(places)
+    page.drag(page.evaluate(f'({middle})("dialog [type=text]")'), outside)
+    assert page.evaluate(f"{picker} !== null")
+    page.drag((box[0] + 4, box[1] + 4), (box[0] + 4, box[1] + 4))
+    assert page.evaluate(f"{picker} !== null")
+    page.drag(outside, outside)
+    page.wait_for('document.querySelector("dialog") === null')
+    assert page.evaluate(behind) == "rgb(240, 224, 192)" and stored()[2]["colors"] == {"bg": "#f0e0c0"}, stored()
+    yield ("Reset stands left of its color's square, and the squares line up without it; the dialog grows out of the square"
+           " pressed, and a press outside it cancels, and a slider or selected text let go outside does not")
+
+    for theme, label in (("light", "Switch to the dark theme"), ("dark", "Switch to your custom theme"),
+                         ("custom", "Switch to the light theme")):
+        page.evaluate(f'{toggle}.click()')
+        eventually(lambda: stored()[0] == theme, f"the theme stored as {theme}")
+        page.wait_for(f'{toggle}.getAttribute("aria-label") === "{label}"')
+        assert (page.evaluate(behind) == "rgb(240, 224, 192)") == (theme == "custom"), theme
+        assert page.evaluate(f"{contrast}.disabled") == (theme == "custom"), theme
+        mark = {"light": "icon-sun", "dark": "icon-moon", "custom": "custom-glyph"}[theme]
+        assert page.evaluate(f"{toggle}.firstElementChild.classList.contains('{mark}')"), theme
+    page.cookie(cookie, None)
+    page.open("#/sign-in")
+    assert page.evaluate(behind) == "rgb(240, 224, 192)", page.evaluate(behind)
+    page.cookie(cookie, signed_in("alex", PASSWORD).cookies[cookie])
+    page.open("#/profile/appearance")
+    assert page.evaluate(behind) == "rgb(240, 224, 192)" and page.evaluate(shown) == 8
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: stored() == ("dark", False, {"base": "dark", "colors": {"bg": "#f0e0c0"}}), "the custom theme off")
+    page.wait_for(f'{toggle}.getAttribute("aria-label") === "Switch to the light theme" && !{contrast}.disabled')
+    assert page.evaluate(behind) == dark and page.evaluate(shown) == 0
+    page.evaluate(f'{switch}.click()')
+    page.wait_for(f'{behind} === "rgb(240, 224, 192)"')
+    page.evaluate(f'{switch}.click()')
+    eventually(lambda: stored()[:2] == ("dark", False), "the custom theme off again")
+    page.wait_for(f'{toggle}.getAttribute("aria-label") === "Switch to the light theme"')
+    page.open("#/profile")
+    yield ("while the custom theme is on, the light and dark button goes light, dark, custom, marked with the one in use, with"
+           " high contrast off in the last;"
+           " the browser keeps it when signed out; turned off, it is no choice, and its colors come back when it is on again")
 
     page.evaluate(f'({fill})("New password", "Brand New-Horse 55-Battery!")')
     typed = page.evaluate('{ const l = [...document.querySelectorAll("label")].find((x) => x.textContent === "New password");'
@@ -1315,7 +1513,7 @@ def settings_screens(page: Page, name) -> None:
     NAME(screen): profile settings' Account tab, at its top, at Your chats
     and at its end;
     deleting one's account, before and after its username is typed; giving up
-    admin as the only admin; their Connections tab; their Files tab, and deleting all; the users, at their top, adding one, and at the
+    admin as the only admin; their Appearance tab, at medium and at huge, with the custom theme on, and at its end with a color changed; their Connections tab; their Files tab, and deleting all; the users, at their top, adding one, and at the
     accounts; resetting a password; the connections, with the first chosen,
     and its models, and on a phone a model's dialog; its editor, and removing it; members' own servers; and Find out
     on pi, asked and done, after which what it found is forgotten again, so
@@ -1346,6 +1544,28 @@ def settings_screens(page: Page, name) -> None:
     page.wait_for(dialog)
     page.shot(name("profile-give-up"))
     page.evaluate(close)
+    page.open("#/profile/appearance")
+    page.shot(name("profile-appearance"))
+    page.evaluate(f'({button})("Huge")')
+    page.evaluate(drawn)
+    page.shot(name("profile-appearance-huge"))
+    page.evaluate(f'({button})("Medium")')
+    page.evaluate('document.querySelector(".switch-input").click()')
+    page.wait_for('document.querySelector(".contrast-toggle").disabled')
+    page.shot(name("profile-custom"))
+    page.evaluate('document.querySelector("[data-color=muted]").click()')
+    page.evaluate('{ const i = document.querySelector(".color-picker [type=text]"); i.value = "#777777"; i.dispatchEvent(new Event("input")); }')
+    page.evaluate(drawn)
+    page.shot(name("profile-custom-picker"))
+    page.evaluate('document.querySelector("dialog .button-main").click()')
+    page.wait_for('document.querySelector("dialog") === null')
+    page.evaluate('document.querySelector(".more-colors summary").click()')
+    page.evaluate(to_end)
+    page.evaluate(drawn)
+    page.shot(name("profile-custom-more"))
+    page.evaluate(f'({button})("Reset all colors")')
+    page.evaluate('document.querySelector(".switch-input").click()')
+    page.wait_for('!document.querySelector(".contrast-toggle").disabled')
     page.open("#/profile/connections")
     page.wait_for('document.querySelector(".own-servers .connection-models h2") !== null')
     page.shot(name("profile-connections"))
@@ -2079,6 +2299,47 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert band() == "The model's server answered with an error (HTTP 500). It said: model crashed", band()
     assert len(stored_files()) == before
     yield "a transcription that fails says why, and keeps nothing"
+
+    def small_ones() -> list:
+        return page.evaluate('[...document.querySelectorAll(".input, .button")].filter((e) => e.checkVisibility()).filter((e) =>'
+                             ' e.matches(".input") ? parseFloat(getComputedStyle(e).fontSize) < 16'
+                             ' : Math.min(e.offsetHeight, e.offsetWidth) < 40).map((e) => e.outerHTML.slice(0, 90))')
+
+    page.size(390, 844, True)
+    for size in ("small", "medium"):
+        page.evaluate(f'localStorage.setItem("lmconman.textSize", "{size}")')
+        for screen in (f"#/chat/{alex.get('/api/conversations').json()[0]['conversation_id']}", "#/transcribe", "#/profile",
+                       "#/profile/files", "#/admin/connections", "#/admin/users"):
+            page.open(screen)
+            time.sleep(0.3)
+            assert page.evaluate("document.documentElement.dataset.size || 'medium'") == size
+            assert small_ones() == [], (size, screen, small_ones())
+            assert page.evaluate("document.documentElement.scrollWidth") <= 390, (size, screen)
+    page.open("#/profile/files")
+    page.wait_for('document.querySelector(".file") !== null')
+    page.evaluate('document.querySelector(".file").scrollIntoView({ block: "center" })')
+    tapped = page.evaluate('(() => { const [row, picture, box] = [".file", ".file-preview", ".file-tick input"]'
+                           '.map((s) => document.querySelector(s).getBoundingClientRect());'
+                           ' const at = (x, y) => document.elementFromPoint(x, y).closest(".file-tick") !== null;'
+                           ' return [at(row.left + 3, row.top + 3), at(picture.left - 3, row.bottom - 3), at(picture.left + 5, picture.top + 5),'
+                           ' Math.abs(box.top + box.height / 2 - picture.top - picture.height / 2) < 1]; })()')
+    assert tapped == [True, True, False, True], tapped
+    page.open(f"#/chat/{alex.get('/api/conversations').json()[0]['conversation_id']}")
+    page.evaluate('document.querySelector(".menu").click()')
+    assert small_ones() == [], small_ones()
+    gaps = page.evaluate('(() => { const r = [...document.querySelectorAll(".entry.open .entry-actions .button")].map((b) => b.getBoundingClientRect());'
+                         ' return [r[1].left - r[0].right, r[2].left - r[1].right]; })()')
+    assert gaps == [6, 16], gaps
+    page.size(1280, 800, False)
+    rows = '[".entry-actions .button", ".entry", ".topbar"].map((s) => document.querySelector(s).offsetHeight)'
+    medium = page.evaluate(rows)
+    assert page.evaluate('document.querySelector(".entry-actions .button").offsetWidth') == 32
+    page.evaluate('document.documentElement.dataset.size = "small"')
+    small = page.evaluate(rows)
+    assert small[0] == 24 and all(a < b for a, b in zip(small, medium)), (small, medium)
+    page.evaluate('delete document.documentElement.dataset.size')
+    yield ("on a touch screen every field's text is 16 px and every button at least 40, a file's tick takes a tap beside its"
+           " picture, and Delete stands apart from Export in the list; with a mouse the small buttons stay small")
 
     model = {m["name"]: m["model_id"] for m in alex.get("/api/models").json()}[qwen]
 

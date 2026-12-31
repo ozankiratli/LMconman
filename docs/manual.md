@@ -13,7 +13,7 @@ This manual grows with LMconman. So far it covers setting up the Python environm
 - **PostgreSQL 16 or newer**, with its `psql` and `pg_dump` clients.
 - **A reverse proxy serving HTTPS**, recommended. Browsers allow the microphone only on pages served over HTTPS or from `localhost`, so without it, speaking to a model is not available; uploading a recording still works.
 
-## Setting up
+## Installing
 
 Run every command below from LMconman's folder, in this order.
 
@@ -139,7 +139,9 @@ From LMconman's folder, with the address and port of `server.host` and `server.p
 
 Then open the address in `server.public_url` in a browser. The page asks for an account; the first account made is the administrator's. Open LMconman at that address and no other: the backend refuses a change sent from a page at any other address, so a page opened at the bare port, while `public_url` names your reverse proxy's address, shows the sign-in card but cannot sign in.
 
-## Connections
+## Settings
+
+### Connections
 
 The admin adds the model servers LMconman uses. A connection has a name, a base URL, a key if the server takes one, and a protocol, which LMconman detects when it is left empty.
 
@@ -178,28 +180,11 @@ The admin adds the model servers LMconman uses. A connection has a name, a base 
 
 **Speech** is transcribed by a model on a server with the OpenAI-compatible transcription endpoint, `/audio/transcriptions` under its base URL; Ollama has none. A plain OpenAI-compatible server does not say which of its models transcribe, so the admin marks them, or lets Find out test them. A model marked as not transcribing, or on an Ollama connection, is not asked. Audio up to `storage.max_upload_mb` is taken as WAV, FLAC, Ogg, WebM, MP4 or MP3. A file transcribed on the *Transcribe* screen is kept with its transcript among the person's files; a recording made with the microphone in the chat box is transcribed into the message and not kept.
 
-## Searching
+### Appearance
 
-*Search all chats*, in the middle of the top bar, or *Search* in the list of conversations on a phone or in a narrow window, looks through every one of a person's own conversations: their titles, and every message in them, in every version. A conversation is found when its title, or one of its messages, holds every word typed, in any order, in capitals or not; a part of a word counts, and a model's reasoning is not searched. The 50 most recently changed are listed, each with up to three of the messages found. *another version* marks a message the conversation does not show now, because it was edited or regenerated since; opening it switches the conversation to that version. The search runs on LMconman's own database, and what is typed is not written to the server's log of requests.
+The *Appearance* tab in profile settings sets the text size: small, medium, large or huge. It is kept in the browser and not with the account, so a phone and a desktop can differ, and everyone who uses the same browser has the same size. The sizes are measured from the browser's own default text size, so a larger default there makes all four larger.
 
-## Files
-
-*Files*, under the list of conversations and in profile settings, lists a person's own files, newest first: the images attached to their chats or imported with them, the audio files they transcribed, and the transcripts. It gives their number and size together, and filters them by kind, or to the images no chat uses. *Download* and *Delete* are beside each file, and *Delete selected* deletes the ones ticked.
-
-**Deleting a file** asks first, and says when messages use it. A message that held a deleted image keeps its text, and one that held nothing else says *Image deleted*. The image is gone from every version of the messages it was in, and is not sent to a model again. Neither the file nor its place in a message can be brought back.
-
-**Deleting a chat** keeps its images, unless *Also delete its images* is ticked in the dialog that asks. It is offered when the chat has images no other chat uses, in any version of its messages; an image another chat uses is kept either way.
-
-## Exporting and importing chats
-
-*Export*, beside *Rename* and *Delete* in the list of conversations, which show on a conversation pointed at, or on a touch screen on the open one, downloads that conversation; *Export* under a reply downloads the reply with the message it answers; and *Your chats*, in profile settings, downloads every conversation at once. *Choose messages*, in the export of a conversation or a reply, lists the conversation's questions, each with its reply, to search and tick, and *Choose chats*, in the export of a conversation and in *Your chats*, lists the conversations by title the same way; what is ticked stays ticked while the search hides it, and is downloaded in one file. Each export comes in two forms:
-
-- **JSON** holds every version of every message, the edited and regenerated ones too, each with its time, the names of its model and connection, its reasoning, and its images, inside the file. It is the form LMconman imports.
-- **Markdown** holds what the conversation shows: its title, and each message on the path shown, under who wrote it and when, in UTC, a reply's reasoning quoted before it. An image is named, not included.
-
-**Import**, in *Your chats*, takes a JSON file LMconman exported, here or on another LMconman, and adds each conversation in it to one's own as a new one; nothing already there is changed. The conversations and their messages keep their times, and are listed by when they last changed. Each conversation takes the model of the same name on a connection of the same name, the household's before one's own, when there is one; otherwise it has none until one is chosen in it. Replies keep the names of the models that wrote them. A reply's export comes back as a conversation of two messages, and chosen messages as one conversation, each following the one chosen before it. An export of chosen messages holds only the versions shown. A file is imported whole or not at all.
-
-**The upload limit**, `storage.max_upload_mb`, applies to an import, and an image takes a third more room in a JSON export than on disk. An export of everything with many images can be larger than the limit, and is then refused. Conversations exported one at a time make smaller files, and a larger limit lets a larger file in.
+**A custom theme** is turned on in the same tab, and is kept with the account. It starts as a copy of the theme in use, and every color in it can be changed: eight main ones first, and the rest under *More colors*. A color's square opens its picker: sliders for its hue, saturation and lightness, and its code, such as `#40e0d0`, to type or paste. The page behind shows the color as it is picked; *Save* keeps it, and *Cancel*, or a press outside the picker, goes back. The colors left alone follow the ones changed, and are kept readable; a color picked by hand is never refused, and a line beside it says where it is hard to read. *Reset* beside a color, or *Reset all colors*, goes back to the theme it started from. While the custom theme is on, the light and dark button, which shows the theme in use, goes light, dark, custom, and high contrast is not available in the last. Turning it off keeps its colors for the next time. To start from another theme, reset all the colors, turn it off, choose the theme, and turn it on again.
 
 ## Signing in with Nextcloud
 
@@ -216,7 +201,7 @@ How people use it:
 - **In profile settings,** anyone signed in can connect their account to their Nextcloud account, and disconnect it again, unless Nextcloud is the account's only way in. Profile settings show the Nextcloud user it is connected to. An administrator cannot connect someone else's account.
 - **What LMconman keeps:** the Nextcloud user's id. A token from Nextcloud's OAuth 2.0 is not limited in what it may do: it gives full access to the person's Nextcloud account, which is why Nextcloud's manual advises against using Nextcloud to sign in to other services. LMconman uses the token once, to learn who signed in, and keeps nothing of it.
 
-## Configuration
+### Configuration
 
 `config/config.yml` explains each setting where it is set. In short:
 
@@ -230,3 +215,28 @@ How people use it:
   - the session cookie's name, whether it is sent over HTTPS only (it should be), and how long a session lasts: 180 days, with or without use, by default.
 - **nextcloud:** for signing in with Nextcloud. `instance_address` is your Nextcloud's address, as people's browsers reach it. The three sign-in addresses, `authorize_url`, `token_url` and `profile_url`, are made from it, and the template leaves them commented out; uncomment one only to change it. Browsers open `authorize_url`, and LMconman's machine calls the other two, so if that machine reaches your Nextcloud at a different address, set those two. If your Nextcloud is not set up with pretty URLs, uncomment `authorize_url` and `token_url` and add `/index.php` after your Nextcloud's address in both. `client_id` and `client_secret` come from registering LMconman as an OAuth 2.0 client in your Nextcloud. `redirect_uri`, the address Nextcloud sends people back to, is `server.public_url` followed by `/auth/nextcloud/callback`, and is the redirect address to register there; the template leaves it commented out, and if you uncomment it to change it, it must match the registered address character for character. *Signing in with Nextcloud*, above, describes the registration.
 - **connections:** `encryption_key` encrypts the keys of your model connections in the database, so that a dump or backup of the database alone does not hold them. If you lose it, every connection's key has to be entered again.
+
+## Features
+
+### Searching
+
+*Search all chats*, in the middle of the top bar, or *Search* in the list of conversations on a phone or in a narrow window, looks through every one of a person's own conversations: their titles, and every message in them, in every version. A conversation is found when its title, or one of its messages, holds every word typed, in any order, in capitals or not; a part of a word counts, and a model's reasoning is not searched. The 50 most recently changed are listed, each with up to three of the messages found. *another version* marks a message the conversation does not show now, because it was edited or regenerated since; opening it switches the conversation to that version. The search runs on LMconman's own database, and what is typed is not written to the server's log of requests.
+
+### Files
+
+*Files*, under the list of conversations and in profile settings, lists a person's own files, newest first: the images attached to their chats or imported with them, the audio files they transcribed, and the transcripts. It gives their number and size together, and filters them by kind, or to the images no chat uses. *Download* and *Delete* are beside each file, and *Delete selected* deletes the ones ticked.
+
+**Deleting a file** asks first, and says when messages use it. A message that held a deleted image keeps its text, and one that held nothing else says *Image deleted*. The image is gone from every version of the messages it was in, and is not sent to a model again. Neither the file nor its place in a message can be brought back.
+
+**Deleting a chat** keeps its images, unless *Also delete its images* is ticked in the dialog that asks. It is offered when the chat has images no other chat uses, in any version of its messages; an image another chat uses is kept either way.
+
+### Exporting and importing chats
+
+*Export*, beside *Rename* and *Delete* in the list of conversations, which show on a conversation pointed at, or on a touch screen on the open one, downloads that conversation; *Export* under a reply downloads the reply with the message it answers; and *Your chats*, in profile settings, downloads every conversation at once. *Choose messages*, in the export of a conversation or a reply, lists the conversation's questions, each with its reply, to search and tick, and *Choose chats*, in the export of a conversation and in *Your chats*, lists the conversations by title the same way; what is ticked stays ticked while the search hides it, and is downloaded in one file. Each export comes in two forms:
+
+- **JSON** holds every version of every message, the edited and regenerated ones too, each with its time, the names of its model and connection, its reasoning, and its images, inside the file. It is the form LMconman imports.
+- **Markdown** holds what the conversation shows: its title, and each message on the path shown, under who wrote it and when, in UTC, a reply's reasoning quoted before it. An image is named, not included.
+
+**Import**, in *Your chats*, takes a JSON file LMconman exported, here or on another LMconman, and adds each conversation in it to one's own as a new one; nothing already there is changed. The conversations and their messages keep their times, and are listed by when they last changed. Each conversation takes the model of the same name on a connection of the same name, the household's before one's own, when there is one; otherwise it has none until one is chosen in it. Replies keep the names of the models that wrote them. A reply's export comes back as a conversation of two messages, and chosen messages as one conversation, each following the one chosen before it. An export of chosen messages holds only the versions shown. A file is imported whole or not at all.
+
+**The upload limit**, `storage.max_upload_mb`, applies to an import, and an image takes a third more room in a JSON export than on disk. An export of everything with many images can be larger than the limit, and is then refused. Conversations exported one at a time make smaller files, and a larger limit lets a larger file in.

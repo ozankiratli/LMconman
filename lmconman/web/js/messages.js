@@ -41,6 +41,7 @@ const WORDS = {
   microphone_insecure: "The microphone works only when LMconman is served over HTTPS.",
   microphone_refused: "LMconman may not use the microphone. Allow it in the browser's settings for this page.",
   current_password_wrong: "The current password is not right.",
+  custom_theme_invalid: "A color of the custom theme is not right. Reset it, or reload the page and try again.",
   display_name_invalid: "A display name is 1 to 100 characters.",
   last_admin: "You are the only administrator. Make another account an admin first.",
   confirmation_mismatch: "That is not this account's username.",

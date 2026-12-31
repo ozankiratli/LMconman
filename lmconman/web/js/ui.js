@@ -183,7 +183,9 @@ let dialogs = 0;
 // action's button to enable it as the content changes. Resolves to that
 // result, or null when the dialog is cancelled or closed. The element FOCUS
 // takes the focus, or else the cancel button.
-export function dialog({ title, icon: iconName, content, actions, focus, cancel: cancelWord = "Cancel" }) {
+// With LIGHT, a press outside the dialog cancels it. With FROM, an element, the
+// dialog grows out of that element's middle.
+export function dialog({ title, icon: iconName, content, actions, focus, cancel: cancelWord = "Cancel", light = false, from = null }) {
   return new Promise((resolve) => {
     const id = `dialog-${++dialogs}`;
     let result = null;
@@ -214,8 +216,25 @@ export function dialog({ title, icon: iconName, content, actions, focus, cancel:
       box.remove();
       resolve(result);
     });
+    if (light) {
+      const outside = (event) => {
+        const edge = box.getBoundingClientRect();
+        return event.clientX < edge.left || event.clientX > edge.right || event.clientY < edge.top || event.clientY > edge.bottom;
+      };
+      // Text selected in the dialog and let go outside it ends in a click there
+      // too: a press counts by where it began as well.
+      let began = false;
+      box.addEventListener("pointerdown", (event) => { began = outside(event); });
+      box.addEventListener("click", (event) => { if (began && event.target === box && outside(event)) close(null); });
+    }
     document.body.append(box);
+    const start = from?.getBoundingClientRect();
     box.showModal();
+    if (start) {
+      box.classList.add("dialog-grows");
+      box.style.setProperty("--from-x", `${start.left + start.width / 2 - box.offsetLeft}px`);
+      box.style.setProperty("--from-y", `${start.top + start.height / 2 - box.offsetTop}px`);
+    }
     (focus || cancel).focus();
   });
 }

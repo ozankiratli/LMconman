@@ -1,11 +1,11 @@
-// Profile settings, in three tabs, Account, Connections and Files, at
-// #/profile/account, #/profile/connections and #/profile/files, the one shown
-// drawn pressed.
+// Profile settings, in four tabs, Account, Appearance, Connections and Files,
+// at #/profile/account, #/profile/appearance, #/profile/connections and
+// #/profile/files, the one shown drawn pressed.
 // Account holds one's own account, with its username, display name, role and
 // ways in, Nextcloud among them, and giving up admin; the password, with the
 // checklist; exporting and importing one's chats; signing out here or
 // everywhere else; and deleting the account, which its username typed again
-// enables. Connections holds one's own, and Files one's files. APP holds the account signed in;
+// enables. Appearance holds the text size and the custom theme, Connections one's own, and Files one's files. APP holds the account signed in;
 // ON_CHANGE is given the account as the backend gives it after a change,
 // ON_MODELS_CHANGE is called after a change that may change one's models, and
 // ON_CONVERSATIONS_CHANGE after an import.
@@ -15,6 +15,7 @@ import { waysIn } from "../describe.js";
 import { h, icon, replace } from "../dom.js";
 import { refusal } from "../messages.js";
 import { bandSlot, busy, dialog, field, noteSlot, passwordChecklist, passwordField, section } from "../ui.js";
+import { appearanceTab } from "./appearance.js";
 import { connectionsTab } from "./connections.js";
 import { chatsSection } from "./exports.js";
 import { filesTab } from "./files.js";
@@ -219,13 +220,14 @@ async function servers(onModelsChange) {
 }
 
 export async function profilePanel(app, tab, onChange, onModelsChange, onConversationsChange) {
-  const link = (name, label, iconName) => h("a", {
+  const link = (name, label, mark) => h("a", {
     class: "button tab", href: `#/profile/${name}`, "aria-current": tab === name ? "page" : null,
-  }, icon(iconName), label);
+  }, mark, label);
   return h("div", { class: "settings" }, h("div", { class: "settings-inner settings-wide" },
-    h("nav", { class: "tabs", "aria-label": "Profile settings" }, link("account", "Account", "user"),
-      link("connections", "Connections", "server"), link("files", "Files", "photo")),
-    ...(tab === "connections" ? [await servers(onModelsChange)] : tab === "files" ? [await filesTab()] : [
+    h("nav", { class: "tabs", "aria-label": "Profile settings" }, link("account", "Account", icon("user")),
+      link("appearance", "Appearance", h("span", { class: "type-glyph", "aria-hidden": "true" }, "Aa")),
+      link("connections", "Connections", icon("server")), link("files", "Files", icon("photo"))),
+    ...(tab === "appearance" ? [appearanceTab(app, onChange)] : tab === "connections" ? [await servers(onModelsChange)] : tab === "files" ? [await filesTab()] : [
       h("div", { class: "settings-pair" }, account(app, onChange), password(app, onChange)),
       chatsSection(onConversationsChange), sessions(app), deletion(app)])));
 }

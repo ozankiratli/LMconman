@@ -22,6 +22,21 @@ LANGUAGE sql IMMUTABLE AS $$
   SELECT p_username ~ '^[a-z0-9_-]{1,50}$'
 $$;
 
+-- Whether P_CUSTOM is a theme of one's own: { base, colors }, BASE the theme
+-- it started from, and COLORS the ones changed, #rrggbb by name. The names are
+-- the interface's, which passes over one it does not know.
+CREATE FUNCTION _custom_theme_valid(p_custom jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
+  SELECT CASE WHEN jsonb_typeof(p_custom) = 'object' AND jsonb_typeof(p_custom -> 'colors') = 'object' THEN
+    p_custom - 'base' - 'colors' = '{}'::jsonb
+    AND coalesce(p_custom ->> 'base', '') IN ('dark', 'light', 'dark-hc', 'light-hc')
+    AND (SELECT count(*) <= 60
+                AND coalesce(bool_and(c.key ~ '^[a-z0-9-]{1,40}$' AND jsonb_typeof(c.value) = 'string'
+                                      AND c.value #>> '{}' ~ '^#[0-9a-f]{6}$'), true)
+         FROM jsonb_each(p_custom -> 'colors') AS c)
+  ELSE false END
+$$;
+
 CREATE TABLE accounts (
   account_id text PRIMARY KEY CHECK (account_id ~ '^[a-z0-9]{8}$'),
   username text NOT NULL
@@ -38,9 +53,14 @@ CREATE TABLE accounts (
     CONSTRAINT role_invalid CHECK (role IN ('admin', 'member')),
   active boolean NOT NULL DEFAULT true,
   must_change_password boolean NOT NULL DEFAULT false,
-  theme text NOT NULL DEFAULT 'device'
-    CONSTRAINT theme_invalid CHECK (theme IN ('device', 'dark', 'light', 'dark-hc', 'light-hc')),
+  theme text NOT NULL DEFAULT 'device',
+  custom_theme jsonb,
+  custom_theme_on boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT theme_invalid CHECK (
+    theme IN ('device', 'dark', 'light', 'dark-hc', 'light-hc') OR (theme = 'custom' AND custom_theme_on)),
+  CONSTRAINT custom_theme_invalid CHECK (
+    CASE WHEN custom_theme IS NULL THEN NOT custom_theme_on ELSE _custom_theme_valid(custom_theme) END),
   CONSTRAINT password_invalid CHECK (
     (password_salt IS NULL AND password_hash IS NULL)
     OR (password_salt <> '' AND length(password_hash) > 0)),
@@ -431,10 +451,12 @@ GRANT EXECUTE ON FUNCTION sign_in_identity(text, text, text, bytea, interval, in
 CREATE FUNCTION session_check(p_token_hash bytea)
 RETURNS TABLE (
   account_id text, username text, display_name text, role text, theme text,
+  custom_theme jsonb, custom_theme_on boolean,
   must_change_password boolean, has_password boolean, identities jsonb
 )
 LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT a.account_id, a.username, a.display_name, a.role, a.theme, a.must_change_password,
+  SELECT a.account_id, a.username, a.display_name, a.role, a.theme,
+         a.custom_theme, a.custom_theme_on, a.must_change_password,
          a.password_hash IS NOT NULL,
          coalesce((SELECT jsonb_object_agg(i.provider, i.label) FROM identities i
                    WHERE i.account_id = a.account_id), '{}'::jsonb)
@@ -497,6 +519,28 @@ BEGIN
 END
 $$;
 GRANT EXECUTE ON FUNCTION set_theme(bytea, text) TO :"app_user";
+
+-- Stores one's own custom theme, P_CUSTOM, as _custom_theme_valid takes it, and
+-- turns it on, which makes it one's theme, or off, which goes back to the theme
+-- it started from when it was in use. Off keeps its colors.
+CREATE FUNCTION set_custom_theme(p_token_hash bytea, p_on boolean, p_custom jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  IF p_on IS NULL OR p_custom IS NULL THEN
+    PERFORM _refuse('custom_theme_invalid');
+  END IF;
+  UPDATE accounts a SET custom_theme = p_custom, custom_theme_on = p_on,
+    theme = CASE WHEN p_on THEN 'custom' WHEN a.theme = 'custom' THEN coalesce(p_custom ->> 'base', 'device') ELSE a.theme END
+  WHERE a.account_id = v_me.account_id;
+EXCEPTION
+  WHEN check_violation THEN
+    PERFORM _refuse('custom_theme_invalid');
+END
+$$;
+GRANT EXECUTE ON FUNCTION set_custom_theme(bytea, boolean, jsonb) TO :"app_user";
 
 -- Sets one's own password, and revokes one's other sessions. The current
 -- password's hash must match, unless the account has no password yet or must

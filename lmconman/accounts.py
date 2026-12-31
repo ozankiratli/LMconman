@@ -135,6 +135,12 @@ class Theme(BaseModel):
     theme: str
 
 
+class CustomTheme(BaseModel):
+    on: bool
+    base: str
+    colors: dict[str, str]
+
+
 class PasswordChange(BaseModel):
     current_password: Password | None = None
     new_password: Password
@@ -173,6 +179,15 @@ async def set_display_name(body: DisplayName, token_hash: bytes = Depends(sessio
 async def set_theme(body: Theme, token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
     """Changes one's own theme."""
     await call(conn, "set_theme", token_hash, body.theme)
+    return await account(conn, token_hash)
+
+
+@router.put("/me/custom-theme")
+async def set_custom_theme(body: CustomTheme, token_hash: bytes = Depends(sessions.current),
+                           conn=Depends(db)) -> dict:
+    """Stores one's own custom theme, and turns it on, which makes it one's
+    theme, or off."""
+    await call(conn, "set_custom_theme", token_hash, body.on, Jsonb({"base": body.base, "colors": body.colors}))
     return await account(conn, token_hash)
 
 

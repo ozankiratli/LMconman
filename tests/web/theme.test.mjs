@@ -19,6 +19,12 @@ test("following the device, the button gives the theme the device is not showing
   assert.deepEqual([isDark("device", true), isDark("device", false), isDark("light-hc", true)], [true, false, false]);
 });
 
+test("with the custom theme on, the button goes light, dark, custom and light again", () => {
+  assert.deepEqual(["light", "dark", "custom"].map((theme) => flipped(theme, false, true)), ["dark", "custom", "light"]);
+  assert.deepEqual(["light-hc", "dark-hc"].map((theme) => flipped(theme, false, true)), ["dark-hc", "custom"]);
+  assert.deepEqual([flipped("device", true, true), flipped("device", false, true)], ["custom", "dark"]);
+});
+
 test("high contrast comes and goes, and light or dark stays", () => {
   assert.deepEqual(["dark", "light", "dark-hc", "light-hc"].map((theme) => contrasted(theme, true)),
     ["dark-hc", "light-hc", "dark", "light"]);

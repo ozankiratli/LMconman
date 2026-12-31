@@ -194,6 +194,21 @@ class AccountsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await alex.put("/api/me/theme", json={"theme": "dark-hc"})).json()["theme"], "dark-hc")
         self.assertRefused(await alex.put("/api/me/theme", json={"theme": "blue"}), 400, "theme_invalid")
 
+    async def test_a_custom_theme_is_kept_with_the_account(self):
+        alex = await self.signed_up("alex")
+        me = (await alex.get("/api/me")).json()
+        self.assertEqual((me["custom_theme"], me["custom_theme_on"]), (None, False))
+        self.assertRefused(await alex.put("/api/me/theme", json={"theme": "custom"}), 400, "theme_invalid")
+        mine = {"base": "dark", "colors": {"bg": "#102030"}}
+        me = (await alex.put("/api/me/custom-theme", json={"on": True, **mine})).json()
+        self.assertEqual((me["theme"], me["custom_theme"], me["custom_theme_on"]), ("custom", mine, True))
+        me = (await alex.put("/api/me/custom-theme", json={"on": False, **mine})).json()
+        self.assertEqual((me["theme"], me["custom_theme"], me["custom_theme_on"]), ("dark", mine, False))
+        self.assertRefused(await alex.put("/api/me/custom-theme", json={"on": True, "base": "dark", "colors": {"bg": "red"}}),
+                           400, "custom_theme_invalid")
+        sam = await self.signed_up("sam")
+        self.assertIsNone((await sam.get("/api/me")).json()["custom_theme"])
+
     async def test_changing_ones_password(self):
         alex = await self.signed_up("alex")
         phone = self.browser()
