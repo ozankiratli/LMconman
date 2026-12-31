@@ -978,6 +978,28 @@ a:hover { text-decoration: underline; }
 .dialog-foot { display: flex; justify-content: space-between; gap: 8px; padding: 0 20px 20px; }
 .dialog-foot > :nth-child(2) { margin-left: auto; }
 .dialog-themes { display: none; }
+.pick { display: grid; gap: 10px; }
+.pick-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; }
+.pick-list {
+  display: grid;
+  align-content: start;
+  max-height: 34dvh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  list-style: none;
+}
+.pick-list:not(:has(li:not([hidden]))) { display: none; }
+.pick-list li + li { border-top: 1px solid var(--border); }
+.pick-list .choice { padding: 8px 10px; }
+.pick-list .choice:hover { background: var(--surface2); }
+.pick-list .choice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick-list .choice input { flex: none; }
+.pick-head { display: flex; justify-content: space-between; gap: 10px; }
+.pick-head .hint { flex: none; }
+.pick-list mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px var(--accent); text-underline-offset: 3px; }
 .problem { color: var(--text); font-weight: 600; }
 .problem:empty { display: none; }
 

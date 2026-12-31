@@ -344,6 +344,32 @@ SELECT pg_temp.ok('  and a person''s message alone',
 SELECT pg_temp.refused('  but not another person''s',
   format('SELECT export_message(pg_temp.t(%L), %s)', 'sam', :r2), 'no_such_message');
 
+SELECT create_conversation(pg_temp.t('alex'), 'Long', :qwen) AS long \gset
+SELECT add_user_message(pg_temp.t('alex'), :long, NULL, 'q1', NULL) AS q1 \gset
+SELECT add_reply(pg_temp.t('alex'), :long, :q1, :qwen, NULL, 'a1', NULL, 'complete', NULL, 1, 1) AS a1 \gset
+SELECT add_user_message(pg_temp.t('alex'), :long, :a1, 'q2', NULL) AS q2 \gset
+SELECT add_reply(pg_temp.t('alex'), :long, :q2, :qwen, NULL, 'a2', NULL, 'complete', NULL, 1, 1) AS a2 \gset
+SELECT add_user_message(pg_temp.t('alex'), :long, :a2, 'q3', NULL) AS q3 \gset
+SELECT add_reply(pg_temp.t('alex'), :long, :q3, :qwen, NULL, 'a3', NULL, 'complete', NULL, 1, 1) AS a3 \gset
+SELECT export_messages(pg_temp.t('alex'), :long, ARRAY[:a3, :q1, :a1, :q3]::bigint[]) AS chosen \gset
+SELECT pg_temp.ok('several messages are exported in order, each following the one chosen before it',
+  (SELECT array_agg(array[(m->>'id')::bigint, (m->>'parent')::bigint])
+   FROM jsonb_array_elements((:'chosen'::jsonb)->'messages') m)
+    = ARRAY[[:q1, NULL], [:a1, :q1], [:q3, :a1], [:a3, :q3]]::bigint[][]
+  AND ((:'chosen'::jsonb)->>'leaf')::bigint = :a3);
+SELECT (import_conversations(pg_temp.t('alex'), jsonb_build_array(:'chosen'::jsonb)))[1] AS chosen_copy \gset
+SELECT pg_temp.ok('  and come back in as one conversation',
+  (SELECT array_agg(content ORDER BY message_id) FROM messages(pg_temp.t('alex'), :chosen_copy)) = ARRAY['q1', 'a1', 'q3', 'a3']);
+SELECT pg_temp.refused('  but not replies without their questions',
+  format('SELECT export_messages(pg_temp.t(%L), %s, ARRAY[%s, %s]::bigint[])', 'alex', :long, :a1, :a3), 'messages_invalid');
+SELECT pg_temp.refused('  nor none',
+  format('SELECT export_messages(pg_temp.t(%L), %s, ARRAY[]::bigint[])', 'alex', :long), 'messages_invalid');
+SELECT pg_temp.refused('  nor one of another conversation',
+  format('SELECT export_messages(pg_temp.t(%L), %s, ARRAY[%s, %s]::bigint[])', 'alex', :long, :q1, :r2), 'no_such_message');
+SELECT pg_temp.refused('  nor another person''s',
+  format('SELECT export_messages(pg_temp.t(%L), %s, ARRAY[%s]::bigint[])', 'sam', :long, :q1), 'no_such_conversation');
+SELECT delete_conversation(pg_temp.t('alex'), :chosen_copy), delete_conversation(pg_temp.t('alex'), :long);
+
 SELECT (import_conversations(pg_temp.t('alex'), jsonb_build_array(pg_temp.rehomed(:'trip_export'::jsonb))))[1] AS copy \gset
 SELECT pg_temp.ok('an import gives back the conversation, its title, settings and times',
   (SELECT row(c.title, c.system_prompt, c.output_limit, c.created_at, c.updated_at)

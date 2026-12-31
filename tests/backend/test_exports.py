@@ -140,6 +140,28 @@ class ExportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.sam.get("/api/export")).json()["conversations"], [])
         self.assertTrue(other["conversation_id"])
 
+    async def test_several_messages_and_several_conversations(self):
+        chat, message, reply = await self.chat()
+        second = (await self.alex.post("/api/conversations", json={"title": "Second", "model_id": self.qwen})).json()
+        third = (await self.alex.post("/api/conversations", json={"title": "Third", "model_id": self.qwen})).json()
+        address = f"/api/conversations/{chat}/export"
+        response = await self.alex.get(address, params={"message": [reply, message]})
+        self.assertEqual(response.headers["content-disposition"], 'attachment; filename="cat-pictures-messages.json"')
+        [conversation] = response.json()["conversations"]
+        self.assertEqual([(m["id"], m["parent"]) for m in conversation["messages"]], [(message, None), (reply, message)])
+        self.assertEqual([i["name"] for i in conversation["messages"][0]["images"]], ["cat.png"])
+        self.assertEqual((await self.sam.post("/api/import", content=response.content)).status_code, 200)
+        text = (await self.alex.get(address, params={"message": [message, reply], "format": "markdown"})).text
+        self.assertEqual((text.count("**You**"), text.count(f"**{QWEN} on pi**")), (1, 1))
+        self.assertRefused(await self.alex.get(address, params={"message": [reply]}), 400, "messages_invalid")
+        self.assertRefused(await self.sam.get(address, params={"message": [message]}), 404, "no_such_conversation")
+
+        wanted = [chat, third["conversation_id"]]
+        some = await self.alex.get("/api/export", params={"conversation": wanted})
+        self.assertEqual({c["title"] for c in some.json()["conversations"]}, {"Cat pictures!", "Third"})
+        self.assertRefused(await self.sam.get("/api/export", params={"conversation": [second["conversation_id"]]}), 404,
+                           "no_such_conversation")
+
     async def test_no_one_exports_another_persons_conversations(self):
         chat, _, reply = await self.chat()
         self.assertRefused(await self.sam.get(f"/api/conversations/{chat}/export"), 404, "no_such_conversation")

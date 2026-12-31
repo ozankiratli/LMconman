@@ -26,7 +26,7 @@ import { applyTheme, contrasted, flipped, isDark } from "../theme.js";
 import { bandSlot, brand, confirmDialog } from "../ui.js";
 import { adminPanel } from "./admin.js";
 import { attachments } from "./attachments.js";
-import { exportDialog } from "./exports.js";
+import { chooseChats, chooseMessages, exportDialog } from "./exports.js";
 import { microphone } from "./microphone.js";
 import { modelPicker } from "./picker.js";
 import { profilePanel } from "./profile.js";
@@ -186,7 +186,9 @@ export async function chat(app, allModels) {
           type: "button", class: "button button-icon button-quiet button-small", "aria-label": `Export ${title}`, title: "Export",
           onclick: () => exportDialog({
             title: "Export this conversation", lines: [h("strong", {}, title)],
-            path: `conversations/${id}/export`, name: "conversation",
+            path: () => `conversations/${id}/export`, name: "conversation",
+            more: [{ label: "Choose messages", icon: "check", press: () => chooseMessages(id) },
+              { label: "Choose chats", icon: "check", press: () => chooseChats(id) }],
           }),
         }, icon("download")),
         h("button", {
@@ -646,7 +648,9 @@ export async function chat(app, allModels) {
   function exportReply(reply) {
     exportDialog({
       title: "Export this reply", lines: ["The reply, with the message it answers."],
-      path: `messages/${reply.message_id}/export`, name: "reply",
+      path: () => `messages/${reply.message_id}/export`, name: "reply",
+      more: [{ label: "Choose messages", icon: "check",
+        press: () => chooseMessages(state.conversation.conversation_id, reply.message_id) }],
     });
   }
 

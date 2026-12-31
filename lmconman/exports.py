@@ -7,9 +7,10 @@ An export is downloaded at once, and nothing of it is kept. In JSON it is
 
 each conversation as export_conversations gives it, every version of its
 messages, each image's path replaced by its bytes in base64, "data". It holds
-every one of one's own conversations, one conversation, or one message, the
-last as a conversation holding the message, after the person's message it
-answers when it is a reply. An image whose file is missing from disk is left
+every one of one's own conversations, those chosen, one conversation, several
+of its messages, or one message, the last as a conversation holding the
+message, after the person's message it answers when it is a reply. Several
+messages are a conversation too, each following the one chosen before it. An image whose file is missing from disk is left
 out. In Markdown, for reading, each conversation is its title, then the path
 it shows, from its first message to its leaf, each message under who wrote it
 and when, a reply's reasoning quoted before it, and an image by its name.
@@ -170,10 +171,11 @@ def download(conversations: list[dict], kind: str, name: str) -> Response:
 
 @router.get("/export")
 async def export_all(request: Request, kind: Literal["json", "markdown"] = Query("json", alias="format"),
+                     chosen: list[int] | None = Query(None, alias="conversation"),
                      token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> Response:
-    """Every one of one's own conversations, as a file of the format asked
-    for."""
-    rows = await call(conn, "export_conversations", token_hash, None)
+    """Every one of one's own conversations, or those CHOSEN, as a file of the
+    format asked for."""
+    rows = await call(conn, "export_conversations", token_hash, chosen)
     conversations = [row["conversation"] for row in rows]
     if kind == "json":
         conversations = await with_images(request, conn, token_hash, conversations)
@@ -183,14 +185,19 @@ async def export_all(request: Request, kind: Literal["json", "markdown"] = Query
 @router.get("/conversations/{conversation_id}/export")
 async def export_conversation(conversation_id: int, request: Request,
                               kind: Literal["json", "markdown"] = Query("json", alias="format"),
+                              chosen: list[int] | None = Query(None, alias="message"),
                               token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> Response:
-    """One of one's own conversations, every version of its messages, as a
-    file of the format asked for."""
-    rows = await call(conn, "export_conversations", token_hash, [conversation_id])
-    conversations = [row["conversation"] for row in rows]
+    """One of one's own conversations, every version of its messages, or those
+    CHOSEN alone, as a file of the format asked for."""
+    if chosen is None:
+        rows = await call(conn, "export_conversations", token_hash, [conversation_id])
+        conversations = [row["conversation"] for row in rows]
+    else:
+        conversations = [(await call(conn, "export_messages", token_hash, conversation_id, chosen))[0]["export_messages"]]
     if kind == "json":
         conversations = await with_images(request, conn, token_hash, conversations)
-    return download(conversations, kind, slug(conversations[0]["title"]) or f"conversation-{conversation_id}")
+    name = slug(conversations[0]["title"]) or f"conversation-{conversation_id}"
+    return download(conversations, kind, name if chosen is None else f"{name}-messages")
 
 
 @router.get("/messages/{message_id}/export")

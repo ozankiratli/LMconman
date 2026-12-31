@@ -515,6 +515,21 @@ def conversation(client: httpx.Client, model_id: int, message: str, file_ids: tu
     return made
 
 
+# The questions of the conversation long_chat makes.
+LONG = ["When does the ferry leave?", "And the museum's hours?", "Where can I rent a bike?", "Can bikes go on the ferry?"]
+
+
+def long_chat(client: httpx.Client, model_id: int) -> int:
+    """A conversation of CLIENT's titled Long one, LONG's questions sent in it
+    one after another, each answered; its id."""
+    made = conversation(client, model_id, LONG[0])
+    for question in LONG[1:]:
+        last = client.get(f"/api/conversations/{made}/messages").json()[-1]["message_id"]
+        client.post(f"/api/conversations/{made}/messages", json={"content": question, "parent_id": last}).raise_for_status()
+    client.put(f"/api/conversations/{made}/title", json={"title": "Long one"}).raise_for_status()
+    return made
+
+
 def media(out: Path) -> dict:
     """The files the screens and the flows choose, written into OUT/files: two
     images and a recording."""
@@ -576,7 +591,7 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     """The chat's screens, each a PNG at NAME(screen): a conversation, with a
     row of the list pointed at on a desktop, with its reasoning unfolded, and
     with its last message being edited, and the list as a drawer on a phone; the model picker open; the settings; deleting;
-    exporting; a failed reply; a new conversation; a reply waiting for its first word, and
+    exporting, and choosing messages and chats to export; a failed reply; a new conversation; a reply waiting for its first word, and
     halfway; a reply going on while a new conversation is open, its conversation marked in the list;
     a reply waiting in a server's line; a message with an image, deleting its conversation, and a message whose image was deleted; two images being attached; the
     microphone recording; and Transcribe, before and after, with FILES."""
@@ -617,6 +632,19 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     page.wait_for('document.querySelector("dialog[open] input[value=json]") !== null')
     page.shot(name("chat-export"))
     page.evaluate('document.querySelector("dialog[open]").close()')
+    long = long_chat(alex, ids["models"][QWEN])
+    page.open(f"#/chat/{long}")
+    for label, words, screen in (("Choose messages", "ferry", "chat-choose-messages"), ("Choose chats", "", "chat-choose-chats")):
+        page.evaluate('document.querySelector(".entry.open [aria-label^=Export]").click()')
+        page.wait_for('document.querySelector("dialog[open] .section-actions") !== null')
+        page.evaluate(f'[...document.querySelectorAll("dialog[open] .section-actions button")].find((b) => b.textContent === "{label}").click()')
+        page.wait_for('document.querySelector("dialog[open] .pick-list li") !== null')
+        page.evaluate(f'{{ const i = document.querySelector("dialog[open] input[type=search]"); i.value = "{words}"; i.dispatchEvent(new Event("input"));'
+                      ' document.querySelector("dialog[open] .pick-list li:not([hidden]) input").click(); }')
+        page.shot(name(screen))
+        page.evaluate('document.querySelector("dialog[open]").close()')
+        page.wait_for('document.querySelector("dialog[open]") === null')
+    alex.delete(f"/api/conversations/{long}").raise_for_status()
     page.open(f"#/chat/{ids['failed']}")
     page.shot(name("chat-failed"))
     page.open("#/chat")
@@ -1735,6 +1763,81 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert [(m["id"], m["parent"], m["role"]) for m in pair] == [
         (last["parent_id"], None, "user"), (last["message_id"], last["parent_id"], "assistant")], pair
     yield "Export under a reply downloads it with the message it answers"
+
+    model = {m["name"]: m["model_id"] for m in alex.get("/api/models").json()}[qwen]
+    long = long_chat(alex, model)
+    asked = alex.get(f"/api/conversations/{long}/messages").json()
+    chooser = ('(() => { const d = document.querySelector("dialog[open]"); const rows = [...d.querySelectorAll(".pick-list li")];'
+               ' return { rows: rows.filter((r) => !r.hidden).map((r) => r.querySelector("strong").textContent),'
+               ' ticked: rows.filter((r) => r.querySelector("input").checked).map((r) => r.querySelector("strong").textContent),'
+               ' count: d.querySelector(".pick-bar .hint").textContent, off: d.querySelector(".button-main").disabled,'
+               ' marks: [...d.querySelectorAll("mark")].map((m) => m.textContent) }; })()')
+
+    def listing(opener: str, label: str) -> dict:
+        page.evaluate(f'{opener}.click()')
+        page.wait_for('document.querySelector("dialog[open] .section-actions") !== null')
+        page.evaluate('[...document.querySelectorAll("dialog[open] .section-actions button")]'
+                      f'.find((b) => b.textContent === "{label}").click()')
+        page.wait_for('document.querySelectorAll("dialog[open] .pick-list li").length > 0')
+        return page.evaluate(chooser)
+
+    def searching(text: str) -> dict:
+        page.evaluate('{ const i = document.querySelector("dialog[open] input[type=search]");'
+                      f' i.value = {json.dumps(text)}; i.dispatchEvent(new Event("input")); }}')
+        return page.evaluate(chooser)
+
+    def tick(text: str) -> None:
+        page.evaluate('[...document.querySelectorAll("dialog[open] .pick-list li")]'
+                      f'.find((r) => r.querySelector("strong").textContent === {json.dumps(text)}).querySelector("input").click()')
+
+    def downloading(name: str) -> bytes:
+        page.evaluate('document.querySelector("dialog[open] .button-main").click()')
+        page.wait_for('document.querySelector("dialog[open]") === null')
+        return saved(name)
+
+    page.open(f"#/chat/{long}")
+    page.wait_for('document.querySelectorAll(".reply").length === 4')
+    shown = listing('document.querySelectorAll(".reply [aria-label=Export]")[1]', "Choose messages")
+    assert (shown["rows"], shown["ticked"], shown["count"], shown["off"]) == (
+        LONG, [LONG[1]], "1 of 4 chosen", False), shown
+    assert page.evaluate('document.activeElement.type') == "search"
+    tick(LONG[1])
+    shown = page.evaluate(chooser)
+    assert (shown["count"], shown["off"]) == ("0 of 4 chosen", True), shown
+    shown = searching("FERRY")
+    assert shown["rows"] == [LONG[0], LONG[3]] and shown["marks"] == ["ferry", "ferry"], shown
+    page.evaluate('document.querySelector("dialog[open] .pick-bar input").click()')
+    assert searching("hello")["rows"] == LONG
+    hints = page.evaluate('[...document.querySelectorAll("dialog[open] .choices .hint")].map((h) => h.textContent)')
+    assert hints[0].startswith("The versions shown"), hints
+    shown = searching("no such words")
+    assert (shown["rows"], shown["count"], shown["off"]) == ([], "2 of 4 chosen", False), shown
+    assert page.evaluate('[...document.querySelectorAll("dialog[open] .pick > .quiet")].map((p) => [p.hidden, p.textContent])') \
+        == [[False, "Nothing matches."]]
+    shown = searching("")
+    assert shown["rows"] == LONG and shown["ticked"] == [LONG[0], LONG[3]], shown
+    pairs = json.loads(downloading("long-one-messages.json"))["conversations"][0]
+    wanted = [asked[n]["message_id"] for n in (0, 1, 6, 7)]
+    assert [(m["id"], m["parent"]) for m in pairs["messages"]] == list(zip(wanted, [None, *wanted[:3]])), pairs
+    yield ("Choose messages, in the export of a reply or a chat, lists each question with its reply, the reply's own"
+           " ticked; the search shows those that match, marked, and keeps the ticks; those ticked are downloaded in order")
+
+    titles = [c["title"] for c in alex.get("/api/conversations").json()]
+    shown = listing('document.querySelector(".entry.open [aria-label^=Export]")', "Choose messages")
+    assert shown["ticked"] == [] and shown["off"] is True, shown
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    page.wait_for('document.querySelector("dialog[open]") === null')
+    shown = listing('document.querySelector(".entry.open [aria-label^=Export]")', "Choose chats")
+    assert (shown["rows"], shown["ticked"]) == (titles, ["Long one"]), shown
+    assert searching("greet")["rows"] == ["Greetings"]
+    tick("Greetings")
+    page.evaluate('document.querySelector("dialog[open] input[value=markdown]").click()')
+    both = downloading(f"lmconman-conversations-{datetime.now(timezone.utc):%Y-%m-%d}.md").decode()
+    assert sorted(re.findall(r"^# (.*)$", both, re.M)) == ["Greetings", "Long one"], both[:300]
+    alex.delete(f"/api/conversations/{long}").raise_for_status()
+    page.open(f"#/chat/{opened}")
+    page.wait_for('document.querySelector(".entry.open") !== null')
+    yield "Choose chats, in a chat's export, lists every chat, that one ticked, searches their titles, and downloads those ticked in one file"
 
     page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
     page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')

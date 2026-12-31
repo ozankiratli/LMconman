@@ -726,8 +726,8 @@ GRANT EXECUTE ON FUNCTION delete_file(bytea, bigint) TO :"app_user";
 -- system prompt and output limit; its model by its name and its connection's,
 -- or null; its leaf; and its messages in the order they were added, every
 -- version, or only P_MESSAGE_IDS when given, the leaf then the last of them.
--- Each message has its id, its parent's id, null when the parent is left out,
--- its role, content, reasoning, model's and connection's names, counts,
+-- Each message has its id, its parent's id, or with P_MESSAGE_IDS the id before
+-- it there, null for the first, its role, content, reasoning, model's and connection's names, counts,
 -- state, error and time, and its images in order, each with its path in the
 -- account's folder, its name and its type.
 CREATE FUNCTION _exported(p_conversation conversations, p_message_ids bigint[]) RETURNS jsonb
@@ -746,7 +746,8 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
     'messages', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
                'id', m.message_id,
-               'parent', CASE WHEN p_message_ids IS NULL OR m.parent_id = ANY (p_message_ids) THEN m.parent_id END,
+               'parent', CASE WHEN p_message_ids IS NULL THEN m.parent_id
+                              ELSE p_message_ids[array_position(p_message_ids, m.message_id) - 1] END,
                'role', m.role, 'content', m.content, 'reasoning', m.reasoning,
                'model', m.model_name, 'connection', m.connection_name,
                'prompt_tokens', m.prompt_tokens, 'completion_tokens', m.completion_tokens,
@@ -808,6 +809,34 @@ BEGIN
 END
 $$;
 GRANT EXECUTE ON FUNCTION export_message(bytea, bigint) TO :"app_user";
+
+-- The messages P_MESSAGE_IDS of one of one's own conversations, as an export
+-- holds a conversation, as _exported gives it, in the order they were added.
+-- Refuses a message not in it, and messages that do not begin with a person's
+-- and alternate with replies, as an import needs them.
+CREATE FUNCTION export_messages(p_token_hash bytea, p_conversation_id bigint, p_message_ids bigint[]) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+  v_conversation conversations;
+  v_ids bigint[];
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  v_conversation := _own_conversation(v_me.account_id, p_conversation_id);
+  v_ids := ARRAY(SELECT DISTINCT u FROM unnest(p_message_ids) AS u ORDER BY u);
+  IF (SELECT count(*) FROM messages m WHERE m.conversation_id = p_conversation_id AND m.message_id = ANY (v_ids))
+     <> cardinality(v_ids) THEN
+    PERFORM _refuse('no_such_message');
+  END IF;
+  IF cardinality(v_ids) = 0 OR EXISTS (
+       SELECT 1 FROM unnest(v_ids) WITH ORDINALITY AS u(id, n) JOIN messages m ON m.message_id = u.id
+       WHERE m.role <> CASE WHEN u.n % 2 = 1 THEN 'user' ELSE 'assistant' END) THEN
+    PERFORM _refuse('messages_invalid');
+  END IF;
+  RETURN _exported(v_conversation, v_ids);
+END
+$$;
+GRANT EXECUTE ON FUNCTION export_messages(bytea, bigint, bigint[]) TO :"app_user";
 
 -- Imports conversations: P_CONVERSATIONS is a JSON array of them as an export
 -- holds them, each image given as the file the backend has written into one's
