@@ -305,15 +305,32 @@ async def set_conversation_settings(conversation_id: int, body: ConversationSett
     return (await call(conn, "conversation", token_hash, conversation_id))[0]
 
 
+@router.get("/conversations/{conversation_id}/files")
+async def conversation_files(conversation_id: int, token_hash: bytes = Depends(sessions.current),
+                             conn=Depends(db)) -> list[dict]:
+    """The files attached to one of one's own conversations, in any version of
+    its messages, and to no other: those deleting it with files deletes."""
+    return await call(conn, "conversation_files", token_hash, conversation_id)
+
+
 @router.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: int, request: Request,
+async def delete_conversation(conversation_id: int, request: Request, with_files: bool = False,
                               token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
     """Deletes one of one's own conversations, with every version of its
-    messages, its reply being written stopped first."""
+    messages, its reply being written stopped first; and, WITH_FILES, the files
+    conversation_files gives, their records and then the files on disk. The
+    answer then says how many, "files", and "removed": false if one could not
+    be removed from disk."""
+    account = (await call(conn, "session_check", token_hash))[0]
     await call(conn, "conversation", token_hash, conversation_id)
     await request.app.state.replies.stop(conversation_id)
-    await call(conn, "delete_conversation", token_hash, conversation_id)
-    return {"deleted": conversation_id}
+    if not with_files:
+        await call(conn, "delete_conversation", token_hash, conversation_id)
+        return {"deleted": conversation_id}
+    paths = [row["delete_conversation_and_files"]
+             for row in await call(conn, "delete_conversation_and_files", token_hash, conversation_id)]
+    removed = [files.remove_from_disk(request, account["account_id"], path) for path in paths]
+    return {"deleted": conversation_id, "files": len(paths), "removed": all(removed)}
 
 
 # Messages ------------------------------------------------------------------------

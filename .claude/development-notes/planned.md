@@ -1,6 +1,6 @@
 # Planned
 
-**This file is kept current.** It holds where the work stands, what Z has decided on and is not built yet, and what was raised and not taken up, so that nothing decided in conversation is lost between sessions or when the agent's context is compacted. An item leaves this file when it is built or settled, and what it becomes is written in the note it belongs to.
+**This file is kept current.** It holds where the work stands, what Z has decided on and is not built yet, and what was raised and not taken up, so that nothing decided in conversation is lost between sessions or when the agent's context is compacted. An item moves from *Open* to *Built* as soon as it is built, before it is committed, and its commit is noted there once Z has made it (Z, 2026-12-31); what it becomes is written in the note it belongs to.
 
 Nothing here is a commitment to build. Each item is what Z decided, with the note that holds the detail.
 
@@ -9,10 +9,8 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
 1. **The open items**, one at a time, in the order the agent proposed and Z took up:
-   1. **Choosing an earlier version of a message**: built, and waiting for Z's review (`the-frontend.md`, 2026-12-31). `lmcm_db` needs its `messages()` function replaced for it, which touches no data.
-   2. **A screen for each person's files**, where they manage their attachments, recordings, transcripts and exports. Z: *"we'll give the user a way to manage their files."* Not designed.
-   3. **Choosing several messages to export**, deferred by Z to the polishing (`the-interface.md`).
-   4. **Text sizes and spacing**, deferred with it: *"We should defer last two for after everything is done when we are polishing the app."*
+   1. **Choosing several messages to export**, deferred by Z to the polishing (`the-interface.md`).
+   2. **Text sizes and spacing**, deferred with it: *"We should defer last two for after everything is done when we are polishing the app."*
 2. **The code's folder renamed** to `lib/`, with `lib/lmcm/` and `lib/web/` (`versioning-and-updates.md`, 2026-10-24): settled as coming before versioning; the agent proposed it before the installer too, whose paths depend on it.
 3. **The deployment stages** (`versioning-and-updates.md`, parts 3 and 6): an installer, of which only `install/create_database.sh`, `install/build_schema.sh` and `install/refresh_models.sh` exist; the service file; `X-Accel-Buffering`; and the manual's section on Apache, on LMconman's machine, after its reads, with the ways to get a certificate the household's devices trust (`the-backbone.md`). Z, 2026-10-22: *"1. Apache. 2. LMconman's machine. 3. Both. But I want to move slowly here."*
 4. **Versioning and the update system** (`versioning-and-updates.md`, 2026-10-23 and 2026-10-24), from 0.0.1: the schema brought to a version from whatever it was, `lmcmctl`, and a web updater with a revert. The design is still under discussion.
@@ -20,7 +18,7 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 
 ## Built
 
-*As of 2026-12-31.* Everything here is committed, up to `c2c9e39`. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
+*As of 2026-12-31.* Everything here is committed, up to `7ccad97`, except the files screen, the last item. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
 
 - **The design is done**: the backbone, the interface and the palette (`the-backbone.md`, `the-interface.md`, `the-palette.md`). Z committed it as *"Design is done"* (`85b56d4`).
 - **The database is built**, in four stages (`the-database.md`, 2026-10-12): the rebuild, accounts, connections and models, and conversations, messages and files. Both databases exist: `lmcm_db`, Z's, and `lmcm_scratch_db`, the agent's for tests, configured in `.tmp/scratch/config/`.
@@ -45,6 +43,8 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 - **The failure at *Stop***, deferred by Z on 2026-10-14 to the end of development, explained and fixed at Z's word on 2026-10-15 (`the-backend.md`), committed (`c2423d5`), and confirmed by `test_stop_stores_the_reply_as_stopped_and_ends_its_streams` and the flows.
 - **The two router facts R-031 left open** (`the-backend.md`, 2026-10-15): no longer depended on, at Z's choice, the router's loaded models taken from its own list, and the first fact settled by data from Z's router; committed (`623b6d8`) (`the-backend.md`, 2026-10-18).
 - **hailo-gw and llama-gw live in this repository, under `utils/`** (Z, 2026-10-17), in place of the gists and of repositories of their own: *"The development of hailo-gw and llama-gw is very intertwined with LMconman. Here's the new plan. We have a working hailo-gw. We will move it to utils/hailo-gw now and start tracking."* hailo-gw is in `utils/hailo-gw`; llama-gw, llama-serve renamed, goes the same way, as the agent reads it, in `utils/llama-gw`, where it now is (2026-10-18).
+- **Choosing an earlier version of a message** (`the-frontend.md`, 2026-12-31): *< 2 / 3 >* under a message with more than one version. Z looked at it, *"That looks good."*, and committed it (`7ccad97`).
+- **A screen for each person's files** (`the-frontend.md`, 2026-12-31): the *Files* tab in profile settings, with a button to it under the list of conversations, *Image deleted* in a message that held nothing else, and the offer to delete a chat's images with it. Not committed, and not looked at by Z yet. `lmcm_db` needs two functions added, not a rebuild.
 - **Nothing else of the application is built.** Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Decided, and not built yet

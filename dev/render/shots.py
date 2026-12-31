@@ -8,7 +8,7 @@ With --flows, it takes no screenshots, and goes through signing in, out and
 up, a first password, and the chat: sending, the picker's marks, the picker on a phone, regenerating,
 editing, stopping, leaving a reply and coming back to it, retrying, the settings,
 with the theme buttons in them on a phone, renaming,
-exporting, deleting and importing, images and speech, the list on a phone, and
+exporting, deleting and importing, images and speech, one's files, the list on a phone, and
 a reply's place in a line; then
 signing in through Nextcloud, the light and dark button, profile settings and
 administration, by the page's own controls, printing each step that passed
@@ -578,7 +578,7 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     with its last message being edited, and the list as a drawer on a phone; the model picker open; the settings; deleting;
     exporting; a failed reply; a new conversation; a reply waiting for its first word, and
     halfway; a reply going on while a new conversation is open, its conversation marked in the list;
-    a reply waiting in a server's line; a message with an image, and two images being attached; the
+    a reply waiting in a server's line; a message with an image, deleting its conversation, and a message whose image was deleted; two images being attached; the
     microphone recording; and Transcribe, before and after, with FILES."""
     page.open(f"#/chat/{ids['coast']}")
     page.wait_for('!document.querySelector(".meter").hidden')
@@ -667,6 +667,17 @@ def chat_screens(page: Page, alex: httpx.Client, servers: ShotServers, ids: dict
     page.open(f"#/chat/{ids['photo']}")
     page.wait_for('[...document.querySelectorAll(".thumb img")].every((i) => i.complete && i.naturalWidth > 0)')
     page.shot(name("chat-image"))
+    page.evaluate('document.querySelector(".entry.open [aria-label^=Delete]").click()')
+    page.wait_for('document.querySelector("dialog[open] .choice") !== null')
+    page.shot(name("chat-delete-files"))
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    lost = alex.post("/api/files", params={"name": "lost.png"}, content=png(80, 60)).json()["file_id"]
+    emptied = conversation(alex, ids["models"][QWEN], "", (lost,))
+    alex.delete(f"/api/files/{lost}").raise_for_status()
+    page.open(f"#/chat/{emptied}")
+    page.wait_for('document.querySelector(".image-deleted") !== null')
+    page.shot(name("chat-image-deleted"))
+    alex.delete(f"/api/conversations/{emptied}").raise_for_status()
     page.open("#/chat")
     page.evaluate(f"({CHOOSE})({json.dumps(QWEN)})")
     page.choose_files(".composer-row input[type=file]", [files["image"], files["image2"]])
@@ -1245,7 +1256,7 @@ def settings_screens(page: Page, name) -> None:
     NAME(screen): profile settings' Account tab, at its top, at Your chats
     and at its end;
     deleting one's account, before and after its username is typed; giving up
-    admin as the only admin; their Connections tab; the users, at their top, adding one, and at the
+    admin as the only admin; their Connections tab; their Files tab, and deleting all; the users, at their top, adding one, and at the
     accounts; resetting a password; the connections, with the first chosen,
     and its models, and on a phone a model's dialog; its editor, and removing it; members' own servers; and Find out
     on pi, asked and done, after which what it found is forgotten again, so
@@ -1279,6 +1290,14 @@ def settings_screens(page: Page, name) -> None:
     page.open("#/profile/connections")
     page.wait_for('document.querySelector(".own-servers .connection-models h2") !== null')
     page.shot(name("profile-connections"))
+    page.open("#/profile/files")
+    page.wait_for('document.querySelector(".file-preview img")?.naturalWidth > 0')
+    page.shot(name("profile-files"))
+    page.evaluate('document.querySelector(".files-bar input").click()')
+    page.evaluate('document.querySelector(".files-bar button").click()')
+    page.wait_for(dialog)
+    page.shot(name("profile-files-delete"))
+    page.evaluate(close)
     page.open("#/admin/users")
     page.wait_for('document.querySelector(".accounts") !== null')
     page.shot(name("admin-users"))
@@ -1832,6 +1851,153 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert band() == "The model's server answered with an error (HTTP 500). It said: model crashed", band()
     assert len(stored_files()) == before
     yield "a transcription that fails says why, and keeps nothing"
+
+    model = {m["name"]: m["model_id"] for m in alex.get("/api/models").json()}[qwen]
+
+    def added(name: str, content: bytes) -> int:
+        return alex.post("/api/files", params={"name": name}, content=content).json()["file_id"]
+
+    def names() -> list[str]:
+        return page.evaluate('[...document.querySelectorAll(".file-name")].map((n) => n.textContent)')
+
+    def kept(filter_: str) -> list[str]:
+        page.evaluate(f'document.querySelector("[data-filter={filter_}]").click()')
+        assert page.evaluate(f'document.querySelector("[data-filter={filter_}]").getAttribute("aria-pressed")') == "true"
+        return names()
+
+    def confirming() -> list[str]:
+        page.wait_for('document.querySelector("dialog[open] .button-danger") !== null')
+        return page.evaluate('[...document.querySelectorAll("dialog[open] .dialog-body > p")].map((p) => p.textContent)')
+
+    def settled(count: int) -> None:
+        page.wait_for(f'document.querySelector("dialog[open]") === null'
+                      f' && document.querySelectorAll(".file").length === {count}')
+
+    confirm = 'document.querySelector("dialog[open] .button-danger").click()'
+    alone, worded = added("alone.png", png(120, 90)), added("worded.png", png(90, 90))
+    spare, spare2 = added("spare.png", png(60, 60)), added("spare2.png", png(61, 60))
+    silent = conversation(alex, model, "", (alone,))
+    speaking = conversation(alex, model, "Read this sign.", (worded,))
+    marked = '[...document.querySelectorAll(".sidebar > .button, .sidebar-foot a")].filter((a) => a.getAttribute("aria-current")).map((a) => a.textContent)'
+    page.size(390, 844, True)
+    page.open("#/chat")
+    page.evaluate('document.querySelector(".menu").click()')
+    assert page.evaluate('[document.querySelector(".sidebar-list").nextElementSibling.textContent,'
+                         ' document.querySelector(".sidebar-foot").previousElementSibling.textContent]') == ["Files", "Files"]
+    page.evaluate('document.querySelector(".files-link").click()')
+    page.wait_for('location.hash === "#/profile/files" && document.querySelector(".file") !== null')
+    assert page.evaluate(f'[{marked}, document.querySelector(".shell").dataset.drawer]') == [["Files"], "closed"]
+    page.size(1280, 800, False)
+    page.evaluate('document.querySelector(".tab").click()')
+    page.wait_for('document.querySelector(".tab").getAttribute("aria-current") === "page"')
+    assert page.evaluate(marked) == ["alex"], page.evaluate(marked)
+    yield ("Files, between the list and the foot's line, opens the Files tab and closes the list on a phone; it is marked"
+           " there, and one's name on the other tabs")
+
+    page.open("#/profile/files")
+    page.wait_for('document.querySelector(".file") !== null')
+    everything = stored_files()
+    assert names() == [f["name"] for f in everything], names()
+    summary = page.evaluate('document.querySelector(".files-total").textContent')
+    assert summary.startswith(f"{len(everything)} files, "), summary
+    facts = page.evaluate('[...document.querySelectorAll(".file")].map((f) => [...f.querySelectorAll(".file-facts span")].map((s) => s.textContent))')
+    assert facts[names().index("alone.png")][2:] == ["Today", "in 1 message"], facts
+    assert facts[names().index("spare.png")][3] == "not used in a chat", facts
+    for filter_, kind in (("images", "image"), ("audio", "audio"), ("transcripts", "transcript")):
+        wanted = [f["name"] for f in everything if f["kind"] == kind]
+        assert wanted and kept(filter_) == wanted, (filter_, names())
+    unused = [f["name"] for f in everything if f["kind"] == "image" and f["messages"] == 0]
+    assert kept("unused") == unused and {"spare.png", "spare2.png"} <= set(unused), names()
+    kept("all")
+    page.wait_for('[...document.querySelectorAll(".file-preview img")].slice(0, 4).every((i) => i.naturalWidth > 0)')
+    fetched = page.evaluate('fetch(document.querySelector("[aria-label=\'Download spare.png\']").href).then((r) => r.blob()).then((b) => b.size)')
+    assert fetched == len(png(60, 60)), fetched
+    yield ("profile settings' Files lists every file with its size, day and use, their number together, an image as a"
+           " thumbnail; each filter keeps its own; Download gives the file")
+
+    page.evaluate('document.querySelector("[aria-label=\'Delete alone.png\']").click()')
+    lines = confirming()
+    assert lines[:2] == ["alone.png", "It is in 1 message, which will no longer show it."], lines
+    page.evaluate('document.querySelector("dialog[open] footer .button").click()')
+    settled(len(everything))
+    assert len(stored_files()) == len(everything)
+    for name in ("alone.png", "worded.png"):
+        page.evaluate(f'document.querySelector("[aria-label=\'Delete {name}\']").click()')
+        confirming()
+        page.evaluate(confirm)
+        page.wait_for(f'document.querySelector("dialog[open]") === null && document.querySelector("[aria-label=\'Delete {name}\']") === null')
+    assert {alone, worded}.isdisjoint(f["file_id"] for f in stored_files())
+    said = '[...document.querySelectorAll(".person")].map((p) => p.innerText.trim().split("\\n")[0])'
+    page.open(f"#/chat/{silent}")
+    page.wait_for('document.querySelector(".person") !== null')
+    assert page.evaluate(said) == ["Image deleted"], page.evaluate(said)
+    page.open(f"#/chat/{speaking}")
+    page.wait_for('document.querySelector(".person .bubble") !== null')
+    assert page.evaluate(f'[{said}, document.querySelector(".image-deleted")]') == [["Read this sign."], None]
+    yield ("deleting an image asks first, saying it is in a message, and Cancel keeps it; deleted, a message with nothing"
+           " else says Image deleted, and one with text keeps the text alone")
+
+    page.open("#/profile/files")
+    page.wait_for('document.querySelector(".file") !== null')
+    before = len(stored_files())
+    selected = '[...document.querySelectorAll(".files-bar button")][0]'
+    assert page.evaluate(f'{selected}.disabled') is True
+    page.evaluate('document.querySelector("[aria-label=\'Select spare.png\']").click()')
+    assert page.evaluate(f'[{selected}.disabled, document.querySelector(".files-bar input").indeterminate]') == [False, True]
+    kept("transcripts")
+    assert page.evaluate(f'{selected}.disabled') is True
+    kept("unused")
+    count = len(names())
+    page.evaluate('document.querySelector(".files-bar input").click()')
+    assert page.evaluate('[document.querySelector(".files-bar input").checked,'
+                         ' document.querySelectorAll(".file-tick input:checked").length]') == [True, count]
+    page.evaluate(f'{selected}.click()')
+    lines = confirming()
+    assert lines[0].startswith(f"{count} files, ") and lines[1] == "This cannot be undone.", lines
+    page.evaluate(confirm)
+    settled(0)
+    assert page.evaluate('document.querySelector(".files").textContent') == "Every image is used in a chat."
+    left = stored_files()
+    assert len(left) == before - count and {spare, spare2}.isdisjoint(f["file_id"] for f in left), left
+    yield ("Delete selected waits for a tick, which a filter clears; Select all ticks what the filter shows, and only"
+           " those are deleted")
+
+    own, both = added("own.png", png(70, 70)), added("both.png", png(71, 70))
+    holding = conversation(alex, model, "These two", (own, both))
+    sharing = conversation(alex, model, "And this one", (both,))
+    offered = 'document.querySelector("dialog[open] .choice")'
+
+    def deleting(id_: int) -> str | None:
+        page.evaluate(f'document.querySelector(".entry-link[href=\'#/chat/{id_}\']").closest(".entry").querySelector("[aria-label^=Delete]").click()')
+        confirming()
+        return page.evaluate(f'{offered} && [{offered}.textContent, {offered}.querySelector("input").checked]')
+
+    def gone(id_: int) -> None:
+        page.evaluate(confirm)
+        page.wait_for(f'document.querySelector("dialog[open]") === null'
+                      f' && document.querySelector(".entry-link[href=\'#/chat/{id_}\']") === null')
+
+    page.open("#/profile/files")
+    page.wait_for('document.querySelector(".file") !== null')
+    assert deleting(sharing) is None
+    page.evaluate('document.querySelector("dialog[open]").close()')
+    page.wait_for('document.querySelector("dialog[open]") === null')
+    text, checked = deleting(holding)
+    assert text.startswith("Also delete its image (") and text.endswith("No other chat uses it.") and checked is False, text
+    page.evaluate(f'{offered}.querySelector("input").click()')
+    gone(holding)
+    page.wait_for('document.querySelector("[aria-label=\'Delete own.png\']") === null'
+                  ' && document.querySelector("[aria-label=\'Delete both.png\']") !== null')
+    ids = {f["file_id"] for f in stored_files()}
+    assert own not in ids and both in ids, ids
+    assert deleting(sharing)[1] is False
+    gone(sharing)
+    assert both in {f["file_id"] for f in stored_files()}
+    alex.delete(f"/api/files/{both}").raise_for_status()
+    yield ("deleting a chat offers to delete the images no other chat uses, unticked: ticked, they go and one used elsewhere"
+           " stays, and the Files tab follows; left unticked, they stay; nothing is offered when there are none")
+
+    page.open("#/transcribe")
 
     page.evaluate('document.querySelector(".menu").click()')
     page.wait_for('document.querySelector(".shell").dataset.drawer === "open"')

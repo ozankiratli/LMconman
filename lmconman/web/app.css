@@ -297,8 +297,8 @@ a:hover { text-decoration: underline; }
 .side-link { justify-content: flex-start; }
 .side-link[aria-current="page"] { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
 
-.new-chat, .transcribe-link { justify-content: flex-start; }
-.transcribe-link[aria-current="page"] { background: var(--pressed-fill); box-shadow: var(--pressed-shadow); border-color: var(--accent); }
+.new-chat, .transcribe-link, .files-link { justify-content: flex-start; }
+.transcribe-link[aria-current="page"], .files-link[aria-current="page"] { background: var(--pressed-fill); box-shadow: var(--pressed-shadow); border-color: var(--accent); }
 .day:first-child { margin-top: 0.2em; }
 .day + .day { margin-top: 14px; }
 .day-label {
@@ -899,6 +899,37 @@ a:hover { text-decoration: underline; }
 .findings .found { color: var(--text); }
 .findings .found .icon { color: var(--accent); }
 
+.files-total { margin: 0; }
+.files-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.files-filters .button[aria-pressed="true"] { border-color: var(--accent); }
+.files-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; }
+.files { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.file {
+  display: grid;
+  grid-template-columns: auto 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+}
+.file-preview {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface2);
+  color: var(--muted);
+}
+.file-preview img { width: 100%; height: 100%; object-fit: cover; }
+.file-about { display: grid; gap: 2px; min-width: 0; }
+.file-name { font-weight: 600; overflow-wrap: anywhere; }
+.file-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); font-size: 13px; }
+.file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* The Transcribe screen ------------------------------------------------------------------ */
 
 .transcribe { overflow: auto; padding: 24px 16px 32px; }
@@ -1011,6 +1042,8 @@ a:hover { text-decoration: underline; }
   .card-corner { top: 20px; right: 16px; }
   .accounts, .account { grid-template-columns: minmax(0, 1fr); }
   .account-actions { justify-content: flex-start; }
+  .file { grid-template-columns: auto 52px minmax(0, 1fr); }
+  .file-actions { grid-column: 3; }
   .composer { padding: 10px 10px 12px; }
   .composer-row { gap: 6px; }
   .composer-send { min-width: 44px; padding: 8px; }

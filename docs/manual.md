@@ -178,6 +178,14 @@ The admin adds the model servers LMconman uses. A connection has a name, a base 
 
 **Speech** is transcribed by a model on a server with the OpenAI-compatible transcription endpoint, `/audio/transcriptions` under its base URL; Ollama has none. A plain OpenAI-compatible server does not say which of its models transcribe, so the admin marks them, or lets Find out test them. A model marked as not transcribing, or on an Ollama connection, is not asked. Audio up to `storage.max_upload_mb` is taken as WAV, FLAC, Ogg, WebM, MP4 or MP3. A file transcribed on the *Transcribe* screen is kept with its transcript among the person's files; a recording made with the microphone in the chat box is transcribed into the message and not kept.
 
+## Files
+
+*Files*, under the list of conversations and in profile settings, lists a person's own files, newest first: the images attached to their chats or imported with them, the audio files they transcribed, and the transcripts. It gives their number and size together, and filters them by kind, or to the images no chat uses. *Download* and *Delete* are beside each file, and *Delete selected* deletes the ones ticked.
+
+**Deleting a file** asks first, and says when messages use it. A message that held a deleted image keeps its text, and one that held nothing else says *Image deleted*. The image is gone from every version of the messages it was in, and is not sent to a model again. Neither the file nor its place in a message can be brought back.
+
+**Deleting a chat** keeps its images, unless *Also delete its images* is ticked in the dialog that asks. It is offered when the chat has images no other chat uses, in any version of its messages; an image another chat uses is kept either way.
+
 ## Exporting and importing chats
 
 *Export*, beside *Rename* and *Delete* in the list of conversations, which show on a conversation pointed at, or on a touch screen on the open one, downloads that conversation; *Export* under a reply downloads the reply with the message it answers; and *Your chats*, in profile settings, downloads every conversation at once. Each comes in two forms:

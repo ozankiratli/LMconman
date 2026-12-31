@@ -381,6 +381,44 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION delete_conversation(bytea, bigint) TO :"app_user";
 
+-- The files attached to one of one's own conversations, in any version of its
+-- messages, and to no other conversation.
+CREATE FUNCTION conversation_files(p_token_hash bytea, p_conversation_id bigint)
+RETURNS TABLE (file_id bigint, kind text, name text, size bigint)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_me accounts;
+BEGIN
+  v_me := _acting(p_token_hash, false);
+  PERFORM _own_conversation(v_me.account_id, p_conversation_id);
+  RETURN QUERY
+    SELECT f.file_id, f.kind, f.name, f.size
+    FROM files f
+    JOIN message_files mf ON mf.file_id = f.file_id
+    JOIN messages m ON m.message_id = mf.message_id
+    WHERE f.account_id = v_me.account_id
+    GROUP BY f.file_id
+    HAVING bool_and(m.conversation_id = p_conversation_id)
+    ORDER BY f.file_id;
+END
+$$;
+GRANT EXECUTE ON FUNCTION conversation_files(bytea, bigint) TO :"app_user";
+
+-- Deletes one of one's own conversations, as delete_conversation does, and the
+-- records of the files conversation_files gives for it. Returns their paths
+-- inside the account's folder, so that the backend can delete them from disk.
+CREATE FUNCTION delete_conversation_and_files(p_token_hash bytea, p_conversation_id bigint) RETURNS SETOF text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_file_ids bigint[];
+BEGIN
+  v_file_ids := ARRAY(SELECT c.file_id FROM conversation_files(p_token_hash, p_conversation_id) c);
+  PERFORM delete_conversation(p_token_hash, p_conversation_id);
+  RETURN QUERY DELETE FROM files f WHERE f.file_id = ANY (v_file_ids) RETURNING f.path;
+END
+$$;
+GRANT EXECUTE ON FUNCTION delete_conversation_and_files(bytea, bigint) TO :"app_user";
+
 
 -- Messages ------------------------------------------------------------------
 

@@ -17,6 +17,7 @@
 import { ApiError, api, stream } from "../api.js";
 import { byDay } from "../days.js";
 import { h, icon, replace } from "../dom.js";
+import { offer } from "../filelist.js";
 import { readsImages, speechModels } from "../media.js";
 import { failure, refusal } from "../messages.js";
 import { meterParts } from "../meter.js";
@@ -70,8 +71,10 @@ export async function chat(app, allModels) {
     editing: null,
     // A switch of the open conversation's model not stored yet.
     choosing: null,
-    // The screen shown beside the list in place of a conversation, by name.
+    // The screen shown beside the list in place of a conversation, by name, and
+    // its tab.
     panel: null,
+    tab: null,
     // Whether administration changed the models since the chat was drawn.
     stale: false,
   };
@@ -107,6 +110,8 @@ export async function chat(app, allModels) {
   }, icon("plus"), "New chat");
   const transcribeLink = h("a", { class: "button transcribe-link", href: "#/transcribe", onclick: () => setDrawer(false) },
     icon("wave-sine"), "Transcribe");
+  const filesLink = h("a", { class: "button files-link", href: "#/profile/files", onclick: () => setDrawer(false) },
+    icon("photo"), "Files");
   const foot = h("div", { class: "sidebar-foot" });
   const sidebar = h("aside", { id: "sidebar", class: "sidebar" },
     h("div", { class: "sidebar-head" },
@@ -121,15 +126,20 @@ export async function chat(app, allModels) {
     newChat,
     transcribeLink,
     list,
+    filesLink,
     foot);
 
   // The sidebar's links to the screens beside the list: Transcribe, under New
-  // chat; and at the foot Administration, for an admin, and one's own name,
-  // which opens profile settings, beside Sign out. The screen shown, PANEL, is
-  // marked.
-  function drawLinks(panel) {
-    if (panel === "transcribe") transcribeLink.setAttribute("aria-current", "page");
-    else transcribeLink.removeAttribute("aria-current");
+  // chat; Files, under the list, which opens that tab of profile settings; and
+  // at the foot Administration, for an admin, and one's own name,
+  // which opens profile settings, beside Sign out. The screen shown, PANEL
+  // at TAB, is marked, by Files alone at its tab.
+  function drawLinks(panel, tab) {
+    const files = panel === "profile" && tab === "files";
+    for (const [link, here] of [[transcribeLink, panel === "transcribe"], [filesLink, files]]) {
+      if (here) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
     replace(foot,
       app.me.role === "admin" ? h("a", {
         class: "button button-quiet side-link", href: "#/admin", "aria-current": panel === "admin" ? "page" : null,
@@ -138,7 +148,7 @@ export async function chat(app, allModels) {
       h("div", { class: "foot-row" },
         h("a", {
           class: "button button-quiet side-link who", href: "#/profile", title: `${app.me.username}, profile settings`,
-          "aria-current": panel === "profile" ? "page" : null, onclick: () => setDrawer(false),
+          "aria-current": panel === "profile" && !files ? "page" : null, onclick: () => setDrawer(false),
         }, icon("user"), h("span", { class: "who-name" }, app.me.display_name)),
         h("button", { type: "button", class: "button button-icon", "aria-label": "Sign out", title: "Sign out", onclick: () => app.signOut() },
           icon("logout"))));
@@ -230,26 +240,41 @@ export async function chat(app, allModels) {
     field.select();
   }
 
+  // Asks before deleting CONVERSATION, offering, when it has files no other
+  // conversation uses, to delete them too.
   async function remove(conversation) {
     const id = conversation.conversation_id;
     let count = null;
+    let own = [];
+    let unknown = null;
     try {
       count = (await api("GET", `conversations/${id}/messages`)).length;
     } catch {
       count = null;
     }
+    try {
+      own = await api("GET", `conversations/${id}/files`);
+    } catch (error) {
+      unknown = `Its files could not be looked up, and will be kept. ${refusal(error instanceof ApiError ? error.key : "unexpected")}`;
+    }
+    const files = h("input", { type: "checkbox" });
     const confirmed = await confirmDialog({
       title: "Delete this conversation?", icon: "trash", action: "Delete",
       lines: [h("strong", {}, conversation.title || "Untitled"),
-        count === null ? null : `${count} ${count === 1 ? "message" : "messages"}`],
+        count === null ? null : `${count} ${count === 1 ? "message" : "messages"}`,
+        own.length ? h("label", { class: "choice choice-hinted" }, files, h("span", { class: "choice-text" }, offer(own),
+          h("span", { class: "hint" }, `No other chat uses ${own.length === 1 ? "it" : "them"}.`))) : null,
+        unknown],
     });
     if (!confirmed) return;
     try {
-      await api("DELETE", `conversations/${id}`);
+      await api("DELETE", `conversations/${id}${files.checked ? "?with_files=true" : ""}`);
     } catch (error) {
       failed(error);
       return;
     }
+    const panel = panelOf(location.hash);
+    if (panel?.name === "profile" && panel.tab === "files") await showPanel(panel);
     if (state.conversation?.conversation_id === id) {
       history.replaceState(null, "", "#/chat");
       await open(null);
@@ -839,7 +864,7 @@ export async function chat(app, allModels) {
     const before = app.me;
     app.me = me;
     applyTheme(me.theme);
-    drawLinks(state.panel);
+    drawLinks(state.panel, state.tab);
     chatThemes = redrawn(chatThemes);
     if (panelThemes) panelThemes = redrawn(panelThemes);
     if (dialogThemes) dialogThemes = redrawn(dialogThemes);
@@ -848,7 +873,8 @@ export async function chat(app, allModels) {
 
   function showChat() {
     state.panel = null;
-    drawLinks(null);
+    state.tab = null;
+    drawLinks(null, null);
     if (main.firstChild === topbar) return;
     topbar.prepend(menu);
     main.replaceChildren(topbar, conversation, composer, status);
@@ -868,9 +894,10 @@ export async function chat(app, allModels) {
     dropDraft();
     state.opened = panel.name;
     state.panel = panel.name;
+    state.tab = panel.tab;
     state.conversation = null;
     state.path = [];
-    drawLinks(panel.name);
+    drawLinks(panel.name, panel.tab);
     drawList();
     let body;
     try {

@@ -419,6 +419,31 @@ SELECT pg_temp.ok('an import with no messages, no leaf and no model one may use 
 
 -- Deleting -------------------------------------------------------------------
 
+SELECT add_file(pg_temp.t('alex'), 'image', 'images/only.png', 'only.png', 5, 'image/png') AS only_here \gset
+SELECT add_file(pg_temp.t('alex'), 'image', 'images/earlier.png', 'earlier.png', 6, 'image/png') AS earlier \gset
+SELECT add_file(pg_temp.t('alex'), 'image', 'images/shared.png', 'shared.png', 7, 'image/png') AS shared \gset
+SELECT add_file(pg_temp.t('alex'), 'image', 'images/unused.png', 'unused.png', 8, 'image/png') AS unused \gset
+SELECT create_conversation(pg_temp.t('alex'), 'With files', NULL) AS filed \gset
+SELECT create_conversation(pg_temp.t('alex'), 'Another', NULL) AS another \gset
+SELECT add_user_message(pg_temp.t('alex'), :filed, NULL, 'first', ARRAY[:earlier, :shared]::bigint[]);
+SELECT add_user_message(pg_temp.t('alex'), :filed, NULL, 'edited', ARRAY[:only_here, :shared]::bigint[]);
+SELECT add_user_message(pg_temp.t('alex'), :another, NULL, 'again', ARRAY[:shared]::bigint[]);
+SELECT pg_temp.ok('a conversation''s files are those in any version of its messages and in no other conversation',
+  (SELECT array_agg(file_id) FROM conversation_files(pg_temp.t('alex'), :filed)) = ARRAY[:only_here, :earlier]::bigint[]);
+SELECT pg_temp.ok('  and there are none where every file is used elsewhere too',
+  NOT EXISTS (SELECT 1 FROM conversation_files(pg_temp.t('alex'), :another)));
+SELECT pg_temp.refused('  which another person cannot see',
+  format('SELECT conversation_files(pg_temp.t(%L), %s)', 'sam', :filed), 'no_such_conversation');
+SELECT pg_temp.refused('  or delete',
+  format('SELECT delete_conversation_and_files(pg_temp.t(%L), %s)', 'sam', :filed), 'no_such_conversation');
+SELECT pg_temp.ok('deleting a conversation with its files gives back their paths',
+  (SELECT array_agg(p ORDER BY p) FROM delete_conversation_and_files(pg_temp.t('alex'), :filed) p)
+    = ARRAY['images/earlier.png', 'images/only.png']);
+SELECT pg_temp.ok('  and deletes it and their records, and keeps the file used elsewhere and the one used nowhere',
+  NOT EXISTS (SELECT 1 FROM conversations WHERE conversation_id = :filed)
+  AND (SELECT array_agg(file_id ORDER BY file_id) FROM files
+       WHERE file_id IN (:only_here, :earlier, :shared, :unused)) = ARRAY[:shared, :unused]::bigint[]
+  AND EXISTS (SELECT 1 FROM message_files WHERE file_id = :shared));
 SELECT delete_conversation(pg_temp.t('alex'), :trip);
 SELECT pg_temp.ok('deleting a conversation deletes every version of its messages',
   NOT EXISTS (SELECT 1 FROM conversations WHERE conversation_id = :trip)

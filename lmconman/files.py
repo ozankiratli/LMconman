@@ -100,6 +100,17 @@ def file_path(request: Request, account_id: str, path: str) -> Path:
     return storage.account_folder(request.app.state.config, account_id) / path
 
 
+def remove_from_disk(request: Request, account_id: str, path: str) -> bool:
+    """Removes the file at PATH in the account ACCOUNT_ID's folder; false,
+    with the reason logged, when that fails."""
+    try:
+        file_path(request, account_id, path).unlink(missing_ok=True)
+    except OSError:
+        log.exception("could not remove file %s of account %s", path, account_id)
+        return False
+    return True
+
+
 @router.get("/files")
 async def files(token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> list[dict]:
     """One's own files, newest first, with how many messages each is attached
@@ -172,10 +183,4 @@ async def delete(file_id: int, request: Request, token_hash: bytes = Depends(ses
     disk fails, that is logged, and the answer says "removed": false."""
     account = (await call(conn, "session_check", token_hash))[0]
     path = (await call(conn, "delete_file", token_hash, file_id))[0]["delete_file"]
-    try:
-        file_path(request, account["account_id"], path).unlink(missing_ok=True)
-        removed = True
-    except OSError:
-        log.exception("could not remove file %s of account %s", path, account["account_id"])
-        removed = False
-    return {"deleted": file_id, "removed": removed}
+    return {"deleted": file_id, "removed": remove_from_disk(request, account["account_id"], path)}

@@ -212,6 +212,28 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.alex.delete(f"/api/conversations/{chat}")).json(), {"deleted": chat})
         self.assertEqual((await self.alex.get("/api/conversations")).json(), [])
 
+    async def test_deleting_a_conversation_offers_the_files_no_other_uses(self):
+        def on_disk() -> int:
+            return len(list((storage.account_folder(self.config, self.alex.account_id) / "images").iterdir()))
+
+        only, shared = await self.image(), await self.image()
+        chat, other = await self.conversation(self.qwen), await self.conversation(self.qwen)
+        await self.send_with(chat, "Look", [only, shared])
+        await self.send_with(other, "Again", [shared])
+        offered = await self.alex.get(f"/api/conversations/{chat}/files")
+        self.assertEqual([(f["file_id"], f["kind"], f["name"], f["size"]) for f in offered.json()],
+                         [(only, "image", "cat.png", len(PNG))])
+        self.assertRefused(await self.sam.get(f"/api/conversations/{chat}/files"), 404, "no_such_conversation")
+        self.assertRefused(await self.sam.delete(f"/api/conversations/{chat}?with_files=true"), 404,
+                           "no_such_conversation")
+        self.assertEqual(on_disk(), 2)
+        deleted = await self.alex.delete(f"/api/conversations/{chat}?with_files=true")
+        self.assertEqual(deleted.json(), {"deleted": chat, "files": 1, "removed": True})
+        self.assertEqual([f["file_id"] for f in (await self.alex.get("/api/files")).json()], [shared])
+        self.assertEqual(on_disk(), 1)
+        self.assertEqual((await self.alex.delete(f"/api/conversations/{other}")).json(), {"deleted": other})
+        self.assertEqual(([f["file_id"] for f in (await self.alex.get("/api/files")).json()], on_disk()), ([shared], 1))
+
     async def test_sending_a_message_streams_the_reply_and_stores_it(self):
         chat = await self.conversation(self.qwen)
         streamed = await self.send(chat, "Plan a trip\nto Lisbon, please")

@@ -36,11 +36,12 @@ test("Transcribe, profile and administration are screens within the chat's view"
   assert.deepEqual(panelOf("#profile"), { name: "profile", tab: "account" });
   assert.deepEqual(panelOf("#/profile/account"), { name: "profile", tab: "account" });
   assert.deepEqual(panelOf("#/profile/connections"), { name: "profile", tab: "connections" });
+  assert.deepEqual(panelOf("#/profile/files"), { name: "profile", tab: "files" });
   assert.deepEqual(panelOf("#/admin"), { name: "admin", tab: "connections" });
   assert.deepEqual(panelOf("#/admin/users"), { name: "admin", tab: "users" });
   assert.deepEqual(panelOf("#/admin/connections"), { name: "admin", tab: "connections" });
   for (const hash of ["", "#/chat", "#/chat/1", "#/transcribe/1", "#/transcribe/servers", "#/transcriber",
-    "#/profile/users", "#/profile/servers", "#/admin/servers", "#/admin/other"]) {
+    "#/profile/users", "#/admin/files", "#/profile/servers", "#/admin/servers", "#/admin/other"]) {
     assert.equal(panelOf(hash), null, hash);
   }
 });

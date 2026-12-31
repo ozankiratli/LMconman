@@ -51,13 +51,15 @@ function versions(message, onChoose) {
 }
 
 // A message of the person's; ON_EDIT is given for the last one, when nothing
-// is streaming, and ON_CHOOSE for a stored one.
+// is streaming, and ON_CHOOSE for a stored one. A message left with neither
+// text nor a file held an image since deleted.
 export function personMessage(message, onEdit, onChoose) {
   const images = (message.files || []).filter((file) => file.kind === "image");
   const others = versions(message, onChoose);
   return h("article", { class: "message person", "aria-label": "You" },
     images.length ? h("div", { class: "thumbs" }, images.map(thumbnail)) : null,
     message.content ? h("div", { class: "bubble" }, message.content) : null,
+    !message.content.trim() && !message.files?.length ? h("p", { class: "quiet image-deleted" }, "Image deleted") : null,
     others || onEdit ? h("div", { class: "message-actions" }, others,
       onEdit ? h("button", { type: "button", class: "button button-quiet button-small", onclick: () => onEdit(message) },
         icon("pencil"), "Edit") : null) : null);
