@@ -295,6 +295,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         path = await self.path(chat)
         self.assertEqual([m["message_id"] for m in path], [user_id, again[-1][1]["message_id"]])
         self.assertEqual((path[-1]["version"], path[-1]["versions"]), (2, 2))
+        self.assertEqual([m["version_ids"] for m in path], [[user_id], [reply_id, again[-1][1]["message_id"]]])
         self.assertEqual(self.fakes.bodies("/v1/chat/completions")[-1]["messages"],
                          [{"role": "user", "content": "Hello"}])
         self.assertRefused(await self.alex.post(f"/api/conversations/{chat}/regenerate", json={"parent_id": reply_id}),

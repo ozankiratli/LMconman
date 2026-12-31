@@ -397,11 +397,12 @@ export async function chat(app, allModels) {
       if (message.role === "user") lastPerson = n;
     });
     const items = shown.map((message, n) => (message.role === "user"
-      ? personMessage(message, !busy && n === lastPerson ? edit : null)
+      ? personMessage(message, !busy && n === lastPerson ? edit : null, chooseVersion)
       : replyMessage(message, !busy && n === shown.length - 1
-        ? { onRegenerate: regenerate, onRetry: regenerate, onExport: exportReply } : { onExport: exportReply })));
+        ? { onRegenerate: regenerate, onRetry: regenerate, onExport: exportReply, onChoose: chooseVersion }
+        : { onExport: exportReply, onChoose: chooseVersion })));
     if (busy) {
-      if (state.reply.person !== null) items.push(personMessage(state.reply.person, null));
+      if (state.reply.person !== null) items.push(personMessage(state.reply.person, null, null));
       items.push(state.reply.live.el);
     } else if (unanswered()) {
       items.push(failedBand("This message has no reply.", () => answer(lastMessage())));
@@ -409,6 +410,46 @@ export async function chat(app, allModels) {
     conversation.replaceChildren(h("div", { class: "thread" }, items));
     conversation.classList.add("has-thread");
     if (stick) toBottom();
+  }
+
+  // Disables the arrows between versions while a reply streams, a message is
+  // being edited, or a switch is being stored.
+  function lockVersions() {
+    const locked = state.reply !== null || state.editing !== null || state.choosing !== null;
+    for (const versions of conversation.querySelectorAll(".versions")) versions.disabled = locked;
+  }
+
+  // Shows the version MESSAGE_ID in its place, with the newest below it, as
+  // the backend stores the choice; sending waits for it, in state.choosing.
+  // The arrows stay where they were on the screen, and the one pressed, STEP,
+  // keeps the focus, or the other when there is nothing further.
+  async function chooseVersion(messageId, step) {
+    const id = state.conversation.conversation_id;
+    const versionsOf = (message) => conversation.querySelector(`.versions[data-message="${message}"]`);
+    const current = state.path.find((message) => message.version_ids?.includes(messageId));
+    const before = versionsOf(current?.message_id)?.getBoundingClientRect().top;
+    const switching = (async () => {
+      await api("POST", `messages/${messageId}/choose`);
+      const path = await api("GET", `conversations/${id}/messages`);
+      if (state.conversation?.conversation_id === id && !state.reply) state.path = path;
+    })();
+    state.choosing = switching;
+    lockVersions();
+    try {
+      await switching;
+    } catch (error) {
+      failed(error);
+    } finally {
+      if (state.choosing === switching) state.choosing = null;
+    }
+    if (state.conversation?.conversation_id !== id || state.reply) return;
+    drawAll();
+    const shown = versionsOf(messageId);
+    if (shown) {
+      if (before !== undefined) conversation.scrollTop += shown.getBoundingClientRect().top - before;
+      (shown.querySelector(`[data-step="${step}"]:enabled`) || shown.querySelector("button:enabled"))?.focus({ preventScroll: true });
+    }
+    measureSoon();
   }
 
   // The composer ------------------------------------------------------------------
@@ -478,6 +519,7 @@ export async function chat(app, allModels) {
     editBar.hidden = !state.editing;
     imageButton.hidden = !readsImages(model);
     mic.button.hidden = speech.known.length === 0;
+    lockVersions();
     if (state.reply) {
       send.className = "button composer-send";
       send.replaceChildren(icon("player-stop"), h("span", { class: "label" }, "Stop"));
@@ -491,7 +533,10 @@ export async function chat(app, allModels) {
     }
   }
 
+  // Takes MESSAGE into the composer, unless a switch is being stored, which
+  // may take it off the path.
   function edit(message) {
+    if (state.choosing) return;
     state.editing = message;
     input.value = message.content;
     images.clear(false);

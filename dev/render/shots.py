@@ -1530,6 +1530,38 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     assert [m["content"] for m in stored] == ["Hello again", "Hello"] and stored[0]["versions"] == 2, stored
     yield "Edit sends the last message again in its place, as another version"
 
+    def switchers() -> list:
+        """Each switcher shown: its text, and whether each arrow can be pressed."""
+        return page.evaluate('[...document.querySelectorAll(".versions")].map((v) => [v.querySelector(".versions-text").textContent,'
+                             ' ...[...v.querySelectorAll("button")].map((b) => b.matches(":enabled"))])')
+
+    def switch(selector: str, step: int, text: str) -> None:
+        """Presses the arrow STEP of the switcher SELECTOR holds, and waits for it to say TEXT, its arrows unlocked."""
+        page.evaluate(f"document.querySelector('{selector} .versions [data-step=\"{step}\"]').click()")
+        page.wait_for(f"document.querySelector('{selector} .versions-text')?.textContent === {json.dumps(text)}"
+                      f" && document.querySelector('{selector} .versions').matches(':enabled')")
+
+    assert switchers() == [["2 / 2", True, False]], switchers()
+    switch(".person", -1, "1 / 2")
+    assert switchers() == [["1 / 2", False, True], ["2 / 2", True, False]], switchers()
+    assert [(m["content"], m["version"]) for m in path()] == [("Hello there\nSecond line", 1), ("Hello", 2)], path()
+    assert page.evaluate('document.querySelector(".person .bubble").textContent') == "Hello there\nSecond line"
+    assert page.evaluate('document.activeElement === document.querySelector(\'.person .versions [data-step="1"]\')')
+    switch(".reply", -1, "1 / 2")
+    assert [m["version"] for m in path()] == [1, 1], path()
+    page.evaluate('[...document.querySelectorAll(".person button")].find((b) => b.textContent === "Edit").click()')
+    assert switchers() == [["1 / 2", False, False], ["1 / 2", False, False]], switchers()
+    page.evaluate('document.querySelector("[aria-label=\'Stop editing\']").click()')
+    assert switchers() == [["1 / 2", False, True], ["1 / 2", False, True]], switchers()
+    first = path()
+    assert reply(f'({ENTER})("Further down")') == "Reply finished."
+    assert [m["message_id"] for m in path()[:2]] == [m["message_id"] for m in first] and path()[2]["content"] == "Further down", path()
+    switch(".person", 1, "2 / 2")
+    assert [m["content"] for m in path()] == ["Hello again", "Hello"], path()
+    assert page.evaluate('document.querySelectorAll(".message").length') == 2
+    yield ("a message with other versions says which it is, and its arrows show the others, stored, with what followed each;"
+           " the next message continues from the one shown, and editing locks the arrows")
+
     page.wait_for('!document.querySelector(".meter").hidden')
     meter = page.evaluate('[document.querySelector(".meter-text").textContent, document.querySelector(".meter").title]')
     assert meter[0].endswith("/ 8.2k") and "of 8,192 tokens" in meter[1], meter
@@ -1540,11 +1572,13 @@ def chat_flows(page: Page, alex: httpx.Client, servers: ShotServers, files: dict
     page.evaluate(QUIET)
     page.evaluate(f'({ENTER})("Write the long version.")')
     page.wait_for('document.querySelector(".live .md") !== null')
+    assert switchers() == [["2 / 2", False, False]], switchers()
     assert reply('document.querySelector(".composer-send").click()') == "Reply stopped."
+    assert switchers() == [["2 / 2", True, False]], switchers()
     stored = path()
     assert stored[-1]["state"] == "stopped" and stored[-1]["content"] and page.evaluate(
         'document.querySelector(".stopped") !== null'), stored[-1]
-    yield "Stop keeps what had arrived, marked as stopped"
+    yield "Stop keeps what had arrived, marked as stopped; the arrows between versions are locked until then"
 
     servers.release.clear()
     page.evaluate(f'({ENTER})("Write it again, all of it.")')

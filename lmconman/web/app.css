@@ -544,7 +544,10 @@ a:hover { text-decoration: underline; }
   object-fit: cover;
 }
 .model-name { margin: 0; color: var(--model-label); font-size: 13px; font-weight: 700; }
-.message-actions { display: flex; gap: 4px; }
+.message-actions { display: flex; align-items: center; gap: 4px; }
+.versions { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.versions-text { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.versions .button:disabled { border-color: transparent; background: none; }
 .stopped { font-size: 13px; }
 
 .reasoning { padding-left: 10px; border-left: 3px solid var(--reasoning); }

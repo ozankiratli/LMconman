@@ -12,7 +12,7 @@ LANGUAGE sql AS $$
   FROM messages(pg_temp.t(p_name), p_conversation_id)
     WITH ORDINALITY AS r(message_id, parent_id, role, content, reasoning, model_id, model_name,
                          connection_name, prompt_tokens, completion_tokens, state, error, created_at,
-                         version, versions, files, n)
+                         version, versions, files, version_ids, n)
 $$;
 
 SELECT sign_up_password('alex', NULL, 'salt-alex', pg_temp.pw('alex'), pg_temp.t('alex'), '1 hour', '1 day') AS alex_id \gset
@@ -118,6 +118,9 @@ SELECT pg_temp.ok('choosing an earlier version shows it, with the newest reply b
   pg_temp.path('alex', :trip) = ARRAY[:u1, :r1, :u2, :r2b]::bigint[]);
 SELECT pg_temp.ok('  as the first of two',
   (SELECT version = 1 AND versions = 2 FROM messages(pg_temp.t('alex'), :trip) WHERE message_id = :u2));
+SELECT pg_temp.ok('  each message with the ids of every version in its place, in order',
+  (SELECT array_agg(version_ids::text ORDER BY message_id) FROM messages(pg_temp.t('alex'), :trip))
+  = ARRAY[ARRAY[:u1]::text, ARRAY[:r1]::text, ARRAY[:u2, :u2b]::text, ARRAY[:r2, :r2b]::text]);
 SELECT choose_version(pg_temp.t('alex'), :r2);
 SELECT pg_temp.ok('choosing an earlier reply shows it',
   pg_temp.path('alex', :trip) = ARRAY[:u1, :r1, :u2, :r2]::bigint[]);
@@ -358,11 +361,11 @@ SELECT pg_temp.ok('  showing the same path, with the same versions',
   (SELECT array_agg(row(role, content, version, versions)::text ORDER BY n)
    FROM messages(pg_temp.t('alex'), :copy) WITH ORDINALITY AS r(message_id, parent_id, role, content, reasoning,
      model_id, model_name, connection_name, prompt_tokens, completion_tokens, state, error, created_at, version,
-     versions, files, n))
+     versions, files, version_ids, n))
   = (SELECT array_agg(row(role, content, version, versions)::text ORDER BY n)
      FROM messages(pg_temp.t('alex'), :trip) WITH ORDINALITY AS r(message_id, parent_id, role, content, reasoning,
        model_id, model_name, connection_name, prompt_tokens, completion_tokens, state, error, created_at, version,
-       versions, files, n)));
+       versions, files, version_ids, n)));
 SELECT pg_temp.ok('  the model one may use of that name and connection',
   (SELECT model_id FROM conversations WHERE conversation_id = :copy) = :qwen);
 SELECT pg_temp.ok('  and its images as files of one''s own, in order',

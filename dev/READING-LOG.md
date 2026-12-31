@@ -592,3 +592,13 @@ These four entries share a task and a method, given once here; each entry names 
 - **The slip:** the search printed twelve lines of the file, 23, 25, 165, 238, 244, 259, 267, 269, 272, 273, 282 and 343: two imports, the line that wraps a streamed body's iterator, the name of a method that listens for a disconnect, three `__call__` definitions, and the lines in which a streamed response reads the ASGI version a server gives, and either turns a write that fails into a client disconnect or listens for the disconnect beside the stream. The same check's test output also quoted lines of HTTPX's, HTTPcore's and Python's own source in its tracebacks, where the test's client failed as the server stopped. None of it was named or cleared. The agent stopped at the search, reported it to Z, and uses nothing of what the lines show until Z has ruled.
 - **Cleared:** 2026-10-17
 - **Done:** 2026-10-17. What the twelve lines show, and what they leave unknown, is written in `dev/facts/starlette-streaming-disconnect.md`, quoting no code. Nothing was read beyond them.
+
+## R-039: two more Tabler icons, for the arrows between versions
+
+- **Named:** 2026-12-31
+- **Task:** the arrows between a message's versions (`.claude/development-notes/the-frontend.md`, 2026-12-31), which are the down chevron turned by CSS; Z's browser draws a line at the edge of a turned icon. Tabler Icons is approved by name (`CLAUDE.md`).
+- **Source:** github.com/tabler/tabler-icons at commit `a4ce1404bc6d24d3c365afe7b258d6bf6f48d62d`, the one R-025 fetched from: `icons/outline/chevron-left.svg` and `icons/outline/chevron-right.svg`, raw.
+- **Facts sought:** none; the two files are fetched to be carried unmodified, and their SHA-256 hashes recorded in `lmconman/web/vendor/SHA256SUMS`.
+- **Not read:** anything else in the repository.
+- **Cleared:** 2026-12-31
+- **Done:** 2026-12-31. The two files were fetched raw at that commit, `chevron-left.svg`, 408 bytes, and `chevron-right.svg`, 401 bytes, and are carried unmodified in `lmconman/web/vendor/tabler-icons/outline/`, their hashes in `SHA256SUMS`. Nothing else was read.

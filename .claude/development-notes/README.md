@@ -60,3 +60,4 @@ One file per subject, not per source file: the reasoning crosses file boundaries
 | `the-frontend.md` | the sixth part: the interface as it is built, its stages, and how it is checked |
 | `the-rename.md` | the project's new name, LMconman: Z's decision, where the old name was, what changes and what stays as history, the brand in three tones, and the order of the steps |
 | `platform-traps.md` | **kept current**: the shell and tooling traps that produced a wrong result once |
+| `versioning-and-updates.md` | the design under discussion for versioning, the reverse proxy, a command-line tool and an updater run from Administration: Z's words, what the agent proposed and what Z changed |

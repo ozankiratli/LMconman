@@ -30,7 +30,7 @@ A reference such as R-001 names the entry in `dev/READING-LOG.md` that records w
 
 ## Tabler Icons
 
-- **Tabler Icons**, by Paweł Kuna, [github.com/tabler/tabler-icons](https://github.com/tabler/tabler-icons), MIT license: the interface's icons, of which those it uses are carried unmodified in `lmconman/web/vendor/tabler-icons/` with the license. R-010, R-013, R-025.
+- **Tabler Icons**, by Paweł Kuna, [github.com/tabler/tabler-icons](https://github.com/tabler/tabler-icons), MIT license: the interface's icons, of which those it uses are carried unmodified in `lmconman/web/vendor/tabler-icons/` with the license. R-010, R-013, R-025, R-039.
 
 ## Fonts
 

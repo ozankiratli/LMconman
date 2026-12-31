@@ -386,14 +386,14 @@ GRANT EXECUTE ON FUNCTION delete_conversation(bytea, bigint) TO :"app_user";
 
 -- The path a conversation shows, from its first message to its leaf. For each
 -- message: which version it is among the messages in the same place, counted
--- from 1 in the order they were added, and how many there are; and the files
--- attached to it, in order.
+-- from 1 in the order they were added, how many there are, and all their ids in
+-- that order; and the files attached to it, in order.
 CREATE FUNCTION messages(p_token_hash bytea, p_conversation_id bigint)
 RETURNS TABLE (
   message_id bigint, parent_id bigint, role text, content text, reasoning text,
   model_id bigint, model_name text, connection_name text,
   prompt_tokens integer, completion_tokens integer, state text, error text,
-  created_at timestamptz, version bigint, versions bigint, files jsonb
+  created_at timestamptz, version bigint, versions bigint, files jsonb, version_ids bigint[]
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -419,7 +419,9 @@ BEGIN
                                                          'name', f.name, 'mime_type', f.mime_type)
                                       ORDER BY mf.position), '[]'::jsonb)
             FROM message_files mf JOIN files f ON f.file_id = mf.file_id
-            WHERE mf.message_id = p.message_id)
+            WHERE mf.message_id = p.message_id),
+           (SELECT array_agg(s.message_id ORDER BY s.message_id) FROM messages s
+            WHERE s.conversation_id = p.conversation_id AND s.parent_id IS NOT DISTINCT FROM p.parent_id)
     FROM path p
     ORDER BY p.depth DESC;
 END

@@ -2,8 +2,9 @@
 // as thumbnails above them, the last one with Edit. Each reply is under the
 // name of the model that wrote it, with its reasoning folded away above it,
 // formatted, and with Copy, Regenerate on the last, and Export; a reply that
-// failed is a band with Retry on the last. A reply still streaming holds a
-// line being written until its first word.
+// failed is a band with Retry on the last. A message with other versions in
+// its place says which it is, between two arrows that show the others. A
+// reply still streaming holds a line being written until its first word.
 
 import { h, icon } from "../dom.js";
 import { formatted } from "../format.js";
@@ -32,28 +33,52 @@ function thumbnail(file) {
     h("img", { src: address, alt: file.name, loading: "lazy" }));
 }
 
-export function personMessage(message, onEdit) {
+// Which version MESSAGE is of those in its place, between an arrow to the one
+// before and one to the one after, which give ON_CHOOSE its id; null when it
+// is the only one. Disabling the fieldset disables both arrows.
+function versions(message, onChoose) {
+  const ids = message.version_ids || [];
+  if (ids.length < 2) return null;
+  const at = ids.indexOf(message.message_id);
+  const arrow = (step, label) => h("button", {
+    type: "button", class: "button button-icon button-quiet button-small", dataset: { step }, "aria-label": label, title: label,
+    disabled: ids[at + step] === undefined, onclick: () => onChoose(ids[at + step], step),
+  }, icon(step < 0 ? "chevron-left" : "chevron-right"));
+  return h("fieldset", { class: "versions", "aria-label": "Versions", dataset: { message: message.message_id } },
+    arrow(-1, "Earlier version"),
+    h("span", { class: "versions-text", "aria-label": `Version ${at + 1} of ${ids.length}`, role: "img" }, `${at + 1} / ${ids.length}`),
+    arrow(1, "Later version"));
+}
+
+// A message of the person's; ON_EDIT is given for the last one, when nothing
+// is streaming, and ON_CHOOSE for a stored one.
+export function personMessage(message, onEdit, onChoose) {
   const images = (message.files || []).filter((file) => file.kind === "image");
+  const others = versions(message, onChoose);
   return h("article", { class: "message person", "aria-label": "You" },
     images.length ? h("div", { class: "thumbs" }, images.map(thumbnail)) : null,
     message.content ? h("div", { class: "bubble" }, message.content) : null,
-    onEdit ? h("div", { class: "message-actions" },
-      h("button", { type: "button", class: "button button-quiet button-small", onclick: () => onEdit(message) },
-        icon("pencil"), "Edit")) : null);
+    others || onEdit ? h("div", { class: "message-actions" }, others,
+      onEdit ? h("button", { type: "button", class: "button button-quiet button-small", onclick: () => onEdit(message) },
+        icon("pencil"), "Edit") : null) : null);
 }
 
 // A stored reply; ON_REGENERATE and ON_RETRY are given for the last one, when
-// nothing is streaming, and ON_EXPORT for any.
-export function replyMessage(message, { onRegenerate, onRetry, onExport }) {
+// nothing is streaming, and ON_EXPORT and ON_CHOOSE for any.
+export function replyMessage(message, { onRegenerate, onRetry, onExport, onChoose }) {
   const name = message.model_name || "a model no longer listed";
+  const others = versions(message, onChoose);
   return h("article", { class: "message reply", "aria-label": `Reply from ${name}` },
     modelName(message.model_name),
     message.reasoning ? h("details", { class: "reasoning" }, h("summary", {}, linesOf(message.reasoning)),
       h("div", { class: "reasoning-text" }, message.reasoning)) : null,
     message.content ? formatted(message.content) : null,
-    message.state === "failed" ? failedBand(failure(message.error), onRetry ? () => onRetry(message) : null) : [
+    message.state === "failed" ? [
+      failedBand(failure(message.error), onRetry ? () => onRetry(message) : null),
+      others ? h("div", { class: "message-actions" }, others) : null,
+    ] : [
       message.state === "stopped" ? h("p", { class: "quiet stopped" }, "Stopped") : null,
-      h("div", { class: "message-actions" },
+      h("div", { class: "message-actions" }, others,
         message.content ? copyButton(() => message.content, "Copy reply") : null,
         onRegenerate ? h("button", {
           type: "button", class: "button button-icon button-quiet", "aria-label": "Regenerate", title: "Regenerate",
