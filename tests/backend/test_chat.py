@@ -74,6 +74,7 @@ class Page:
         self.gone = asyncio.Event()
         self.stuck = asyncio.Event()
         self.status: int | None = None
+        self.headers: dict[str, str] = {}
         self.chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.text = ""
         self.ended = False
@@ -90,6 +91,7 @@ class Page:
     async def send(self, message: dict) -> None:
         if message["type"] == "http.response.start":
             self.status = message["status"]
+            self.headers = {name.decode().lower(): value.decode() for name, value in message["headers"]}
         elif message["type"] == "http.response.body":
             body = message.get("body", b"")
             if not self.taking and b"event: delta" in body:
@@ -571,6 +573,18 @@ class ReplyTest(ChatTest):
         async with asyncio.timeout(5):
             while self.app.state.replies.running(chat) is not None:
                 await asyncio.sleep(0.01)
+
+    async def test_every_stream_asks_not_to_be_cached_or_buffered(self):
+        chat, first, user_id = await self.sending()
+        follower = self.page("GET", f"/api/conversations/{chat}/reply")
+        await follower.next("delta")
+        self.fakes.gate.set()
+        await self.written(chat)
+        again = self.page("POST", f"/api/conversations/{chat}/regenerate", {"parent_id": user_id})
+        await again.next("delta")
+        for name, page in (("sent", first), ("followed", follower), ("regenerated", again)):
+            self.assertEqual((page.headers.get("cache-control"), page.headers.get("x-accel-buffering")),
+                             ("no-cache", "no"), name)
 
     async def test_a_reply_goes_on_when_its_page_goes_away(self):
         chat, page, user_id = await self.sending()

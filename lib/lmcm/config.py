@@ -2,7 +2,9 @@
 
 The configuration is config.yml in config/, or in the folder the environment
 variable LMCONMAN_CONFIG_DIR names. A secret left empty there is taken from
-.env in the same folder, under the name in SECRETS.
+.env in the same folder, under the name in SECRETS. The name and password of
+the role that owns the database are read from .env alone, under the names in
+OWNER, and the backend runs without them.
 
 Run as a script, this prints settings as shell assignments, for the scripts in
 install/, with the secrets filled in the same way:
@@ -26,11 +28,16 @@ MAX_UPLOAD_MB = 25
 
 SECRETS = {
     ("db", "password"): "LMCONMAN_DB_PASSWORD",
-    ("db", "adminpw"): "LMCONMAN_DB_ADMINPW",
     ("auth", "state_secret"): "LMCONMAN_STATE_SECRET",
     ("connections", "encryption_key"): "LMCONMAN_CONNECTION_KEY",
     ("nextcloud", "client_id"): "LMCONMAN_NEXTCLOUD_CLIENT_ID",
     ("nextcloud", "client_secret"): "LMCONMAN_NEXTCLOUD_CLIENT_SECRET",
+}
+
+# The settings of the section "owner", which only .env gives.
+OWNER = {
+    "user": "LMCONMAN_DB_ADMINUSER",
+    "password": "LMCONMAN_DB_ADMINPW",
 }
 
 
@@ -63,7 +70,8 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 def load_raw(directory: Path | None = None) -> dict:
     """config.yml as a dictionary, with every secret left empty there filled
-    from .env, when there is one."""
+    from .env, when there is one this user may read, and the section "owner"
+    made from .env, each setting empty when it is not there."""
     directory = directory or config_dir()
     path = directory / "config.yml"
     try:
@@ -78,7 +86,10 @@ def load_raw(directory: Path | None = None) -> dict:
     if not isinstance(raw, dict):
         raise ConfigError(f"{path} is not a mapping of sections")
     env_path = directory / ".env"
-    env = read_env_file(env_path) if env_path.exists() else {}
+    try:
+        env = read_env_file(env_path) if env_path.exists() else {}
+    except PermissionError:
+        env = {}
     for (section, key), name in SECRETS.items():
         values = raw.get(section)
         if values is None:
@@ -87,6 +98,7 @@ def load_raw(directory: Path | None = None) -> dict:
             raise ConfigError(f"{path}: {section} is not a mapping of settings")
         if values.get(key) in (None, "") and env.get(name):
             values[key] = env[name]
+    raw["owner"] = {key: env.get(name, "") for key, name in OWNER.items()}
     return raw
 
 
@@ -96,6 +108,17 @@ def setting(raw: dict, dotted: str):
     for part in dotted.split("."):
         value = value.get(part) if isinstance(value, dict) else None
     return value
+
+
+def beyond_reach(directory: Path, dotted: str) -> str:
+    """What to add to an error that the setting DOTTED is empty: that .env in
+    DIRECTORY may hold it and this user may not read it, or nothing."""
+    path = directory / ".env"
+    section, _, key = dotted.partition(".")
+    from_env = (section, key) in SECRETS or (section == "owner" and key in OWNER)
+    if not from_env or not path.exists() or os.access(path, os.R_OK):
+        return ""
+    return f", and this user may not read {path}"
 
 
 @dataclass(frozen=True)
@@ -165,7 +188,7 @@ def load(directory: Path | None = None) -> Config:
         value = setting(raw, dotted)
         if value in (None, ""):
             if default is None:
-                raise ConfigError(f"{where}: {dotted} is not set")
+                raise ConfigError(f"{where}: {dotted} is not set{beyond_reach(directory, dotted)}")
             return default
         if kind is int and (isinstance(value, bool) or not isinstance(value, int)):
             raise ConfigError(f"{where}: {dotted} must be a whole number")
@@ -230,7 +253,8 @@ def load(directory: Path | None = None) -> Config:
 def main(arguments: list[str]) -> int:
     """Prints VAR=value for each VAR=section.key argument, quoted for a shell;
     a setting that is not there prints as empty, and a boolean as true or
-    false."""
+    false. An empty secret that a .env out of this user's reach may hold is an
+    error."""
     try:
         raw = load_raw()
     except ConfigError as e:
@@ -239,6 +263,9 @@ def main(arguments: list[str]) -> int:
     for argument in arguments:
         name, _, dotted = argument.partition("=")
         value = setting(raw, dotted)
+        if value in (None, "") and (locked := beyond_reach(config_dir(), dotted)):
+            print(f"config.py: {dotted} is not set{locked}", file=sys.stderr)
+            return 1
         if isinstance(value, bool):
             value = "true" if value else "false"
         print(f"{name}={shlex.quote('' if value is None else str(value))}")

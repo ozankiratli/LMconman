@@ -8,15 +8,13 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
-1. **The open items**: all built, the last, theming, on 2026-12-31 (under *Built*).
-2. **The code's folder renamed** to `lib/`: built on 2026-12-31 (under *Built*).
-3. **The deployment stages** (`versioning-and-updates.md`, parts 3 and 6): an installer, of which only `install/create_database.sh`, `install/build_schema.sh` and `install/refresh_models.sh` exist; the service file; `X-Accel-Buffering`; and the manual's section on Apache, on LMconman's machine, after its reads, with the ways to get a certificate the household's devices trust (`the-backbone.md`). Z, 2026-10-22: *"1. Apache. 2. LMconman's machine. 3. Both. But I want to move slowly here."*
-4. **Versioning and the update system** (`versioning-and-updates.md`, 2026-10-23 and 2026-10-24), from 0.0.1: the schema brought to a version from whatever it was, `lmcmctl`, and a web updater with a revert. The design is still under discussion.
-5. **Deploying LMconman**, after all of these.
+1. **The deployment stages** (`versioning-and-updates.md`, parts 3 and 6): the installer, `install/install.sh`, with its service files, is built and tested in Debian containers, the manual covers installing with it, by hand, behind Apache, with the ways to a certificate, and removing LMconman, and `X-Accel-Buffering` is sent. All of it is built, and none is committed yet (`the-installer.md`). Z, 2026-10-22: *"1. Apache. 2. LMconman's machine. 3. Both. But I want to move slowly here."*
+2. **Versioning and the update system** (`versioning-and-updates.md`, 2026-10-23 and 2026-10-24), from 0.0.1: the schema brought to a version from whatever it was, `lmcmctl`, and a web updater with a revert. The design is still under discussion.
+3. **Deploying LMconman**, after both.
 
 ## Built
 
-*As of 2026-12-31.* Everything here is committed, up to `c82b6f1`, except where an item says otherwise. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
+*As of 2026-12-31.* Everything here is committed, up to `7e17a28`, except where an item says otherwise. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
 
 - **The design is done**: the backbone, the interface and the palette (`the-backbone.md`, `the-interface.md`, `the-palette.md`). Z committed it as *"Design is done"* (`85b56d4`).
 - **The database is built**, in four stages (`the-database.md`, 2026-10-12): the rebuild, accounts, connections and models, and conversations, messages and files. Both databases exist: `lmcm_db`, Z's, and `lmcm_scratch_db`, the agent's for tests, configured in `.tmp/scratch/config/`.
@@ -48,7 +46,7 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 - **Text sizes and spacing on touch screens** (`the-frontend.md`, 2026-12-31): 16 px fields, 40 px small buttons, a wider tap area for a file's tick box, and *Delete* apart from *Export* in the list. Z committed it (`c82b6f1`).
 - **The text size** (`the-frontend.md`, 2026-12-31): small, medium, large or huge, in profile settings' new *Appearance* tab, kept by the browser. Z committed it (`c82b6f1`).
 - **The custom theme** (`the-frontend.md`, 2026-12-31): one for each person, kept with the account, on or off by a switch in the *Appearance* tab, every color in it changeable, and a third choice of the light and dark button while it is on. Z committed it (`c82b6f1`). `lmcm_db` needs two columns and a function added and one replaced, by a script given to Z, not a rebuild.
-- **The code is in `lib/`** (`versioning-and-updates.md`, 2026-12-31): the Python package in `lib/lmcm/`, renamed from `lmconman` to `lmcm`, and the interface in `lib/web/`. Not committed yet. Where an item above names `lmconman/`, it is now `lib/lmcm/`, and Uvicorn is started with `--app-dir lib`.
+- **The code is in `lib/`** (`versioning-and-updates.md`, 2026-12-31): the Python package in `lib/lmcm/`, renamed from `lmconman` to `lmcm`, and the interface in `lib/web/`. Z committed it (`7e17a28`). Where an item above names `lmconman/`, it is now `lib/lmcm/`, and Uvicorn is started with `--app-dir lib`.
 - **Nothing else of the application is built.** Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Decided, and not built yet

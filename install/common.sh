@@ -23,7 +23,8 @@ fail() {
 
 # read_settings VAR=section.key ...: sets each VAR to that setting's value, or
 # to "" when it is not set, as lib/lmcm/config.py reads it: a secret left empty
-# in config.yml comes from .env. A boolean reads as true or false.
+# in config.yml comes from .env, and owner.user and owner.password, the database
+# owner's, come from .env alone. A boolean reads as true or false.
 read_settings() {
   local assignments
   assignments=$(LMCONMAN_CONFIG_DIR=$config_dir "$python" -I "$root/lib/lmcm/config.py" "$@") || exit 1

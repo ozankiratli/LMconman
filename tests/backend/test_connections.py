@@ -1,6 +1,7 @@
 """Tests of the connections: encrypting their keys, checking servers, the
 endpoints, and the scheduled refresh. The model servers are the made-up ones
-of fake_servers.py, in the test's own process; no request leaves it. KeysTest
+of fake_servers.py, in the test's own process; no request leaves it, but
+one of the refresh script's, to a port of this machine where nothing is. KeysTest
 and ServersTest need no database; the rest run against the database the
 configuration in LMCONMAN_CONFIG_DIR names, rebuilt before each test.
 
@@ -10,7 +11,9 @@ configuration in LMCONMAN_CONFIG_DIR names, rebuilt before each test.
 import dataclasses
 import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
 
@@ -158,8 +161,11 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def load(self):
+        return configuration.load()
+
     async def asyncSetUp(self):
-        self.config = configuration.load()
+        self.config = self.load()
         self.fakes = FakeServers()
         self.app = self.make_app(self.config)
         public = urlsplit(self.config.server.public_url)
@@ -401,6 +407,28 @@ class ConnectionsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[ollama]["detected_protocol"], "ollama")
         self.assertEqual(results[down]["check_error"], "unreachable")
         self.assertTrue(all(c["checked_at"] is not None for c in results.values()))
+
+
+class LockedEnvTest(ConnectionsTest):
+    """Every test of the connections again, with the owner role's password in a
+    .env that LMconman may not read, and every other secret in config.yml."""
+
+    def load(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.locked = scratch.locked_folder(Path(folder.name))
+        return configuration.load(self.locked)
+
+    async def test_the_configuration_is_the_same_as_with_a_env_it_may_read(self):
+        self.assertEqual(self.config, configuration.load())
+
+    async def test_the_scheduled_refresh_opens_a_stored_key(self):
+        connection = await self.add("nobody there", "http://127.0.0.1:9/v1", KEY)
+        result = subprocess.run([str(scratch.ROOT / "install" / "refresh_models.sh")], capture_output=True,
+                                text=True, env={**os.environ, "LMCONMAN_CONFIG_DIR": str(self.locked)})
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(scratch.owner_query("SELECT check_error FROM connections WHERE connection_id = %s", connection),
+                         [("unreachable",)])
 
 
 class RefreshScriptTest(unittest.TestCase):

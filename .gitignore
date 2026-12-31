@@ -234,3 +234,6 @@ __marimo__/
 
 # The configuration, which holds secrets; config.yml.template is the tracked copy
 config/
+
+# The installer's answers, which hold secrets; install.config.template is the tracked copy
+/install.config

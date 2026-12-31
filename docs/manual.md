@@ -4,16 +4,84 @@ LMconman, the Language Model Connection Manager, is a web interface for the lang
 
 **LMconman is for a local network or a VPN, and nothing else.** Do not expose it, or the model servers it talks to, to the internet.
 
-This manual grows with LMconman. So far it covers setting up the Python environment, the configuration, the database and its schema, the scheduled refresh, and what a connection to a model server needs; installing and running LMconman come when there is something to run.
+This manual grows with LMconman. So far it covers installing LMconman, with its installer or by hand, and removing it; what a connection to a model server needs, and the other settings; signing in with Nextcloud; and some of the features.
 
 ## What you need
 
 - **A machine on your network** to run LMconman, which can reach your model servers. The people using LMconman reach LMconman; only LMconman needs to reach the model servers.
-- **Python 3**, with its `venv` module.
+- **Python 3.11 or newer**, with its `venv` module.
 - **PostgreSQL 16 or newer**, with its `psql` and `pg_dump` clients.
 - **A reverse proxy serving HTTPS**, recommended. Browsers allow the microphone only on pages served over HTTPS or from `localhost`, so without it, speaking to a model is not available; uploading a recording still works.
 
-## Installing
+There are two ways to install it. **The installer** does everything on a machine that runs systemd, and leaves LMconman running as a service, under a user of its own that cannot read the database owner's password. It is tested on Debian 13. **By hand**, you do the same steps yourself, in a folder of your choice, on any system or to develop LMconman.
+
+## Installing with the installer
+
+**Install Python and PostgreSQL first**; the installer uses them, and does not install them. On Debian:
+
+```
+sudo apt install postgresql python3-venv
+```
+
+**Run the installer** from an unpacked copy of LMconman, in any folder of that machine:
+
+```
+sudo install/install.sh
+```
+
+It checks the machine first, and names everything that is missing. Then it asks its questions, shows what it is about to do, and changes nothing until you say yes. `sudo install/install.sh --check` only checks, and changes nothing at all.
+
+**What it asks.** The address people will type to reach LMconman is the one answer it cannot do without: `https://` and a name, such as `https://lmconman.example.lan`, the one your reverse proxy will serve. Enter accepts the answer shown for everything else. For a password or a secret, Enter has the installer make one, and never shows it. It also asks where people's files and the database's dumps are to be kept, where Python's packages come from, and whether people sign in with Nextcloud.
+
+**Answering in a file instead.** Copy the template, fill it in, and run the installer; it asks only for what is left empty. With `--yes` it does not ask whether to go on.
+
+```
+install -m 600 install.config.template install.config
+```
+
+What you type is saved in `install.config` too, the passwords included, so the file is readable by you alone. The installer removes it once LMconman is confirmed working.
+
+**If it stops,** it says why and at which step. Put that right and run the same command again: it goes on from there, with the answers and secrets it has. It does not overwrite or delete what it did not make. A folder that is not empty, a database with tables in it, or a user who is there already and can sign in, makes it stop.
+
+**A database on another machine** has to be created there first. Give its address as the database's machine, and the installer stops with the command that creates the database; run that, then the installer again.
+
+**When it is done,** two things are left:
+
+1. Have your reverse proxy serve the address from `http://127.0.0.1:8642`. *Behind Apache* below shows how with Apache.
+2. Open the address and make the first account at once. It is the administrator's, whoever makes it.
+
+**Where everything is:**
+
+| What | Where | Who can read it |
+|---|---|---|
+| LMconman itself | `/opt/lmcm` | everyone; it belongs to the system user `lmcm-update` |
+| its settings and secrets | `/opt/lmcm/config/config.yml` | `lmcm-update`, and `lmcm`, the system user LMconman runs as |
+| the database owner's name and password | `/opt/lmcm/config/.env` | `lmcm-update` |
+| people's files | `/var/lib/lmconman/storage`, unless you chose another folder | `lmcm` |
+| the database's dumps | `/var/backups/lmcm`, unless you chose another folder | `lmcm-update` |
+| the service, and the refresh with its timer | `lmcm.service`, `lmcm-refresh.service` and `lmcm-refresh.timer` in `/etc/systemd/system` | everyone |
+
+**Keep a copy of `/opt/lmcm/config`** somewhere safe. Without `connections.encryption_key`, the keys of your model servers have to be entered again.
+
+**To change a setting,** edit `config.yml` and restart LMconman:
+
+```
+sudoedit /opt/lmcm/config/config.yml
+sudo systemctl restart lmcm
+```
+
+LMconman may write only to its storage folder. If you change `storage.root_path`, make the new folder for the user `lmcm`, and name it in `ReadWritePaths=` in `/etc/systemd/system/lmcm.service` too, followed by `sudo systemctl daemon-reload`.
+
+**To see how it is doing:**
+
+```
+systemctl status lmcm
+sudo journalctl -u lmcm
+```
+
+The installer is not how LMconman is updated: run again, it says LMconman is already installed, and changes nothing.
+
+## Installing by hand
 
 Run every command below from LMconman's folder, in this order.
 
@@ -23,10 +91,10 @@ LMconman's Python packages live in a virtual environment of their own, in the fo
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -r install/requirements.txt
+.venv/bin/pip install --require-hashes -r install/requirements-hashes.txt
 ```
 
-`install/requirements.txt` lists every package, pinned to the version LMconman is tested with.
+`install/requirements.txt` lists every package, pinned to the version LMconman is tested with. `install/requirements-hashes.txt` is the same list with the checksum of every file PyPI offers for each, so that `pip` refuses a file that is not the one it should be.
 
 ### 2. The configuration files
 
@@ -39,10 +107,16 @@ cp .env.template config/.env
 chmod 600 config/config.yml config/.env
 ```
 
-- `config/config.yml` holds the settings. *Configuration* below explains each one.
-- `config/.env` holds the secrets while you develop LMconman, so that `config/config.yml` holds none and can be read and shared safely. Leave the secret fields in `config/config.yml` empty, and LMconman reads each one from `config/.env`, under the name the template's comment gives.
-- **In production, write the secrets in `config/config.yml`, and do not use `config/.env`.**
+- `config/config.yml` holds the settings and the secrets LMconman runs with. *Configuration* below explains each one.
+- `config/.env` holds the name and the password of the role that owns the database, and nothing else. Only the scripts that create the database and build its schema use them, and they are read from nowhere else. LMconman itself runs without them, so the user it runs as does not need to be able to read this file.
+- **While developing LMconman,** its other secrets can be kept out of `config/config.yml`, so that it can be read and shared safely: one left empty there is read from `config/.env`, as `LMCONMAN_DB_PASSWORD`, `LMCONMAN_STATE_SECRET`, `LMCONMAN_CONNECTION_KEY`, `LMCONMAN_NEXTCLOUD_CLIENT_ID` or `LMCONMAN_NEXTCLOUD_CLIENT_SECRET`. The user LMconman runs as must then be able to read `config/.env`.
 - **To keep the configuration somewhere else,** set the environment variable `LMCONMAN_CONFIG_DIR` to that folder. LMconman and the scripts in `install/` then read `config.yml` and `.env` from there instead of from `config/`.
+
+**Make the storage folder,** the one `storage.root_path` names, for the user LMconman runs as. For yourself, and the template's folder:
+
+```
+sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /var/lib/lmconman/storage
+```
 
 ### 3. Making a secret
 
@@ -58,16 +132,17 @@ or
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Run it once for each of these in `config/.env`, and paste each result after the `=`:
+Run it once for each of these in `config/config.yml`, and paste each result between the quotes:
 
-- `LMCONMAN_DB_PASSWORD`, the password of the role the backend connects as;
-- `LMCONMAN_DB_ADMINPW`, the password of the role that owns the database;
-- `LMCONMAN_STATE_SECRET`, which signs the cookies used while someone signs in;
-- `LMCONMAN_CONNECTION_KEY`, which encrypts your model connections' keys.
+- `db.password`, the password of the role the backend connects as;
+- `auth.state_secret`, which signs the cookies used while someone signs in;
+- `connections.encryption_key`, which encrypts your model connections' keys.
+
+And once for `LMCONMAN_DB_ADMINPW` in `config/.env`, the password of the role that owns the database, pasted after the `=`.
 
 `config/.env` takes one `KEY=value` per line, with no spaces around the `=`. Quotes around a value are removed, and nothing else in the file is interpreted; lines starting with `#` are comments.
 
-`LMCONMAN_NEXTCLOUD_CLIENT_ID` and `LMCONMAN_NEXTCLOUD_CLIENT_SECRET` stay empty until you set up Nextcloud sign-in; Nextcloud gives you both. In production, the same four secrets go in `config/config.yml` instead, as `db.password`, `db.adminpw`, `auth.state_secret` and `connections.encryption_key`, and Nextcloud's two as `nextcloud.client_id` and `nextcloud.client_secret`.
+`nextcloud.client_id` and `nextcloud.client_secret` in `config/config.yml` stay empty until you set up Nextcloud sign-in; Nextcloud gives you both.
 
 Never use the same secret twice, and never paste one anywhere but its file.
 
@@ -84,9 +159,17 @@ LMconman uses a database, `lmcm_db` by default, and two PostgreSQL roles:
 install/create_database.sh -U postgres
 ```
 
-It takes the names from `config/config.yml` (`db.dbname`, `db.adminuser` and `db.user`), and the two passwords from there too (`db.adminpw` and `db.password`); a password left empty there is taken from `config/.env`. It prints none of them, and passes the passwords to `psql` in its environment, never on the command line. Run it as yourself, not through `sudo -u postgres`: it reads `config/`, which only you can read.
+It takes the database's name and the app role's name and password from `config/config.yml` (`db.dbname`, `db.user` and `db.password`), and the owner's name and password from `config/.env` (`LMCONMAN_DB_ADMINUSER` and `LMCONMAN_DB_ADMINPW`). It prints none of the passwords, and passes the passwords to `psql` in its environment, never on the command line. Run it as yourself, not through `sudo -u postgres`: it reads `config/`, which only you can read.
 
 The options are `psql`'s own. If PostgreSQL runs on another machine, add `-h` and its address; it must be the server `db.host` and `db.port` name.
+
+**Where PostgreSQL lets in its superuser only as the system user `postgres`,** as it does on Debian, `-U postgres` is refused. Run it like this instead:
+
+```
+sudo install/create_database.sh --system-user postgres -d postgres
+```
+
+It reads the configuration as root and runs `psql` as `postgres`, which has to be able to read LMconman's `db/` folder; a home folder others cannot open is in its way.
 
 The script creates the two roles and the empty database, owned by the owner role, which only the two roles may connect to. If a name or a password is empty, it stops before connecting, and says which.
 
@@ -111,13 +194,13 @@ install/build_schema.sh --rebuild
 It destroys everything in the database's schema before building it again, so it never does anything without `--rebuild`, and it asks first:
 
 1. It says which database it is about to change, and how many tables it has.
-2. It dumps the whole database into the folder `db/backups/` inside `storage.root_path`, readable by you alone, and stops if the dump fails. A dump can be restored with `pg_restore`.
+2. It dumps the whole database into the folder `db.backup_path` names, or, when that is not set, `db/backups/` inside `storage.root_path`. It makes the folder if it is not there, and stops if the dump fails. The dump is readable by you alone. A dump can be restored with `pg_restore`.
 3. It asks you to type the database's name, and stops unless it matches. In a script, give the name with `--confirm-db NAME` instead.
 4. It builds the schema and seeds it in one transaction, so if anything fails, the schema stays as it was.
 
 Seeding adds what an installation needs: Nextcloud as a way to sign in, and the switch for self sign-up, starting from `auth.allow_auto_signup`. To add what is missing without rebuilding, run `install/build_schema.sh --seed`; it leaves everything already there as it is, so a setting the admin has changed keeps its value.
 
-The owner's password is `db.adminpw` in `config/config.yml`, or `LMCONMAN_DB_ADMINPW` in `config/.env`.
+The owner's name and password are `LMCONMAN_DB_ADMINUSER` and `LMCONMAN_DB_ADMINPW` in `config/.env`.
 
 ### 6. The scheduled refresh
 
@@ -131,13 +214,159 @@ It prints nothing when all goes well. A server that does not answer is not an er
 
 ### 7. Starting LMconman
 
-From LMconman's folder, with the address and port of `server.host` and `server.port`:
+From LMconman's folder:
 
 ```
-.venv/bin/uvicorn --app-dir lib --factory lmcm.app:create_app --host 127.0.0.1 --port 8642
+PYTHONPATH=lib .venv/bin/python -m lmcm
 ```
+
+It listens at the address and port of `server.host` and `server.port`, until it is stopped with Ctrl+C.
 
 Then open the address in `server.public_url` in a browser. The page asks for an account; the first account made is the administrator's. Open LMconman at that address and no other: the backend refuses a change sent from a page at any other address, so a page opened at the bare port, while `public_url` names your reverse proxy's address, shows the sign-in card but cannot sign in.
+
+### 8. As a service
+
+To have systemd start LMconman with the machine, copy the three files in `install/systemd/` into `/etc/systemd/system`. They are written for the installer's folder and user, so in the copies change:
+
+- `/opt/lmcm`, everywhere in `lmcm.service` and `lmcm-refresh.service`, to LMconman's folder;
+- `User=` and `Group=`, in both, to the user LMconman runs as and that user's group;
+- `ReadWritePaths=`, in `lmcm.service`, to `storage.root_path`;
+- `ProtectHome=yes`, in both, to `ProtectHome=read-only`, if LMconman's folder is in a home folder.
+
+Then start them:
+
+```
+sudo systemctl daemon-reload
+sudo systemctl enable --now lmcm.service lmcm-refresh.timer
+```
+
+The timer runs the scheduled refresh, so remove its line from cron.
+
+## Behind Apache
+
+With Apache on LMconman's machine, people reach LMconman over HTTPS at a name of its own, and LMconman itself listens only on that machine. These steps are for Debian. Your network's DNS has to lead the name to the machine, and you need a certificate for it that your household's devices trust.
+
+**1. Turn on the modules it needs:**
+
+```
+sudo a2enmod ssl rewrite proxy proxy_http
+```
+
+**2. Write the site** into `/etc/apache2/sites-available/lmconman.conf`, with your own name in place of `lmconman.example.lan`, and your certificate's files:
+
+```
+<VirtualHost *:80>
+    ServerName lmconman.example.lan
+    RewriteEngine On
+    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName lmconman.example.lan
+
+    ErrorLog /var/log/apache2/lmconman-error.log
+    CustomLog /var/log/apache2/lmconman-access.log combined
+
+    SSLEngine On
+    SSLCertificateFile /etc/letsencrypt/live/lmconman.example.lan/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/lmconman.example.lan/privkey.pem
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    # In seconds: longer than any connection's answer timeout.
+    ProxyTimeout 600
+
+    ProxyPass        / http://127.0.0.1:8642/
+    ProxyPassReverse / http://127.0.0.1:8642/
+</VirtualHost>
+```
+
+**3. Turn the site on:**
+
+```
+sudo a2ensite lmconman
+sudo apache2ctl configtest
+sudo systemctl restart apache2
+```
+
+**The address must be the one in LMconman's configuration.** `server.public_url` is `https://` and the site's name, with nothing after it, or LMconman refuses to sign anyone in.
+
+**`ProxyTimeout`** is how long Apache waits while LMconman sends nothing, as when a model thinks before its first word, or a reply waits in line. After that it cuts the page off. The reply is not lost: LMconman goes on writing it, and it is there when the conversation is opened again. A connection's answer timeout is 300 seconds unless you change it; if you set a longer one, or requests wait long in line, raise `ProxyTimeout` above it.
+
+**LMconman sends its own security headers,** so the site sets none.
+
+### The certificate
+
+**With a domain of your own,** Let's Encrypt gives certificates that devices trust already. LMconman should not be reachable from the internet, so prove that the domain is yours with the *DNS-01* challenge: the program that asks for the certificate puts a record into the domain's DNS, and nothing on the internet has to reach your machine. It suits a DNS provider with an API, so that the certificate can renew itself. Anyone who gets the API's credentials can change your DNS, so use ones that may change as little as possible. If you already have a certificate for other names of that domain, LMconman's name can be added to it, and the site then names that certificate's files.
+
+**Without one,** make a certificate authority of your own, once, and have it sign LMconman's certificate. Each device must then be told to trust the authority. Do this in a folder only you can read. The first command makes the authority, and asks for a passphrase that protects its key:
+
+```
+openssl req -x509 -newkey rsa:3072 -days 3650 -subj "/CN=Home certificate authority" \
+  -addext "keyUsage = critical, keyCertSign, cRLSign" -keyout ca.key -out ca.crt
+```
+
+The second makes LMconman's certificate, for a year, with your own name in both places, and asks for that passphrase:
+
+```
+openssl req -x509 -CA ca.crt -CAkey ca.key -newkey rsa:2048 -noenc -days 365 \
+  -subj "/CN=lmconman.example.lan" -addext "subjectAltName = DNS:lmconman.example.lan" \
+  -addext "basicConstraints = critical, CA:FALSE" -addext "extendedKeyUsage = serverAuth" \
+  -keyout lmconman.key -out lmconman.crt
+```
+
+Then put it where Apache finds it:
+
+```
+sudo install -D -m 644 lmconman.crt /etc/ssl/lmconman/lmconman.crt
+sudo install -D -m 600 lmconman.key /etc/ssl/lmconman/lmconman.key
+```
+
+In the site, `SSLCertificateFile` is then `/etc/ssl/lmconman/lmconman.crt`, and `SSLCertificateKeyFile` is `/etc/ssl/lmconman/lmconman.key`. Before the year is over, repeat the last two steps and restart Apache.
+
+**Give each device `ca.crt`,** and have it trust that file as a certificate authority; its system's or browser's settings say how. Never give anyone `ca.key`: whoever has it, and its passphrase, can make a certificate for any site, which those devices would trust.
+
+## Removing LMconman
+
+These commands remove what the installer made, with the names and folders it uses unless you chose others. After installing by hand, use your own in their place.
+
+**This deletes everyone's chats and files.** To keep them, copy the storage folder and `/opt/lmcm/config`, and dump the database:
+
+```
+sudo -u postgres pg_dump -Fc lmcm_db > lmcm_db.dump
+```
+
+**1. Stop LMconman, and remove its service:**
+
+```
+sudo systemctl disable --now lmcm.service lmcm-refresh.timer
+sudo rm /etc/systemd/system/lmcm.service /etc/systemd/system/lmcm-refresh.service /etc/systemd/system/lmcm-refresh.timer
+sudo systemctl daemon-reload
+```
+
+**2. Remove the database and its two roles:**
+
+```
+sudo -u postgres dropdb lmcm_db
+sudo -u postgres dropuser lmcm_db_app
+sudo -u postgres dropuser lmcm_db_admin
+```
+
+**3. Remove its files, and the dumps:**
+
+```
+sudo rm -r /opt/lmcm /var/lib/lmconman /var/backups/lmcm
+```
+
+**4. Remove its two system users:**
+
+```
+sudo userdel lmcm
+sudo userdel lmcm-update
+```
+
+Then take its address out of your reverse proxy, and, if people signed in with Nextcloud, LMconman out of Nextcloud's OAuth 2.0 clients. Python and PostgreSQL stay.
 
 ## Settings
 
@@ -191,7 +420,7 @@ The *Appearance* tab in profile settings sets the text size: small, medium, larg
 People can sign in with their Nextcloud account, instead of a password or as well as one. To set it up:
 
 1. **Register LMconman in your Nextcloud.** As a Nextcloud administrator, in Nextcloud's administration settings under Security, register LMconman as an OAuth 2.0 client, with LMconman's callback address as its redirection address: `server.public_url` followed by `/auth/nextcloud/callback`, such as `https://lmconman.example.lan/auth/nextcloud/callback`. It must match LMconman's `nextcloud.redirect_uri` character for character. Nextcloud gives the client an id and a secret.
-2. **Configure LMconman.** Set `nextcloud.instance_address` to your Nextcloud's address, and the client's id and secret as `nextcloud.client_id` and `nextcloud.client_secret`, or, while developing, as `LMCONMAN_NEXTCLOUD_CLIENT_ID` and `LMCONMAN_NEXTCLOUD_CLIENT_SECRET` in `config/.env`. Make a secret for `auth.state_secret`, as in *Making a secret*, turn on `auth.nextcloud_login`, and restart LMconman.
+2. **Configure LMconman.** Set `nextcloud.instance_address` to your Nextcloud's address, and the client's id and secret as `nextcloud.client_id` and `nextcloud.client_secret`. Make a secret for `auth.state_secret`, as in *Making a secret*, turn on `auth.nextcloud_login`, and restart LMconman.
 3. **If your Nextcloud runs behind Apache,** Apache must pass the `Authorization` header on to Nextcloud, which needs its `mod_headers`, `mod_rewrite` and `mod_env`, as Nextcloud's manual on OAuth2 says. Without them, LMconman cannot learn who signed in, and says that Nextcloud did not answer as it expects.
 
 How people use it:
@@ -206,8 +435,8 @@ How people use it:
 `config/config.yml` explains each setting where it is set. In short:
 
 - **server:** the address and port the backend listens on, behind your reverse proxy (8642 by default); and `public_url`, the address people type to reach LMconman. It must be exactly the address in the browser's bar, scheme, host and port: LMconman refuses a change sent from a page at any other address.
-- **db:** where PostgreSQL is, the database's name (`dbname`), the app role (`user`, `password`), and the owner (`adminuser`, `adminpw`). The owner is the database's owner, not an LMconman admin account.
-- **storage:** `root_path`, the folder where people's files are kept: attached and imported images, audio files sent to be transcribed, and transcripts. Each account gets a folder inside it, named by the account's id, and the dumps `install/build_schema.sh` makes go into `db/backups/` inside it. The folder must exist, and the user LMconman runs as must be able to write to it. `max_upload_mb` is the largest file one may upload, in megabytes, 25 when it is not set; a larger one is refused as it arrives. Images are taken as PNG, JPEG or GIF, recognized by their content rather than their names.
+- **db:** where PostgreSQL is, the database's name (`dbname`), and the app role (`user`, `password`). The role that owns the database is not here but in `config/.env`, as `LMCONMAN_DB_ADMINUSER` and `LMCONMAN_DB_ADMINPW`; it is not an LMconman admin account. `backup_path` is the folder the dumps `install/build_schema.sh` makes go into, as a full path; the template leaves it commented out, and they then go into `db/backups/` inside `storage.root_path`. A dump holds everything in the database, so keep that folder where only the person who maintains the database can read it.
+- **storage:** `root_path`, the folder where people's files are kept: attached and imported images, audio files sent to be transcribed, and transcripts. Each account gets a folder inside it, named by the account's id. The folder must exist, and the user LMconman runs as must be able to write to it. `max_upload_mb` is the largest file one may upload, in megabytes, 25 when it is not set; a larger one is refused as it arrives. Images are taken as PNG, JPEG or GIF, recognized by their content rather than their names.
 - **auth:**
   - `password_login` and `nextcloud_login` turn each way of signing in on or off. If both are off, password sign-in is turned on anyway, so that nobody is locked out. With Nextcloud sign-in on, password sign-in may be turned off.
   - `allow_auto_signup` is whether people may create their own accounts. It is only the starting value: once LMconman runs, the admin changes it in Administration.

@@ -1,0 +1,50 @@
+# The answers install/install.sh needs, for whoever would rather write them down
+# than type them. Copy this file to install.config, beside it, readable by you
+# alone, and fill it in:
+#
+#   install -m 600 install.config.template install.config
+#
+# The installer asks for whatever is left empty, and writes what is typed, and
+# the secrets it makes, into install.config, so that a run that stopped can go on
+# without asking again. Once LMconman is confirmed working, it removes the file:
+# by then every value is in /opt/lmcm/config/.
+#
+# One KEY=value on a line. Quotes around a value are removed, and nothing else in
+# it is interpreted. A line starting with # is a comment.
+
+# The address people will type to reach LMconman, such as
+# https://lmconman.example.lan, with nothing after the name. With http:// instead
+# of https://, browsers do not allow the microphone.
+PUBLIC_URL=
+
+# The database. On this machine, the installer creates it. On another, create it
+# first; the installer says how when it cannot connect.
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=lmcm_db
+
+# The role that owns the database, used only to build and update it, and the role
+# LMconman runs with. "generate" has the installer make a password.
+DB_ADMINUSER=lmcm_db_admin
+DB_ADMINPW=generate
+DB_USER=lmcm_db_app
+DB_PASSWORD=generate
+
+# Two secrets: one signs the cookies used while someone signs in, the other
+# encrypts the keys of your model servers.
+STATE_SECRET=generate
+CONNECTION_KEY=generate
+
+# Where people's files are kept, and where the database's dumps go.
+STORAGE_PATH=/var/lib/lmconman/storage
+BACKUP_PATH=/var/backups/lmcm
+
+# Where Python's packages come from: pypi, the address of a package index of your
+# own, or the full path of a folder with the packages in it.
+PACKAGES=pypi
+
+# For signing in with Nextcloud: your Nextcloud's address, and the client id and
+# secret it gave when you registered LMconman there; or none.
+NEXTCLOUD_URL=none
+NEXTCLOUD_CLIENT_ID=
+NEXTCLOUD_CLIENT_SECRET=

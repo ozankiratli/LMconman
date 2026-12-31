@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import psycopg
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "lib"))
@@ -31,7 +32,22 @@ def _owner() -> dict:
     raw = configuration.load_raw()
     get = lambda dotted: configuration.setting(raw, dotted)  # noqa: E731
     return {"host": get("db.host"), "port": get("db.port"), "dbname": get("db.dbname"),
-            "user": get("db.adminuser"), "password": get("db.adminpw"), "app_user": get("db.user")}
+            "user": get("owner.user"), "password": get("owner.password"), "app_user": get("db.user")}
+
+
+def locked_folder(directory: Path) -> Path:
+    """Writes into DIRECTORY the same configuration as the installer leaves it:
+    config.yml with every secret but the owner role's, and that role's name and
+    password in a .env this user may not read. Returns DIRECTORY."""
+    raw = configuration.load_raw()
+    owner = raw.pop("owner")
+    (directory / "config.yml").write_text(yaml.safe_dump(raw))
+    env = directory / ".env"
+    env.write_text("".join(f"{name}={owner[key]}\n" for key, name in configuration.OWNER.items()))
+    env.chmod(0)
+    if os.access(env, os.R_OK):
+        raise RuntimeError("this user reads a file with no permissions, as root does, so nothing here can be locked")
+    return directory
 
 
 def rebuild() -> None:

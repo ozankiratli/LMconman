@@ -6,9 +6,8 @@
 # environment variable LMCONMAN_CONFIG_DIR to that folder, and LMconman and its
 # install scripts look for config.yml and .env there instead.
 #
-# Secrets: in production, write them here. While developing, leave every secret
-# below empty, and LMconman reads it from config/.env instead, under the name its
-# comment gives.
+# Write LMconman's secrets here, except the name and password of the role that
+# owns the database: those go in config/.env, which LMconman itself never needs.
 #
 # The manual, docs/manual.md, explains every setting below.
 
@@ -23,14 +22,12 @@ db:
   host: 127.0.0.1
   port: 5432
   dbname: lmcm_db
-  # The role that owns the schema, and builds and updates it.
-  adminuser: lmcm_db_admin
-  # While developing: LMCONMAN_DB_ADMINPW in config/.env.
-  adminpw: ""
-  # The role the running backend connects as.
+  # The role the running backend connects as. See also "Making a secret" in the manual.
   user: lmcm_db_app
-  # While developing: LMCONMAN_DB_PASSWORD in config/.env.
   password: ""
+  # Where the database's dumps are kept, as a full path; when not set, the
+  # folder db/backups inside storage.root_path.
+  # backup_path: /var/backups/lmcm
 
 storage:
   # Where all files are kept.
@@ -47,7 +44,6 @@ auth:
   # Whether people may create their own accounts. Leave this on for first user. 
   allow_auto_signup: true
   # Signs the short-lived cookies used while someone signs in. See also "Making a secret" in the manual.
-  # While developing: LMCONMAN_STATE_SECRET in config/.env.
   state_secret: ""
   cookie_name: lmconman_session
   # true when LMconman is served over HTTPS, which it should be.
@@ -66,9 +62,7 @@ nextcloud:
   # token_url: https://nextcloud.example.lan/apps/oauth2/api/v1/token
   # profile_url: https://nextcloud.example.lan/ocs/v2.php/cloud/user?format=json
   # Both from registering LMconman as an OAuth 2.0 client in your Nextcloud.
-  # While developing: LMCONMAN_NEXTCLOUD_CLIENT_ID in config/.env.
   client_id: ""
-  # While developing: LMCONMAN_NEXTCLOUD_CLIENT_SECRET in config/.env.
   client_secret: ""
   # The address Nextcloud sends people back to after they sign in, made from
   # server.public_url. Register this address for the client in Nextcloud. To
@@ -77,5 +71,4 @@ nextcloud:
 
 connections:
   # Encrypts the keys of model connections in the database. See also "Making a secret" in the manual.
-  # While developing: LMCONMAN_CONNECTION_KEY in config/.env.
   encryption_key: ""

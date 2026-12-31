@@ -1,0 +1,63 @@
+# Runs LMconman, as the user lmcm, from /opt/lmcm.
+#
+# It may write only to its storage folder and to temporary files of its own. The
+# path in ReadWritePaths has to be storage.root_path in config/config.yml, and
+# the folder has to exist.
+
+[Unit]
+Description=LMconman, the Language Model Connection Manager
+Wants=network-online.target
+# PostgreSQL, when it runs on this machine.
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=lmcm
+Group=lmcm
+WorkingDirectory=/opt/lmcm
+Environment=PYTHONPATH=/opt/lmcm/lib
+ExecStart=/opt/lmcm/.venv/bin/python -m lmcm
+
+# Started again 10 seconds after it fails, however often.
+Restart=on-failure
+RestartSec=10
+# A stop waits 10 seconds for answers being given, and then stores the replies
+# being written.
+TimeoutStopSec=30
+
+# Files: everything read-only but the storage folder; home folders hidden; new
+# files its own user's alone.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lmconman/storage
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# Privileges: none, and no way to gain any.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+# The system: nothing to change, and other users' processes hidden.
+ProtectProc=invisible
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+
+# Network connections and sockets on this machine, and the system calls an
+# ordinary service makes.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -65,6 +65,12 @@ What LMconman runs with is installed into `.venv` from `install/requirements.txt
 - **eSpeak NG** 1.52.0, GPL-3.0-or-later, [github.com/espeak-ng/espeak-ng](https://github.com/espeak-ng/espeak-ng): speaks the clip, in its en-us voice.
 - **FFmpeg** 9.0.2, GPL-3.0-only as built there, [ffmpeg.org](https://ffmpeg.org): makes the clip a WAV of 16 kHz mono 16-bit samples.
 
+## Installing
+
+- **systemd's manual pages**, by the systemd project, [freedesktop.org/software/systemd/man](https://www.freedesktop.org/software/systemd/man/latest/): `systemd.service`, `systemd.exec`, `systemd.timer` and `systemd-analyze`, for the service files and the timer. R-040.
+- **Let's Encrypt's documentation**, by the Internet Security Research Group, [letsencrypt.org/docs](https://letsencrypt.org/docs/challenge-types/): *Challenge Types*, for a certificate for a machine the internet cannot reach. R-042.
+- **OpenSSL's manual pages**, by the OpenSSL project, [docs.openssl.org](https://docs.openssl.org/3.5/man1/openssl-req/): `openssl-req`, for a certificate authority of one's own. R-042.
+
 ## The browser
 
 - **MDN Web Docs**, [developer.mozilla.org](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts): its pages on secure contexts and on making web apps installable. R-008.

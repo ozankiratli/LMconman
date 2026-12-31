@@ -8,25 +8,35 @@
 #
 #   install/create_database.sh -U postgres
 #
+# With --system-user NAME first, psql runs as that user of this machine, which
+# only root can have it do.
+#
 # The configuration is config/, or the folder LMCONMAN_CONFIG_DIR names. The
-# names are db.dbname, db.adminuser and db.user in its config.yml. The
-# passwords are db.adminpw and db.password there; one left empty is taken from
-# LMCONMAN_DB_ADMINPW or LMCONMAN_DB_PASSWORD in its .env. No value is printed.
+# database's name and the app role's name and password are db.dbname, db.user and
+# db.password in its config.yml. The owner role's name and password are
+# LMCONMAN_DB_ADMINUSER and LMCONMAN_DB_ADMINPW in its .env. No value is printed.
 
 set -euo pipefail
 # shellcheck source=install/common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
-read_settings db_name=db.dbname admin_user=db.adminuser app_user=db.user \
-  admin_password=db.adminpw app_password=db.password
+run_as=()
+if [[ ${1:-} == --system-user ]]; then
+  (( $# >= 2 )) || fail "--system-user needs a name"
+  run_as=(runuser -u "$2" --)
+  shift 2
+fi
+
+read_settings db_name=db.dbname admin_user=owner.user app_user=db.user \
+  admin_password=owner.password app_password=db.password
 require \
   "db_name=db.dbname in $config" \
-  "admin_user=db.adminuser in $config" \
+  "admin_user=LMCONMAN_DB_ADMINUSER in $env_file" \
   "app_user=db.user in $config" \
-  "admin_password=db.adminpw in $config, or LMCONMAN_DB_ADMINPW in $env_file" \
-  "app_password=db.password in $config, or LMCONMAN_DB_PASSWORD in $env_file"
+  "admin_password=LMCONMAN_DB_ADMINPW in $env_file" \
+  "app_password=db.password in $config"
 
 LMCONMAN_DB_ADMINPW=$admin_password LMCONMAN_DB_PASSWORD=$app_password \
-  psql -v ON_ERROR_STOP=1 \
+  "${run_as[@]}" psql -v ON_ERROR_STOP=1 \
     -v admin_user="$admin_user" -v app_user="$app_user" -v db_name="$db_name" \
     "$@" -f "$root/db/create_database.sql"

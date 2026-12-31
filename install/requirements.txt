@@ -1,9 +1,11 @@
 # The Python packages LMconman's server needs, and the packages they bring with
-# them, each pinned to the version tested. Install them into the project's
-# virtual environment:
+# them, each pinned to the version tested. requirements-hashes.txt is made from
+# this file, with the checksum of every package, and is the one to install from:
 #
 #   python3 -m venv .venv
-#   .venv/bin/pip install -r install/requirements.txt
+#   .venv/bin/pip install --require-hashes -r install/requirements-hashes.txt
+#
+# After a change here, make it again with dev/packages/hashes.py.
 
 # Reads config/config.yml.
 PyYAML==6.0.3

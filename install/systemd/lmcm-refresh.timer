@@ -1,0 +1,12 @@
+# Starts lmcm-refresh.service 2 minutes after the machine starts, and then every
+# 30 minutes. A run still going when the next is due is left to finish.
+
+[Unit]
+Description=LMconman's refresh of its connections, every 30 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target

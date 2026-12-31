@@ -5,20 +5,24 @@
 #   install/build_schema.sh --rebuild [--confirm-db NAME]
 #       Drops everything in the schema public of LMconman's database, builds it
 #       again from db/build_schema.sql, and seeds it from db/seed.sql.
+#   install/build_schema.sh --new
+#       Builds the schema and seeds it in a database that has no tables, and
+#       stops when it has any. It asks nothing and makes no dump.
 #   install/build_schema.sh --seed
 #       Seeds the schema from db/seed.sql, leaving every row already there as it
 #       is; safe to run any number of times.
 #
 # A rebuild first says what it is about to destroy, and dumps the database into
-# <storage.root_path>/db/backups/; if the dump fails, it stops. Then it asks for
-# the database's name, or takes it from --confirm-db, and stops unless the name
-# matches. The build and the seeding run in one transaction, so a failure leaves
-# the schema as it was.
+# db.backup_path, or <storage.root_path>/db/backups/ when that is not set; if the
+# dump fails, it stops. Then it asks for the database's name, or takes it from
+# --confirm-db, and stops unless the name matches. The build and the seeding run
+# in one transaction, so a failure leaves the schema as it was.
 #
 # The configuration is config/, or the folder LMCONMAN_CONFIG_DIR names. It
-# connects to db.host and db.port, to db.dbname, as db.adminuser, whose password
-# is db.adminpw, or LMCONMAN_DB_ADMINPW in the configuration's .env. Seeding
-# takes the starting value of self sign-up from auth.allow_auto_signup.
+# connects to db.host and db.port, to db.dbname, as the role
+# LMCONMAN_DB_ADMINUSER with the password LMCONMAN_DB_ADMINPW, both from the
+# configuration's .env. Seeding takes the starting value of self sign-up from
+# auth.allow_auto_signup.
 
 set -euo pipefail
 umask 077
@@ -26,7 +30,7 @@ umask 077
 . "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 usage() {
-  printf 'usage: %s --rebuild [--confirm-db NAME] | --seed\n' "$(basename -- "$0")" >&2
+  printf 'usage: %s --rebuild [--confirm-db NAME] | --new | --seed\n' "$(basename -- "$0")" >&2
   exit 2
 }
 
@@ -34,7 +38,7 @@ mode=
 confirm=
 while (( $# )); do
   case $1 in
-    --rebuild|--seed) [[ -z $mode ]] || usage; mode=${1#--} ;;
+    --rebuild|--new|--seed) [[ -z $mode ]] || usage; mode=${1#--} ;;
     --confirm-db) (( $# >= 2 )) || usage; confirm=$2; shift ;;
     --confirm-db=*) confirm=${1#*=} ;;
     *) usage ;;
@@ -44,19 +48,22 @@ done
 [[ -n $mode ]] || usage
 
 read_settings db_host=db.host db_port=db.port db_name=db.dbname \
-  admin_user=db.adminuser app_user=db.user admin_password=db.adminpw \
-  storage_root=storage.root_path allow_auto_signup=auth.allow_auto_signup
+  admin_user=owner.user app_user=db.user admin_password=owner.password \
+  storage_root=storage.root_path backup_path=db.backup_path \
+  allow_auto_signup=auth.allow_auto_signup
 require \
   "db_host=db.host in $config" \
   "db_port=db.port in $config" \
   "db_name=db.dbname in $config" \
-  "admin_user=db.adminuser in $config" \
+  "admin_user=LMCONMAN_DB_ADMINUSER in $env_file" \
   "app_user=db.user in $config" \
-  "admin_password=db.adminpw in $config, or LMCONMAN_DB_ADMINPW in $env_file" \
+  "admin_password=LMCONMAN_DB_ADMINPW in $env_file" \
   "storage_root=storage.root_path in $config" \
   "allow_auto_signup=auth.allow_auto_signup in $config"
 [[ $allow_auto_signup == true || $allow_auto_signup == false ]] ||
   fail "auth.allow_auto_signup in $config must be true or false"
+[[ -z $backup_path || $backup_path == /* ]] ||
+  fail "db.backup_path in $config must be a full path, starting with /"
 
 connection=(-h "$db_host" -p "$db_port" -U "$admin_user" -d "$db_name")
 
@@ -87,10 +94,17 @@ fi
 tables=$(as_owner psql -X -w -At "${connection[@]}" \
   -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") ||
   fail "cannot connect to $db_name on $db_host:$db_port as $admin_user"
+if [[ $mode == new ]]; then
+  [[ $tables == 0 ]] || fail "$db_name already has $tables tables, so nothing was changed"
+  run_sql build_schema.sql seed.sql
+  printf 'Built and seeded the schema of %s.\n' "$db_name"
+  exit 0
+fi
+
 printf 'This destroys everything in the schema public of %s on %s:%s and builds it again. Tables there now: %s.\n' \
   "$db_name" "$db_host" "$db_port" "$tables"
 
-backups=$storage_root/db/backups
+backups=${backup_path:-$storage_root/db/backups}
 mkdir -p -- "$backups" || fail "cannot make $backups"
 dump=$(mktemp --suffix=.dump "$backups/$db_name-$(date +%Y%m%d-%H%M%S)-XXXXXX") ||
   fail "the dump failed: cannot write into $backups, so nothing was changed"

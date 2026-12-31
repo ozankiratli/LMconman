@@ -28,8 +28,6 @@ db:
   dbname: test_db
   user: test_app
   password: ""
-  adminuser: test_admin
-  adminpw: ""
 storage:
   root_path: /srv/lmconman
 auth:
@@ -88,12 +86,60 @@ class ConfigTest(unittest.TestCase):
             """)
         raw = config.load_raw(directory)
         self.assertEqual(config.setting(raw, "db.password"), "quoted value")
-        self.assertEqual(config.setting(raw, "db.adminpw"), "single $quoted")
+        self.assertEqual(config.setting(raw, "owner.password"), "single $quoted")
+
+    def test_the_owner_comes_from_env_alone(self):
+        given = COMPLETE.replace('  password: ""\n', '  password: ""\n  adminuser: yml\n  adminpw: yml\n') + (
+            "owner:\n  user: yml\n  password: yml\n")
+        for env, owner in ((None, {"user": "", "password": ""}),
+                           ("LMCONMAN_DB_ADMINPW=pw\n", {"user": "", "password": "pw"}),
+                           ("LMCONMAN_DB_ADMINUSER=name\nLMCONMAN_DB_ADMINPW=pw\n", {"user": "name", "password": "pw"})):
+            with self.subTest(env):
+                self.assertEqual(config.load_raw(self.folder(given, env))["owner"], owner)
 
     def test_a_line_in_env_that_is_not_key_value(self):
         directory = self.folder(COMPLETE, "LMCONMAN_DB_PASSWORD\n")
         with self.assertRaisesRegex(config.ConfigError, "line 1: not KEY=value"):
             config.load_raw(directory)
+
+    def locked(self, config_yml: str, env: str = "LMCONMAN_DB_ADMINPW=owner\n") -> Path:
+        """A folder as folder() makes it, whose .env this user may not read."""
+        directory = self.folder(config_yml, env)
+        (directory / ".env").chmod(0)
+        if os.access(directory / ".env", os.R_OK):
+            self.skipTest("this user reads a file with no permissions, as root does")
+        return directory
+
+    def test_a_env_out_of_reach_changes_nothing_when_config_yml_has_the_secrets(self):
+        full = COMPLETE.replace("nextcloud_login: false", "nextcloud_login: true").replace(
+            'password: ""', "password: from-yml").replace('state_secret: ""', "state_secret: s").replace(
+            'client_id: ""', "client_id: id").replace('client_secret: ""', "client_secret: secret")
+        self.assertEqual(config.load(self.locked(full)), config.load(self.folder(full)))
+        self.assertEqual(config.setting(config.load_raw(self.locked(full)), "owner.password"), "")
+
+    def test_a_secret_missing_with_env_out_of_reach_stops_loading_and_says_both(self):
+        full = COMPLETE.replace("nextcloud_login: false", "nextcloud_login: true").replace(
+            'password: ""', "password: from-yml").replace('state_secret: ""', "state_secret: s").replace(
+            'client_id: ""', "client_id: id").replace('client_secret: ""', "client_secret: secret")
+        for dotted, line in (("db.password", "password: from-yml"), ("auth.state_secret", "state_secret: s"),
+                             ("nextcloud.client_id", "client_id: id"), ("nextcloud.client_secret", "client_secret: secret"),
+                             ("connections.encryption_key", "encryption_key: made-up-key")):
+            directory = self.locked(full.replace(line, f'{line.split(":")[0]}: ""'))
+            with self.subTest(dotted), self.assertRaises(config.ConfigError) as refused:
+                config.load(directory)
+            self.assertIn(f"{dotted} is not set, and this user may not read {directory / '.env'}", str(refused.exception))
+        with self.assertRaises(config.ConfigError) as refused:
+            config.load(self.locked(full.replace("  dbname: test_db\n", "")))
+        self.assertTrue(str(refused.exception).endswith("db.dbname is not set"), refused.exception)
+
+    def test_as_a_script_it_refuses_a_secret_that_env_out_of_reach_may_hold(self):
+        directory = self.locked(COMPLETE.replace('password: ""', "password: from-yml"))
+        for asked, status in ((["pw=owner.password"], 1), (["name=owner.user"], 1),
+                              (["pw=db.password", "none=db.nothing"], 0)):
+            result = subprocess.run([sys.executable, "-I", str(ROOT / "lib" / "lmcm" / "config.py"), *asked],
+                                    env={**os.environ, "LMCONMAN_CONFIG_DIR": str(directory)}, capture_output=True, text=True)
+            self.assertEqual(result.returncode, status, result.stderr)
+            self.assertEqual("may not read" in result.stderr, status == 1, result.stderr)
 
     def test_the_calling_shell_environment_is_not_read(self):
         directory = self.folder(COMPLETE)
@@ -180,18 +226,19 @@ class ConfigTest(unittest.TestCase):
                          "https://nc-internal.example.lan/index.php/apps/oauth2/api/v1/token")
 
     def test_the_templates_filled_in_load(self):
-        directory = self.folder((ROOT / "config.yml.template").read_text(), "\n".join([
-            "LMCONMAN_DB_PASSWORD=made-up",
-            "LMCONMAN_CONNECTION_KEY=made-up",
-        ]))
+        filled = (ROOT / "config.yml.template").read_text().replace('  password: ""', "  password: made-up").replace(
+            '  encryption_key: ""', "  encryption_key: made-up")
+        directory = self.folder(filled, (ROOT / ".env.template").read_text())
         loaded = config.load(directory)
         self.assertEqual((loaded.server.port, loaded.db.dbname, loaded.db.user), (8642, "lmcm_db", "lmcm_db_app"))
+        self.assertEqual(config.load_raw(directory)["owner"], {"user": "lmcm_db_admin", "password": ""})
+        self.assertEqual(set(config.read_env_file(directory / ".env")), set(config.OWNER.values()))
 
     def test_as_a_script_it_prints_shell_assignments(self):
         directory = self.folder(COMPLETE, "LMCONMAN_DB_ADMINPW=it's $here\n")
         result = subprocess.run(
             [sys.executable, "-I", str(ROOT / "lib" / "lmcm" / "config.py"),
-             "name=db.dbname", "pw=db.adminpw", "signup=auth.allow_auto_signup", "none=db.nothing"],
+             "name=db.dbname", "pw=owner.password", "signup=auth.allow_auto_signup", "none=db.nothing"],
             env={**os.environ, "LMCONMAN_CONFIG_DIR": str(directory)},
             capture_output=True, text=True, check=True,
         )

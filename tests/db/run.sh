@@ -17,8 +17,8 @@ set -uo pipefail
 # shellcheck source=tests/database.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../database.sh"
 read_settings db_host=db.host db_port=db.port db_name=db.dbname \
-  admin_user=db.adminuser app_user=db.user \
-  admin_password=db.adminpw app_password=db.password
+  admin_user=owner.user app_user=db.user \
+  admin_password=owner.password app_password=db.password
 
 # as ROLE ARGS...: runs psql on the database as the owner or the app role.
 as() {

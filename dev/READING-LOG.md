@@ -602,3 +602,59 @@ These four entries share a task and a method, given once here; each entry names 
 - **Not read:** anything else in the repository.
 - **Cleared:** 2026-12-31
 - **Done:** 2026-12-31. The two files were fetched raw at that commit, `chevron-left.svg`, 408 bytes, and `chevron-right.svg`, 401 bytes, and are carried unmodified in `lmconman/web/vendor/tabler-icons/outline/`, their hashes in `SHA256SUMS`. Nothing else was read.
+
+## R-040: systemd's manual pages, for the service and the timer
+
+- **Named:** 2026-12-31
+- **Task:** the installer (`.claude/development-notes/the-installer.md`): the unit files that start LMconman and run the scheduled refresh every 30 minutes.
+- **Source:** systemd's published manual pages, `systemd.service`, `systemd.exec`, `systemd.timer` and `systemd-analyze`, at https://www.freedesktop.org/software/systemd/man/, on the day of the read. If a page has moved, the new address is reported to Z before anything is read.
+- **Facts sought:**
+  - the service: the type that fits a program that stays in the foreground, restarting it after a failure and the limit on restarts, how long a stop waits, and waiting for the network and for a PostgreSQL on the same machine;
+  - the service's reach: the settings that make the file system read-only but for the storage folder, hide home folders, and take away new privileges and unneeded devices; for each, what it breaks and the systemd version it came in;
+  - the timer: running every 30 minutes, what happens to a run missed while the machine was off, and that a run does not start while the last one is going;
+  - the check: how `systemd-analyze` verifies a unit file without installing it.
+- **Not read:** the other manual pages, unit files other projects ship, and systemd's source.
+- **Cleared:** 2026-12-31
+- **Done:** 2026-12-31.
+  - **What was read:** the four pages, to which the address named leads on, in its folder `latest/`, reported to Z before they were opened. SHA-256: `systemd.service` `a0a3e03ae7957eda5887b8ed2c79314b40ef9deb0180e22c9d6a51d38803134a`, `systemd.exec` `e9a758bbb00ad1341ee80e9939ad79bc3efc0aa4e4ef447dba32c6331184d9e4`, `systemd.timer` `196b3f53bc8e8e910857bf7666cf504ed5a77c1f21e1bb48f6b16c3294bbf8aa`, `systemd-analyze` `e7ba421fa898457f34017bf265cadad70ce3e6ffc62a54a0b54283c8808f90f9`. Their settings were listed by name, and the passages on the facts sought printed.
+  - **What was found:**
+    - **The service.** `Type=exec` is recommended for a program that stays in the foreground: a missing user or program then fails the start. `Restart=on-failure` is recommended for a long-running service; ending by SIGTERM counts as clean. `RestartSec=` is 100 ms unless set. Restarts stop at the start limit, 5 starts in 10 seconds unless set. A stop sends SIGTERM, and SIGKILL after `TimeoutStopSec=`. A one-shot has no time limit unless `TimeoutStartSec=` gives one.
+    - **Its reach.** `ProtectSystem=strict` makes everything read-only but `/dev`, `/proc` and `/sys`, and `ReadWritePaths=` (231) excepts folders. `ProtectHome=` empties `/home`, `/root` and `/run/user`. `PrivateTmp=` gives it temporary folders of its own, `PrivateDevices=` (209) no physical devices, and `NoNewPrivileges=` (187) no way to gain privileges. `MemoryDenyWriteExecute=` (231) breaks programs that make code as they run. The newest used are `ProtectProc=` (247), `ProtectClock=` (245) and `ProtectKernelLogs=` (244). `RestrictAddressFamilies=` (211) and `SystemCallFilter=@system-service` (187) are lists of what is allowed, and `RestrictNamespaces=` has no effect on ARM. Where the machine or a container lacks what a setting needs, most are left out without an error.
+    - **The timer.** `OnBootSec=` with `OnUnitActiveSec=` runs a service at regular intervals, and at once when the time after boot is already past. A service still running when its timer is due is left to finish. `Persistent=` catches up on a missed run, for `OnCalendar=` alone.
+    - **The check.** `systemd-analyze verify` names unknown settings and commands not found, and, with `--recursive-errors=` (250), ends with an error. `security --offline=yes` (250) rates a file that is not installed.
+    - **Left open:** how to wait for the network and for PostgreSQL. These pages refer to `systemd.unit` and `systemd.special`, which were not named. `network-online.target`, `postgresql.service`, `Wants=` and `After=` in the unit files are from the agent's own knowledge, for the tests in containers to prove.
+  - **Where it went:** `install/systemd/`, and `.claude/development-notes/the-installer.md`, 2026-12-31.
+
+## R-041: Apache's documentation, for the proxy in front of LMconman
+
+- **Named:** 2026-12-31
+- **Task:** the manual's section on Apache, on LMconman's machine (`.claude/development-notes/versioning-and-updates.md`, part 3).
+- **Source:** the Apache HTTP Server 2.4 documentation, at https://httpd.apache.org/docs/2.4/, on the day of the read: `mod/mod_proxy.html`, `mod/mod_proxy_http.html`, `mod/mod_ssl.html`, `mod/mod_deflate.html`, and in `mod/core.html` the directives `LimitRequestBody`, `TimeOut` and `VirtualHost`; and `/usr/share/doc/apache2/README.Debian.gz` of Debian 13's package `apache2`, in a container. If a page has moved, the new address is reported to Z before anything is read.
+- **Facts sought:**
+  - passing every request to `http://127.0.0.1:8642`, and the `Host` and `Origin` headers with it; which modules that needs, and what keeps Apache from being an open proxy;
+  - streamed replies: whether Apache holds them back, and the setting that passes each piece on as it comes; whether compression holds them back;
+  - how long Apache waits for LMconman to send something, and how that is set for one site, since a reply may be silent for as long as a connection's answer timeout, or longer in a line;
+  - the largest request body Apache takes unless told otherwise, and how it is changed;
+  - HTTPS: the fewest directives for one site with a certificate and its key, and sending HTTP on to HTTPS;
+  - on Debian: where a site's file goes, and the commands that turn a site and a module on.
+- **Not read:** the other modules and guides, the configuration files Debian's package ships, Apache's source, and other projects' example configurations.
+- **Cleared:** 2026-12-31
+- **Done:** 2026-12-31, not read, and no longer needed: the section is written from Z's own Apache configuration, and what that left open was measured in a container (`.claude/development-notes/the-installer.md`).
+
+## R-042: ways to a certificate the household's devices trust
+
+- **Named:** 2026-12-31
+- **Task:** as R-041: the part of the section that says where the certificate comes from.
+- **Source:** Let's Encrypt's documentation, the page *Challenge Types*, https://letsencrypt.org/docs/challenge-types/; and OpenSSL's manual pages `openssl-req` and `openssl-x509`, https://docs.openssl.org/, for the version Debian 13 has; on the day of the read. If a page has moved, the new address is reported to Z before anything is read.
+- **Facts sought:**
+  - whether a certificate can be had for a machine that nothing on the internet can reach, what that takes, and what it makes public;
+  - how to make a certificate authority of one's own and a certificate signed by it, for one name, that current browsers accept: the commands and the extensions.
+- **Not read:** the rest of both sites, and any client's documentation, Certbot's among them. How each kind of device is told to trust an authority of one's own is left open: it is different for each, and Z decides whether the manual says it.
+- **Cleared:** 2026-12-31
+- **Done:** 2026-12-31.
+  - **What was read:** the three pages, OpenSSL's for version 3.5, which Debian 13 has. SHA-256: *Challenge Types* `9f6484fdbc7a676e49b09b341be7695a03e2cec510e11a5c4db1716d10b9e835`, `openssl-req` `78f012e6d706bb2a65d2899e23a95bfc5a1d809b1e3de6a0f351c62b92a26709`, `openssl-x509` `47659ebd2721f96e469dbb558e230e3197467af99a4217a7cac13da4a86cd653`. Printed: of the first, its sections on HTTP-01 and DNS-01, and a few lines of the TLS ones; of the second, its options; of the third, nothing, since the second was enough.
+  - **What was found:**
+    - **Let's Encrypt.** HTTP-01 needs the machine reachable from the internet on port 80. DNS-01 needs a TXT record under the domain, `_acme-challenge.`, and works for names whose web servers are not exposed to the internet. It only makes sense with a DNS provider whose API lets the renewal be automated, and keeping full credentials for that API on the web server is a risk.
+    - **OpenSSL.** `req -x509` makes a certificate in one step, and with `-CA` and `-CAkey` signs it with an authority's key; `-addext` adds an extension, `-noenc` leaves the key without a passphrase, and `-days` is 30 unless set.
+    - **Left open:** what a certificate from Let's Encrypt makes public, which the page does not say.
+  - **Where it went:** `docs/manual.md`, *The certificate*, whose commands `tests/install/test_install.sh` runs.

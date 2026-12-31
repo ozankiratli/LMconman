@@ -210,11 +210,12 @@ async def ready_model(conn, token_hash: bytes, conversation_id: int) -> tuple[di
 
 
 class EventStream(StreamingResponse):
-    """EVENTS as a stream of server-sent events, kept from caches, closed
-    when the response ends, however it ends."""
+    """EVENTS as a stream of server-sent events, kept from caches and from
+    nginx's buffers, closed when the response ends, however it ends."""
 
     def __init__(self, events: AsyncGenerator[str, None]):
-        super().__init__(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        super().__init__(events, media_type="text/event-stream",
+                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
         self.reply_events = events
 
     async def __call__(self, scope, receive, send) -> None:

@@ -14,8 +14,13 @@ set -uo pipefail
 # shellcheck source=tests/database.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../database.sh"
 read_settings db_host=db.host db_port=db.port db_name=db.dbname \
-  admin_user=db.adminuser app_user=db.user admin_password=db.adminpw \
-  storage_root=storage.root_path allow_auto_signup=auth.allow_auto_signup
+  admin_user=owner.user app_user=db.user admin_password=owner.password \
+  storage_root=storage.root_path backup_path=db.backup_path \
+  allow_auto_signup=auth.allow_auto_signup
+if [[ -n $backup_path ]]; then
+  echo "db.backup_path is set in this configuration, and the cases need it unset" >&2
+  exit 1
+fi
 backups=$storage_root/db/backups
 work=$(mktemp -d)
 trap 'chmod -R u+w -- "$work"; rm -rf -- "$work"; [[ -d $backups ]] && chmod 700 -- "$backups"' EXIT
@@ -90,6 +95,36 @@ check "  says the dump failed" says "the dump failed"
 check "  leaves no partial dump" is "$(dumps)" "$before"
 check "  the schema is untouched" marker
 
+# with_backup_path VALUE: writes $work/config, this configuration with
+# db.backup_path set to VALUE.
+with_backup_path() {
+  mkdir -p "$work/config"
+  sed "s|^db:\$|db:\n  backup_path: $1|" "$config" > "$work/config/config.yml"
+  [[ ! -e $env_file ]] || cp -- "$env_file" "$work/config/.env"
+}
+
+before=$(dumps)
+run "$root/install/build_schema.sh" --new
+check "--new with tables there: stops" is "$status" 1
+check "  says so" says "already has"
+check "  the schema is untouched" marker
+check "  makes no dump" is "$(dumps)" "$before"
+
+before=$(dumps)
+with_backup_path "$work/elsewhere/dumps"
+LMCONMAN_CONFIG_DIR=$work/config run "$root/install/build_schema.sh" --rebuild
+elsewhere() { find "$work/elsewhere/dumps" -name '*.dump' -size +0 -printf '%m\n' 2> /dev/null; }
+check "db.backup_path set: one dump there, readable by its owner only" is "$(elsewhere)" 600
+check "  the folder was made, its owner's only" is "$(stat -c %a -- "$work/elsewhere/dumps")" 700
+check "  none in the storage folder" is "$(dumps)" "$before"
+check "  the schema is untouched" marker
+
+with_backup_path elsewhere/dumps
+LMCONMAN_CONFIG_DIR=$work/config run "$root/install/build_schema.sh" --rebuild --confirm-db "$db_name"
+check "db.backup_path not a full path: stops" is "$status" 1
+check "  says so" says "must be a full path"
+check "  the schema is untouched" marker
+
 mkdir -p "$work/tree"
 cp -r "$root/install" "$root/db" "$work/tree/"
 ln -s "$root/.venv" "$work/tree/.venv"
@@ -130,6 +165,15 @@ check "  adds a row that is missing" is "$(sql "SELECT count(*) FROM providers W
 check "  makes no dump" is "$(dumps)" "$before"
 run "$root/install/build_schema.sh" --seed
 check "  and can run again" is "$status" 0
+
+sql 'DROP SCHEMA public CASCADE; CREATE SCHEMA public' > /dev/null
+before=$(dumps)
+run "$root/install/build_schema.sh" --new
+check "--new with no tables: builds" is "$status" 0
+check "  and seeds" is "$(sql "SELECT count(*) FROM providers WHERE provider = 'nextcloud'")" 1
+check "  as many tables as a rebuild" is "$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" "$((tables - 1))"
+check "  the app role may use the schema" is "$(sql "SELECT has_schema_privilege('$app_user', 'public', 'USAGE')")" t
+check "  makes no dump" is "$(dumps)" "$before"
 
 printf '%d failed\n' "$failures"
 (( failures == 0 ))
