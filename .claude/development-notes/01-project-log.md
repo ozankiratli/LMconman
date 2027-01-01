@@ -509,3 +509,5 @@ Rows `0001` to `0016` were written on 2026-10-11, after the fact, from `git log`
 | 01FD | 2027-01-01 | 12:57 EST | 269c069 | Agent | at Z's word, sets the version to 0.0.0 and removes the changelog's section for 0.0.1, until the version is begun; gives the installer's test versions of its own (`versioning-and-updates.md`) | |
 | 01FE | 2027-01-01 | 13:02 EST | 269c069 | Agent | at Z's request, compares how the release notes are made with another of Z's projects: both take them from the changelog; rehearses 0.0.1's in a throwaway copy | |
 | 01FF | 2027-01-01 | 13:10 EST | 269c069 | Agent | at Z's word, links the release notes' endings to the manual on the website; looks for what is open before 0.0.1, and in the 28 commits not yet on GitHub for keys, private addresses and names of Z's network, finding none | |
+| 0200 | 2027-01-01 | 13:17 EST | 9283691 | Z | commits the last changes before 0.0.1, pushes `main`, which publishes the website, and begins the release | |
+| 0201 | 2027-01-01 | 13:21 EST | 9283691 | Agent | compares the published website with what the commit builds: its 47 files are the same, and its list of releases is empty | |
