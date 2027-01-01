@@ -5,7 +5,8 @@ for install/install.sh, which runs it as root with LMconman's own Python:
 
 FOLDER gets both files: config.yml, which OWNER may write and GROUP may read, and
 .env, which OWNER alone may read. The answers are read from the environment,
-under install.config's names with INSTALL_ before them. It reads both files back
+under install.config's names with INSTALL_ before them, and the two folders inside
+DATA_PATH as INSTALL_STORAGE_PATH and INSTALL_BACKUP_PATH. It reads both files back
 as LMconman does, and ends with an error when a value is not the one given. No
 value is printed.
 """
@@ -45,7 +46,7 @@ def settings(answer: dict[str, str]) -> dict[str, object]:
         "auth.cookie_secure": answer["PUBLIC_URL"].startswith("https://"),
         "connections.encryption_key": answer["CONNECTION_KEY"],
     }
-    if answer["NEXTCLOUD_URL"] != "none":
+    if answer["NEXTCLOUD_LOGIN"] == "yes":
         given |= {
             "auth.nextcloud_login": True,
             "nextcloud.instance_address": answer["NEXTCLOUD_URL"],

@@ -2,7 +2,8 @@
 Python's standard library alone:
 
     person.py types COMMAND...    runs COMMAND at a terminal, typing the lines
-                                  of standard input, one at each question
+                                  of standard input, one at each question, and
+                                  pressing Ctrl+C for a line that is ^C
     person.py begins              makes the first account, adds the made-up model
                                   server below with a key, uploads an image, and
                                   begins a chat whose reply does not end
@@ -65,7 +66,8 @@ def types(command: list[str]) -> int:
         shown += read
         if shown.endswith((": ", "[y/N] ")) and lines:
             time.sleep(0.05)
-            os.write(terminal, (lines.pop(0) + "\n").encode())
+            line = lines.pop(0)
+            os.write(terminal, b"\x03" if line == "^C" else (line + "\n").encode())
             shown = ""
     return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
 

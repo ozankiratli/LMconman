@@ -23,7 +23,7 @@ ANSWERS = {
     "PUBLIC_URL": "https://lmconman.example.lan", "DB_HOST": "127.0.0.1", "DB_PORT": "5433", "DB_NAME": "a_db",
     "DB_ADMINUSER": "an_admin", "DB_ADMINPW": HARD + "1", "DB_USER": "an_app", "DB_PASSWORD": HARD + "2",
     "STATE_SECRET": HARD + "3", "CONNECTION_KEY": HARD + "4", "STORAGE_PATH": "/srv/files", "BACKUP_PATH": "/srv/dumps",
-    "PACKAGES": "pypi", "NEXTCLOUD_URL": "none", "NEXTCLOUD_CLIENT_ID": "", "NEXTCLOUD_CLIENT_SECRET": "",
+    "PACKAGES": "pypi", "NEXTCLOUD_LOGIN": "no", "NEXTCLOUD_URL": "", "NEXTCLOUD_CLIENT_ID": "", "NEXTCLOUD_CLIENT_SECRET": "",
 }
 
 
@@ -64,7 +64,7 @@ class ConfigureTest(unittest.TestCase):
         self.assertFalse(config.load(self.written(PUBLIC_URL="http://lmconman.lan:8080")).auth.cookie_secure)
 
     def test_nextcloud(self):
-        nextcloud = config.load(self.written(NEXTCLOUD_URL="https://nc.example.lan", NEXTCLOUD_CLIENT_ID="id",
+        nextcloud = config.load(self.written(NEXTCLOUD_LOGIN="yes", NEXTCLOUD_URL="https://nc.example.lan", NEXTCLOUD_CLIENT_ID="id",
                                              NEXTCLOUD_CLIENT_SECRET="secret")).nextcloud
         self.assertEqual((nextcloud.instance_address, nextcloud.client_id, nextcloud.client_secret, nextcloud.redirect_uri),
                          ("https://nc.example.lan", "id", "secret",

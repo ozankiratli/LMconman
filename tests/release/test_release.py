@@ -486,6 +486,13 @@ class WebsiteTest(unittest.TestCase):
             self.assertTrue(loads)
             self.assertEqual([address for address in loads if "//" in address], [])
 
+    def test_the_file_the_directions_download_is_attached_to_every_release(self):
+        attached = re.search(r"          files: \|\n((?: {12}.*\n)+)", (ROOT / ".github/workflows/release.yml").read_text())[1].split()
+        for name in ("docs/manual.md", "site/index.html"):
+            files = re.findall(r"curl \S+ https://github\.com/ozankiratli/LMconman/releases/latest/download/([^\s<]+)", (ROOT / name).read_text())
+            self.assertEqual(len(files), 1, name)
+            self.assertIn("dist/" + files[0], attached)
+
     def test_a_link_that_leads_nowhere_is_refused(self):
         self.add("docs/manual.md", "\n\nSee [it](#no-such-section).\n")
         self.refused("#no-such-section, which names no section")

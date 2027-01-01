@@ -29,7 +29,7 @@ from pathlib import Path
 folder = Path(sys.argv[1])
 folder.mkdir(mode=0o700)
 text = Path("/work/config.yml.template").read_text()
-for name, value in {"port: 8642": "port: 8644", "/var/lib/lmconman/storage": "/home/tester/storage",
+for name, value in {"port: 8642": "port: 8644", "/var/lib/lmcm/storage": "/home/tester/storage",
                     "lmcm_db": "lmcm_scratch_db"}.items():
     text = text.replace(name, value)
 text = re.sub(r'(?m)^(  (?:password|state_secret|client_id|client_secret|encryption_key): )""',

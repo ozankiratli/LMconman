@@ -50,3 +50,11 @@ Z, looking at it: *"In the manual each ### header should be a separate page. I l
 **Changed in the manual:** *"See Apache Server Example above"* became a link, as it is now on another page.
 
 **Checked:** `tests/release/` follows the links from page to page, and finds all of the manual in its order, with one page for each heading. `dev/render/site.py --look` found none of the pages wider than the screen at either width.
+
+## Added 2027-01-01, against `d398c27`: how to get LMconman
+
+Z, installing 0.0.1 by the manual: *"I tried to go through the installation directions it did not work. LOL. We need to download the latest release and untar it first. We need to put that into manual."* The manual said to unpack LMconman, and not where to get it. The installer's test puts the files in its containers itself, so nothing had ever followed the directions from their first line.
+
+**Built.** The manual and the front page have the commands. The agent first wrote them with the version in them; Z: *"wget make it download latest"* and *"maybe we should use curl"*. The agent then had the website carry the latest release a second time as `lmconman.tar`. Z, whom that address answered with a 404 since it was not pushed: *"it should be releases/latest/download or something."* GitHub serves that address for a file whose name is the same in every release, so `release.yml` now attaches the archive a second time as `lmconman.tar`, and the website's copy was taken out before it was committed. 0.0.1 was published before this, so its `lmconman.tar` has to be attached by hand, once.
+
+**Checked.** The directions' own commands, taken from the manual, ran as an ordinary user with `sudo` in a clean Debian 13 container, and LMconman 0.0.1 was installed and answered. The archive came from the GitHub release there, by its name with the version. `tests/release/` checks that the file the directions download is one that `release.yml` attaches. No test that is kept follows the directions yet.

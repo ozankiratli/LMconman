@@ -148,25 +148,30 @@
   <h3>With the installer <span class="pill">recommended</span></h3>
   <ol class="steps">
     <li>
+      Set up your web server to serve LMconman's address over HTTPS, from
+      <code>http://127.0.0.1:8642</code>. The installer does not do this for you. See the
+      <a href="manual/prerequisites.html#apache-server-example">example for Apache</a>.
+    </li>
+    <li>
       Install the required packages:
-      <pre><code>sudo apt install postgresql python3-venv gpgv</code></pre>
+      <pre><code>sudo apt install postgresql python3-venv gpgv curl</code></pre>
     </li>
     <li>
-      Download the latest <code>lmconman-&lt;version&gt;.tar</code> from the
-      <a href="https://github.com/ozankiratli/LMconman/releases">releases page</a> and unpack it.
+      Download the latest release, unpack it, and open its folder:
+      <pre><code>curl -fLO https://github.com/ozankiratli/LMconman/releases/latest/download/lmconman.tar
+tar -xf lmconman.tar
+cd lmconman-*/</code></pre>
     </li>
     <li>
-      Open the unpacked folder, run the installer, and answer its questions:
+      Run the installer, and answer its questions:
       <pre><code>sudo install/install.sh</code></pre>
     </li>
     <li>
-      Set your reverse proxy to serve LMconman, open its address, and create the first account
-      right away. <strong>The first account is the administrator.</strong>
+      Open LMconman's address, and create the first account right away. <strong>The first account is the administrator.</strong>
     </li>
   </ol>
   <p>
-    The manual explains <a href="manual/installer-recommended.html#3-answer-the-questions">every question</a>, and has an
-    <a href="manual/prerequisites.html#apache-server-example">example for Apache</a>.
+    The manual explains <a href="manual/installer-recommended.html#3-answer-the-questions">every question</a>.
   </p>
 
   <h3>Manually</h3>

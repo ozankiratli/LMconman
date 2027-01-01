@@ -166,6 +166,8 @@ git push origin refs/tags/v<new-version>
 
 `release.yml` fires on `v*`. It runs `check-release.sh`, publishes the website with the update repository on GitHub Pages, and attaches the archive and its signature to a GitHub release, with this version's CHANGELOG section as its body and `dev/release-notes-tail.md` after it. Nothing to assemble by hand.
 
+It attaches the archive a second time as `lmconman.tar`. The manual's download command gets that file from `releases/latest/download/`, so the command stays the same for every version.
+
 Watch it at <https://github.com/ozankiratli/LMconman/actions>. When it is green, look at what it published, before telling anyone:
 
 ```

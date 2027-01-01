@@ -114,19 +114,42 @@ case_typed() {
   run /root/copy/install/install.sh --check
   check "--check finds nothing missing" is "$status" 0
   check "  and makes nothing" gone /root/copy/install.config
-  # An address refused and then a good one, the defaults, two passwords typed, a
-  # storage folder of its own, Nextcloud with an id refused and then a good one, and
-  # the last question.
-  printf '%s\n' 'lmconman' 'https://lmconman.example.lan' '' '' '' '' 'typed "owner" $pw' '' "typed 'app' \\pw" \
-    '' '' '/srv/lmconman/files' '' '' 'https://cloud.example.lan' 'made up' 'made-up-id' 'typed-nc-secret' 'y' > "$work/typed"
+  # An address refused and then a good one, the defaults, a password typed, and Ctrl+C
+  # at the database user.
+  printf '%s\n' 'lmconman' 'https://lmconman.example.lan' '' '' '' '' 'typed "owner" $pw' '^C' > "$work/typed"
   input=$work/typed
   run python3 /root/person.py types /root/copy/install/install.sh
   input=
-  check "installs" installed
-  (( status == 0 )) || exit 1
+  check "Ctrl+C at a question: stops" test "$status" -ne 0
   check "  refuses an address without http" says "it has to be http:// or https://"
+  check "  says where the answers are" says "Your answers so far are in /root/copy/install.config"
+  check "  never shows the password" is "$(grep -c 'typed .owner' <<< "$out")" 0
+  check "  keeps them, for their owner alone" is "$(mode_of /root/copy/install.config)" "root:root 600"
+  check "  as typed" in_it grep -qxF 'DB_ADMINPW="typed "owner" $pw"' /root/copy/install.config
+  check "  and leaves what was not asked yet empty" is \
+    "$(in_it grep -cE '^(DB_USER|DB_PASSWORD|STATE_SECRET|CONNECTION_KEY|DATA_PATH|PACKAGES|NEXTCLOUD_LOGIN)=$' /root/copy/install.config)" 7
+  check "  and no other file of it" is "$(in_it sh -c 'ls /root/copy/install.config.* | wc -l')" 1
+  # From the question it was stopped at: the other password typed, a data folder of its
+  # own, Nextcloud with an answer, an address and an id refused and then good ones, and
+  # the last question.
+  printf '%s\n' '' "typed 'app' \\pw" '' '' '/srv/lmconman' '' 'maybe' 'y' \
+    'https://lmconman.example.lan/auth/nextcloud/callback' 'https://cloud.example.lan' 'made up' 'made-up-id' 'typed-nc-secret' 'y' > "$work/typed"
+  input=$work/typed
+  run python3 /root/person.py types /root/copy/install/install.sh
+  input=
+  check "run again, it goes on from that question, and installs" installed
+  (( status == 0 )) || exit 1
+  check "  saying whose answers it uses" says "Using the answers in /root/copy/install.config"
+  check "  without asking again" is "$(grep -c '^Instance address\|^Database owner' <<< "$out")" 0
+  check "  the password typed before is the owner's" in_it grep -qF 'typed "owner" $pw' /opt/lmcm/config/.env
   check "  says what is left" says "make the first account at once"
-  check "  gives the address Nextcloud needs" says "       https://lmconman.example.lan/auth/nextcloud/callback"
+  check "  asks for yes or no before anything of Nextcloud" says "it has to be yes or no"
+  check "  refuses the callback's address as Nextcloud's" says "that is LMconman's own address"
+  check "  says what to do in Nextcloud after asking for its address, and before its client" is \
+    "$(grep -o "^Your Nextcloud server's address\|^Register LMconman in Nextcloud\|^Nextcloud client ID" <<< "$out" | uniq | paste -sd,)" \
+    "Your Nextcloud server's address,Register LMconman in Nextcloud,Nextcloud client ID"
+  check "  with that address" says "Open https://cloud.example.lan and sign in"
+  check "  gives the address Nextcloud needs" says "Redirection URI:  https://lmconman.example.lan/auth/nextcloud/callback"
   check "  refuses a client id with a space" says "it has a space in it"
   check "  never shows a password" is "$(grep -c 'typed .owner\|typed .app\|typed-nc' <<< "$out")" 0
   run python3 /root/person.py nextcloud
@@ -139,8 +162,8 @@ case_typed() {
   check ".env by lmcm-update alone" is "$(mode_of /opt/lmcm/config/.env)" "lmcm-update:lmcm-update 600"
   check "  lmcm may not read it" may_not_read lmcm /opt/lmcm/config/.env
   check "  and another user reads neither" may_not_read nobody /opt/lmcm/config/config.yml
-  check "the storage folder is lmcm's" is "$(mode_of /srv/lmconman/files)" "lmcm:lmcm 700"
-  check "the dumps' folder is lmcm-update's" is "$(mode_of /var/backups/lmcm)" "lmcm-update:lmcm-update 700"
+  check "the storage folder is lmcm's" is "$(mode_of /srv/lmconman/storage)" "lmcm:lmcm 700"
+  check "the dumps' folder is lmcm-update's" is "$(mode_of /srv/lmconman/backups)" "lmcm-update:lmcm-update 700"
   check "lmcm runs it" is "$(in_it sh -c 'stat -c %U /proc/$(systemctl show -P MainPID lmcm)')" lmcm
   check "systemd finds nothing wrong with the units" is "$(in_it sh -c 'systemd-analyze verify /etc/systemd/system/lmcm* 2>&1')" ""
   check "the refresh has run, without failing" is "$(in_it systemctl show -P Result lmcm-refresh.service)" success
@@ -153,7 +176,7 @@ case_typed() {
   for _ in {1..40}; do grep -q "being written\|Error" "$work/begins" && break; sleep 0.5; done
   out=$(< "$work/begins")
   check "an account, a model server, an upload and a chat" says "being written"
-  check "  the upload is lmcm's alone" is "$(in_it sh -c "find /srv/lmconman/files -type f -printf '%u %m\n'")" "lmcm 600"
+  check "  the upload is lmcm's alone" is "$(in_it sh -c "find /srv/lmconman/storage -type f -printf '%u %m\n'")" "lmcm 600"
   in_it systemctl stop lmcm
   check "stopped while a reply is written: ends by itself" is "$(in_it systemctl show -P Result lmcm)" success
   wait
@@ -182,7 +205,7 @@ case_typed() {
   check "  and changes nothing" is "$(digest "/opt/lmcm/config/config.yml /opt/lmcm/config/.env")" "$before"
   run runuser -u lmcm-update -- /opt/lmcm/install/build_schema.sh --rebuild
   check "a rebuild not confirmed: stops" is "$status" 1
-  check "  after a dump into its folder" is "$(in_it sh -c 'ls /var/backups/lmcm | wc -l')" 1
+  check "  after a dump into its folder" is "$(in_it sh -c 'ls /srv/lmconman/backups | wc -l')" 1
 
   in_it systemctl stop lmcm
   in_it sh -c 'echo "CREATE TABLE made_up (n int);" > /opt/lmcm/db/migrations/99.0.0.sql'
@@ -196,7 +219,7 @@ case_typed() {
   in_it systemctl stop lmcm
   run /opt/lmcm/lmcmctl db migrate
   check "  and root can" says "Applied to lmcm_db: 99.0.0"
-  check "  after a dump" is "$(in_it sh -c 'ls /var/backups/lmcm | wc -l')" 2
+  check "  after a dump" is "$(in_it sh -c 'ls /srv/lmconman/backups | wc -l')" 2
   in_it systemctl start lmcm
   check "  and then it starts" answering
 }
@@ -216,8 +239,8 @@ case_file() {
   check "install.config others can read: stops" says "others on this machine can open"
   in_it chmod 600 /root/copy/install.config
   set_answer PUBLIC_URL https://lmconman.example.lan
-  for wrong in "DB_NAME|postgres" "DB_PORT|99999" "STORAGE_PATH|/home/x/files" "STORAGE_PATH|/srv/../etc" \
-    "BACKUP_PATH|/var/lib/lmconman/storage/dumps" "DB_USER|lmcm_db_admin" "PACKAGES|/not/there" 'DB_NAME|$(touch /root/ran)'; do
+  for wrong in "DB_NAME|postgres" "DB_PORT|99999" "DATA_PATH|/home/x/files" "DATA_PATH|/srv/../etc" \
+    "NEXTCLOUD_LOGIN|maybe" "NEXTCLOUD_URL|https://cloud.example.lan" "DB_USER|lmcm_db_admin" "PACKAGES|/not/there" 'DB_NAME|$(touch /root/ran)'; do
     in_it cp /root/copy/install.config /root/kept
     set_answer "${wrong%%|*}" "${wrong#*|}"
     run /root/copy/install/install.sh --yes
@@ -234,11 +257,11 @@ case_file() {
   check "an /opt/lmcm that is something else: stops" says "is not an installation of LMconman"
   check "  and leaves it" there /opt/lmcm/file
   in_it rm -r /opt/lmcm
-  in_it sh -c 'mkdir -p /var/lib/lmconman/storage && echo mine > /var/lib/lmconman/storage/file'
+  in_it sh -c 'mkdir -p /var/lib/lmcm/storage && echo mine > /var/lib/lmcm/storage/file'
   run /root/copy/install/install.sh --yes
   check "a storage folder with something in it: stops" says "is not an empty folder"
-  check "  and leaves it" there /var/lib/lmconman/storage/file
-  in_it rm -r /var/lib/lmconman
+  check "  and leaves it" there /var/lib/lmcm/storage/file
+  in_it rm -r /var/lib/lmcm
   in_it systemd-run -q --unit=other python3 -m http.server --bind 127.0.0.1 8642
   sleep 1
   run /root/copy/install/install.sh --yes
@@ -274,7 +297,7 @@ case_file() {
   check "each of them works" installed
   run pg_restore -l /root/lmcm_db.dump
   check "  the dump it keeps has the accounts" says "TABLE DATA public accounts"
-  check "  and nothing of LMconman is left" is "$(in_it sh -c 'ls -d /opt/lmcm /var/lib/lmconman /var/backups/lmcm \
+  check "  and nothing of LMconman is left" is "$(in_it sh -c 'ls -d /opt/lmcm /var/lib/lmcm \
     /etc/systemd/system/*lmcm* /etc/systemd/system/*/*lmcm*; getent passwd lmcm lmcm-update; getent group lmcm lmcm-update; \
     runuser -u postgres -- psql -d postgres -Atc "SELECT rolname FROM pg_roles WHERE rolname LIKE '\''lmcm%'\'' \
       UNION SELECT datname FROM pg_database WHERE datname LIKE '\''lmcm%'\''"' 2> /dev/null)" ""
@@ -468,7 +491,7 @@ case_updated() {
   check "  its database is changed" is "$(sql 'SELECT count(made_up) FROM accounts')" 0
   check "  the account is there" is "$(sql 'SELECT count(*) FROM accounts')" 1
   check "  the service's file is the new one" is "$(in_it systemctl show -P Description lmcm)" "LMconman 9.0.2"
-  check "  with the storage folder of this machine" in_it grep -qx 'ReadWritePaths=/var/lib/lmconman/storage' /etc/systemd/system/lmcm.service
+  check "  with the storage folder of this machine" in_it grep -qx 'ReadWritePaths=/var/lib/lmcm/storage' /etc/systemd/system/lmcm.service
   check "  its files are lmcm-update's" is "$(mode_of /opt/lmcm/lib/lmcm/app.py)" "lmcm-update:lmcm-update 644"
   run /opt/lmcm/lmcmctl status
   check "  lmcmctl status: all is well" is "$status" 0
@@ -503,7 +526,7 @@ case_updated() {
   check "lmcmctl config check" says "LMconman can run with it."
   check "  shows no secret" is "$(grep -cF -- "$(in_it sed -n 's/^LMCONMAN_DB_ADMINPW="\(.*\)"/\1/p' /opt/lmcm/config/.env)" <<< "$out")" 0
   run /opt/lmcm/lmcmctl db backup
-  check "lmcmctl db backup" says "Dumped lmcm_db to /var/backups/lmcm/"
+  check "lmcmctl db backup" says "Dumped lmcm_db to /var/lib/lmcm/backups/"
   run /opt/lmcm/lmcmctl db restore "${out##* to }"
   check "lmcmctl db restore while it runs: stops" says "LMconman is running. Stop it first"
 }

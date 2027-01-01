@@ -35,18 +35,19 @@ DB_PASSWORD=generate
 STATE_SECRET=generate
 CONNECTION_KEY=generate
 
-# Where people's files are kept, and where the database's dumps go.
-STORAGE_PATH=/var/lib/lmconman/storage
-BACKUP_PATH=/var/backups/lmcm
+# The folder for LMconman's data: people's files go into storage/ in it, and the
+# database's backups into backups/.
+DATA_PATH=/var/lib/lmcm
 
 # Where Python's packages come from: pypi, the address of a package index of your
 # own, or the full path of a folder with the packages in it.
 PACKAGES=pypi
 
-# For signing in with Nextcloud: your Nextcloud's address, or none. Register
-# LMconman there first, in Administration settings, Security, OAuth 2.0 clients,
-# with PUBLIC_URL followed by /auth/nextcloud/callback as its redirection URI.
-# Nextcloud then shows the client id and secret.
-NEXTCLOUD_URL=none
+# Signing in with Nextcloud: yes or no. For yes, register LMconman in Nextcloud
+# first, in Administration settings > Security > OAuth 2.0 clients, with PUBLIC_URL
+# followed by /auth/nextcloud/callback as its redirection URI. Nextcloud then shows
+# the client ID and secret. Enter them here, with your Nextcloud's address.
+NEXTCLOUD_LOGIN=no
+NEXTCLOUD_URL=
 NEXTCLOUD_CLIENT_ID=
 NEXTCLOUD_CLIENT_SECRET=

@@ -27,11 +27,11 @@ db:
   password: ""
   # Where the database's dumps are kept, as a full path; when not set, the
   # folder db/backups inside storage.root_path.
-  # backup_path: /var/backups/lmcm
+  # backup_path: /var/lib/lmcm/backups
 
 storage:
   # Where all files are kept.
-  root_path: /var/lib/lmconman/storage
+  root_path: /var/lib/lmcm/storage
   # The largest file one may upload, in megabytes; 25 when not set.
   # max_upload_mb: 25
 

@@ -235,3 +235,17 @@ Z: *"I will set up Nextcloud from the start. Maybe we can implement steps to do 
 Once it has a Nextcloud's address, the installer says where in Nextcloud to register LMconman and gives the exact address to enter there, then asks for the client id and the secret. The secret is not shown as it is pasted, and an id or a secret with a space in it is refused.
 
 Checked in the containers, all 83 checks passing: the steps with the right address, an id with a space refused, the secret never shown, and, once installed, that *Sign in with Nextcloud* leads to that Nextcloud with that id and that address back. Not checked: a real Nextcloud, whose menus' names are from its manual, as read for the sign-in.
+
+## Added 2027-01-01, against `d398c27`: the questions reworded
+
+Z, running 0.0.1's installer on the server: *"The last one definitely makes zero sense. [...] Enable Nextcloud to login?: y [Then instructions:] The way it is there is no way someone will not make any mistake."* The last one asked for *"Your Nextcloud's address, to sign in with it, or none"*. Z wrote the wording of the questions before it, and decided on one folder: *"Let's make a single folder for these-> sometthing like .../lmcm/storage and .../lmcm/backups"*.
+
+**Built.** The questions have Z's wording. `DATA_PATH`, by default `/var/lib/lmcm`, takes the place of `STORAGE_PATH` and `BACKUP_PATH`, and the installer makes `storage/` and `backups/` in it; `config.yml` still has a setting for each. `NEXTCLOUD_LOGIN` is asked first, yes or no, and for yes the steps in Nextcloud came first, then its address, the client ID and the secret. Z read the address, asked right after the redirection URI, as the callback's: *"Callback address we areasking for right?"* So the Nextcloud server's address is now asked before the steps, which name it, and LMconman's own address is refused there. An address given with `NEXTCLOUD_LOGIN=no` stops the installer. The agent chose the wording for the data folder, the packages and Nextcloud's own questions, and the sentence, when nothing is installed, that the answers can be changed or deleted.
+
+An installation made by 0.0.1 keeps its folders, `/var/lib/lmconman/storage` and `/var/backups/lmcm`: an update does not touch its `config.yml`, and keeps the folder in its service's file.
+
+**The answers kept when someone quits.** Z: *"didn't we decide that if someone stopped in the middle there would be an install.config? If I quit midway, there is no config, I start from the beginning."* The file was written only after the last question. Now each answer is saved as it is given, one not asked yet stays empty in the file, and the next run says that it uses the file and goes on from the question it was stopped at.
+
+**Checked.** `tests/install/test_install.sh`, all its checks, Ctrl+C at a question among them, in Debian 13 containers, and the questions read as a person at a terminal sees them. Not checked: an update of an installation with 0.0.1's folders to this version.
+
+**A slip.** The agent made these changes to existing files with a script, and not with the Edit tool as `CLAUDE.md` asks.

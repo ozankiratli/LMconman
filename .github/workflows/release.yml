@@ -75,13 +75,21 @@ jobs:
           cat dist/RELEASE_NOTES.md
           echo "::endgroup::"
 
+      # The manual downloads releases/latest/download/lmconman.tar, and GitHub serves that
+      # address only for a file with the same name in every release.
+      - name: Copy the archive to a name without the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: cp "dist/lmconman-$VERSION.tar" dist/lmconman.tar
+
       - name: Attach the signed archive to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
           fail_on_unmatched_files: true
           files: |
-            dist/*.tar
+            dist/lmconman-${{ steps.version.outputs.version }}.tar
+            dist/lmconman.tar
             dev/signatures/lmconman-${{ steps.version.outputs.version }}.tar.asc
           body_path: dist/RELEASE_NOTES.md
 

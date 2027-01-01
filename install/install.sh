@@ -29,39 +29,55 @@ marker=$target/.installing
 
 # The answers' names, in the order they are asked for.
 names=(PUBLIC_URL DB_HOST DB_PORT DB_NAME DB_ADMINUSER DB_ADMINPW DB_USER DB_PASSWORD
-  STATE_SECRET CONNECTION_KEY STORAGE_PATH BACKUP_PATH PACKAGES
-  NEXTCLOUD_URL NEXTCLOUD_CLIENT_ID NEXTCLOUD_CLIENT_SECRET)
+  STATE_SECRET CONNECTION_KEY DATA_PATH PACKAGES
+  NEXTCLOUD_LOGIN NEXTCLOUD_URL NEXTCLOUD_CLIENT_ID NEXTCLOUD_CLIENT_SECRET)
 declare -A answer=()
 declare -A default=(
   [DB_HOST]=127.0.0.1 [DB_PORT]=5432 [DB_NAME]=lmcm_db [DB_ADMINUSER]=lmcm_db_admin [DB_USER]=lmcm_db_app
   [DB_ADMINPW]=generate [DB_PASSWORD]=generate [STATE_SECRET]=generate [CONNECTION_KEY]=generate
-  [STORAGE_PATH]=/var/lib/lmconman/storage [BACKUP_PATH]=/var/backups/lmcm [PACKAGES]=pypi [NEXTCLOUD_URL]=none)
+  [DATA_PATH]=/var/lib/lmcm [PACKAGES]=pypi [NEXTCLOUD_LOGIN]=no)
 declare -A question=(
-  [PUBLIC_URL]="The address people will type, such as https://lmconman.example.lan"
-  [DB_HOST]="The database's machine"
-  [DB_PORT]="Its port"
-  [DB_NAME]="The database's name"
-  [DB_ADMINUSER]="The role that owns the database"
-  [DB_ADMINPW]="Its password"
-  [DB_USER]="The role LMconman runs with"
-  [DB_PASSWORD]="Its password"
-  [STATE_SECRET]="The secret that signs sign-in cookies"
-  [CONNECTION_KEY]="The secret that encrypts your model servers' keys"
-  [STORAGE_PATH]="The folder for people's files"
-  [BACKUP_PATH]="The folder for the database's dumps"
-  [PACKAGES]="Python's packages: pypi, an index's address, or a folder"
-  [NEXTCLOUD_URL]="Your Nextcloud's address, to sign in with it, or none"
-  [NEXTCLOUD_CLIENT_ID]="The client id Nextcloud gave"
-  [NEXTCLOUD_CLIENT_SECRET]="The client secret Nextcloud gave")
+  [PUBLIC_URL]="Instance address (e.g. https://lmconman.example.lan)"
+  [DB_HOST]="Database address"
+  [DB_PORT]="Database port"
+  [DB_NAME]="Database name"
+  [DB_ADMINUSER]="Database owner"
+  [DB_ADMINPW]="Database owner password"
+  [DB_USER]="Database user"
+  [DB_PASSWORD]="Database user password"
+  [STATE_SECRET]="Cookies secret key"
+  [CONNECTION_KEY]="Model server key encryption secret"
+  [DATA_PATH]="Data folder, for files and database backups"
+  [PACKAGES]="Python package source (pypi, an index address, or a folder)"
+  [NEXTCLOUD_LOGIN]="Enable sign-in with Nextcloud?"
+  [NEXTCLOUD_URL]="Your Nextcloud server's address, as you open it in a browser (e.g. https://cloud.example.lan)"
+  [NEXTCLOUD_CLIENT_ID]="Nextcloud client ID"
+  [NEXTCLOUD_CLIENT_SECRET]="Nextcloud client secret")
 
 on_exit() {
   local status=$?
-  (( status == 0 )) || [[ -z $step ]] ||
+  [[ -z $part ]] || rm -f -- "$part"
+  (( status != 0 )) || return 0
+  [[ -z $asking || ! -e $answers ]] ||
+    printf '\ninstall.sh: nothing was installed. Your answers so far are in %s.\nRun the same command to go on from there, or delete that file to start over.\n' "$answers" >&2
+  [[ -z $step ]] ||
     printf 'install.sh: stopped while: %s\nWhat was done so far stays. Once this is put right, run the same command again.\n' "$step" >&2
 }
+part=
+asking=
 trap on_exit EXIT
 
 is_secret() { [[ $1 =~ ^(DB_ADMINPW|DB_PASSWORD|STATE_SECRET|CONNECTION_KEY|NEXTCLOUD_CLIENT_SECRET)$ ]]; }
+
+# yes_or_no VALUE: prints yes or no for the ways of typing them, and anything else
+# as it is.
+yes_or_no() {
+  case ${1,,} in
+    y|yes) echo yes ;;
+    n|no) echo no ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
 
 is_local() { [[ ${answer[DB_HOST]} =~ ^(127\.0\.0\.1|localhost|::1)$ ]]; }
 
@@ -85,14 +101,16 @@ read_answers() {
     if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then
       value=${BASH_REMATCH[1]}
     fi
+    [[ $key != NEXTCLOUD_LOGIN ]] || value=$(yes_or_no "$value")
     answer[$key]=$value
   done < "$answers"
 }
 
 # save_answers: writes every answer into install.config, in the place of the line
-# there or after the last, readable by the person who ran sudo alone.
+# there or after the last, readable by the person who ran sudo alone. One that is
+# not given yet is left empty there, to be asked for.
 save_answers() {
-  local source=$answers part line key
+  local source=$answers line key
   local -A written=()
   [[ -e $source ]] || source=$root/install.config.template
   part=$(mktemp "$answers.XXXXXX")
@@ -101,6 +119,8 @@ save_answers() {
     if [[ $line == *=* && -n ${answer[$key]+known} ]]; then
       line="$key=\"${answer[$key]}\""
       written[$key]=1
+    elif [[ $line =~ ^[A-Z_]+= && -n ${question[$key]+known} ]]; then
+      line="$key="
     fi
     printf '%s\n' "$line"
   done < "$source" > "$part"
@@ -109,6 +129,7 @@ save_answers() {
   done
   chown -- "${SUDO_UID:-0}:${SUDO_GID:-0}" "$part"
   mv -f -- "$part" "$answers"
+  part=
 }
 
 # problem_with NAME: prints what is wrong with the answer to NAME, or nothing.
@@ -122,9 +143,15 @@ problem_with() {
     PUBLIC_URL)
       [[ $value =~ ^https?://([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(:[0-9]+)?$ ]] ||
         echo "it has to be http:// or https:// and a name, with nothing after it" ;;
+    NEXTCLOUD_LOGIN)
+      [[ $value == yes || $value == no ]] || echo "it has to be yes or no" ;;
     NEXTCLOUD_URL)
-      [[ $value == none || $value =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] ||
-        echo "it has to be an http:// or https:// address, or none" ;;
+      if [[ -n ${answer[PUBLIC_URL]:-} && $value/ == "${answer[PUBLIC_URL]}"/* ]]; then
+        echo "that is LMconman's own address, and this one is your Nextcloud's"
+        return
+      fi
+      [[ $value =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] ||
+        echo "it has to be an http:// or https:// address" ;;
     NEXTCLOUD_CLIENT_*)
       [[ ! $value =~ [[:space:]] ]] || echo "it has a space in it; copy it from Nextcloud again" ;;
     DB_HOST)
@@ -134,7 +161,7 @@ problem_with() {
     DB_NAME|DB_ADMINUSER|DB_USER)
       [[ $value =~ ^[a-z_][a-z0-9_]{0,62}$ && ! $value =~ ^(postgres$|template|pg_) ]] ||
         echo "it has to be lowercase letters, digits and _, and not one of PostgreSQL's own names" ;;
-    STORAGE_PATH|BACKUP_PATH)
+    DATA_PATH)
       if [[ ! $value =~ ^(/[A-Za-z0-9._-]+){2,}$ || $value =~ /\.\.?(/|$) ]]; then
         echo "it has to be a full path of at least two folders, of letters, digits, dots, - and _"
       elif [[ $value =~ ^/(home|root|run|tmp|var/tmp|var/run|dev|proc|sys)(/|$) ]]; then
@@ -155,25 +182,27 @@ check_answers() {
   done
   [[ -z ${answer[DB_USER]:-} || ${answer[DB_USER]} != "${answer[DB_ADMINUSER]:-}" ]] ||
     fail "DB_USER and DB_ADMINUSER have to be two roles"
-  [[ -z ${answer[STORAGE_PATH]:-} || -z ${answer[BACKUP_PATH]:-} ||
-    ( ${answer[STORAGE_PATH]}/ != "${answer[BACKUP_PATH]}"/* && ${answer[BACKUP_PATH]}/ != "${answer[STORAGE_PATH]}"/* ) ]] ||
-    fail "STORAGE_PATH and BACKUP_PATH have to be apart, neither inside the other"
+  [[ ${answer[NEXTCLOUD_LOGIN]:-} != no ||
+    -z ${answer[NEXTCLOUD_URL]:-}${answer[NEXTCLOUD_CLIENT_ID]:-}${answer[NEXTCLOUD_CLIENT_SECRET]:-} ]] ||
+    fail "NEXTCLOUD_LOGIN is no, and NEXTCLOUD_URL or its client is given. Set NEXTCLOUD_LOGIN to yes, or leave the others empty"
 }
 
 # needed NAME: whether NAME has to be answered, given the answers before it.
 needed() {
-  [[ $1 != NEXTCLOUD_CLIENT_* || ${answer[NEXTCLOUD_URL]} != none ]]
+  [[ ! $1 =~ ^NEXTCLOUD_(URL|CLIENT_ID|CLIENT_SECRET)$ || ${answer[NEXTCLOUD_LOGIN]} == yes ]]
 }
 
 # ask NAME: asks for NAME until the answer can be used.
 ask() {
   local name=$1 prompt=${question[$1]} value problem
   if [[ ${default[$name]:-} == generate ]]; then
-    prompt+=" (not shown; Enter has one made)"
+    prompt+=" (not shown; Enter to generate a random password)"
   elif is_secret "$name"; then
     prompt+=" (not shown)"
-  elif [[ -n ${default[$name]:-} ]]; then
-    prompt+=" [${default[$name]}]"
+  elif [[ $name == NEXTCLOUD_LOGIN ]]; then
+    prompt+=" [y/N]"
+  else
+    prompt+=" [${default[$name]:-no default}]"
   fi
   while true; do
     if is_secret "$name"; then
@@ -182,6 +211,7 @@ ask() {
     else
       read -rp "$prompt: " value || fail "no answer"
     fi
+    [[ $name != NEXTCLOUD_LOGIN ]] || value=$(yes_or_no "$value")
     answer[$name]=${value:-${default[$name]:-}}
     if [[ -z ${answer[$name]} ]]; then
       echo "  This one is needed."
@@ -193,33 +223,41 @@ ask() {
   done
 }
 
-# nextcloud_steps: says how to register LMconman in Nextcloud, where the client id
+# nextcloud_steps: says how to register LMconman in Nextcloud, where the client ID
 # and secret asked for next come from.
 nextcloud_steps() {
   cat <<EOF
 
-To let people sign in with Nextcloud, register LMconman there first, as an
-administrator of Nextcloud:
-  1. Open ${answer[NEXTCLOUD_URL]} and go to Administration settings,
-     Security, OAuth 2.0 clients.
-  2. Add a client. Name it LMconman, and give it this redirection URI, exactly:
-       ${answer[PUBLIC_URL]}/auth/nextcloud/callback
-  3. Nextcloud shows the client's id and its secret. Paste them here.
+Register LMconman in Nextcloud now:
+  1. Open ${answer[NEXTCLOUD_URL]} and sign in as an administrator.
+  2. Go to Administration settings > Security > OAuth 2.0 clients.
+  3. Add a client with these two values:
+       Name:             LMconman
+       Redirection URI:  ${answer[PUBLIC_URL]}/auth/nextcloud/callback
+  4. Nextcloud shows a client ID and a secret. Copy both into the questions below.
 
 EOF
 }
 
-# fill_answers: gives every answer still empty the one typed, or, with no
-# terminal, its default.
+# fill_answers: gives every answer still empty the one typed, saving each as it is
+# given, or, with no terminal, its default.
 fill_answers() {
-  local name
+  local name steps_shown=
   local -a missing=()
+  if [[ -t 0 && $mode != check ]]; then
+    asking=1
+    [[ ! -e $answers ]] || printf 'Using the answers in %s.\nTo change one, edit that file. To start over, delete it.\n\n' "$answers"
+  fi
   for name in "${names[@]}"; do
     [[ -z ${answer[$name]:-} ]] || continue
     needed "$name" || continue
     if [[ -t 0 && $mode != check ]]; then
-      [[ $name != NEXTCLOUD_CLIENT_ID ]] || nextcloud_steps
+      if [[ -z $steps_shown && $name =~ ^NEXTCLOUD_(CLIENT_ID|CLIENT_SECRET)$ ]]; then
+        nextcloud_steps
+        steps_shown=1
+      fi
       ask "$name"
+      save_answers
     elif [[ -n ${default[$name]:-} ]]; then
       answer[$name]=${default[$name]}
     else
@@ -298,14 +336,15 @@ check_target() {
 check_folders() {
   local path
   [[ ! -e $marker ]] || return 0
-  for path in "${answer[STORAGE_PATH]}" "${answer[BACKUP_PATH]}"; do
+  for path in "$storage" "$backups"; do
     [[ ! -e $path ]] || [[ -d $path && -z $(ls -A -- "$path") ]] ||
       fail "$path is there already and is not an empty folder, so nothing was installed"
   done
 }
 
 describe() {
-  local packages=${answer[PACKAGES]}
+  local packages=${answer[PACKAGES]} nextcloud=no
+  [[ ${answer[NEXTCLOUD_LOGIN]} != yes ]] || nextcloud="sign-in with ${answer[NEXTCLOUD_URL]:-(not given yet)}"
   [[ $packages != pypi ]] || packages="PyPI, pypi.org"
   cat <<EOF
 
@@ -314,11 +353,12 @@ LMconman will be installed like this:
   program          $target, as a service on 127.0.0.1:$port
   system users     $run_user, which runs it, and $own_user, which owns its files
   database         ${answer[DB_NAME]} on ${answer[DB_HOST]}:${answer[DB_PORT]}$(is_local && echo ", created if it is not there")
-  database roles   ${answer[DB_ADMINUSER]}, its owner, and ${answer[DB_USER]}, which LMconman uses
-  people's files   ${answer[STORAGE_PATH]}
-  database dumps   ${answer[BACKUP_PATH]}
+  database owner   ${answer[DB_ADMINUSER]}
+  database user    ${answer[DB_USER]}
+  files            $storage
+  database backups $backups
   Python packages  from $packages
-  Nextcloud        ${answer[NEXTCLOUD_URL]}
+  Nextcloud        $nextcloud
 
 EOF
   [[ ${answer[PUBLIC_URL]:-} != http://* ]] ||
@@ -347,6 +387,7 @@ write_configuration() {
   for name in "${names[@]}"; do
     given+=("INSTALL_$name=${answer[$name]:-}")
   done
+  given+=("INSTALL_STORAGE_PATH=$storage" "INSTALL_BACKUP_PATH=$backups")
   (export "${given[@]}"; "$target/.venv/bin/python" -I "$target/install/configure.py" "$target/config" "$own_user" "$run_user")
   keep_packages "${answer[PACKAGES]}"
 }
@@ -394,18 +435,15 @@ build_schema() {
 }
 
 make_folders() {
-  local path
-  for path in "${answer[STORAGE_PATH]}" "${answer[BACKUP_PATH]}"; do
-    mkdir -p -- "$(dirname -- "$path")"
-  done
-  install -d -m 700 -o "$run_user" -g "$run_user" -- "${answer[STORAGE_PATH]}"
-  install -d -m 700 -o "$own_user" -g "$own_user" -- "${answer[BACKUP_PATH]}"
+  mkdir -p -- "${answer[DATA_PATH]}"
+  install -d -m 700 -o "$run_user" -g "$run_user" -- "$storage"
+  install -d -m 700 -o "$own_user" -g "$own_user" -- "$backups"
 }
 
 start_service() {
   local unit
   for unit in lmcm.service lmcm-refresh.service lmcm-refresh.timer; do
-    sed "s|^ReadWritePaths=.*|ReadWritePaths=${answer[STORAGE_PATH]}|" "$target/install/systemd/$unit" > "$units/$unit"
+    sed "s|^ReadWritePaths=.*|ReadWritePaths=$storage|" "$target/install/systemd/$unit" > "$units/$unit"
     chmod 644 -- "$units/$unit"
   done
   systemctl daemon-reload
@@ -433,7 +471,10 @@ check_machine
 read_answers
 check_answers
 fill_answers
+asking=
 check_answers
+storage=${answer[DATA_PATH]}/storage
+backups=${answer[DATA_PATH]}/backups
 [[ $mode == check ]] || save_answers
 check_folders
 check_server
@@ -445,7 +486,7 @@ fi
 if [[ -z $yes ]]; then
   [[ -t 0 ]] || fail "there is no terminal to ask at; give --yes to go on"
   read -rp "Install LMconman? [y/N] " reply
-  [[ $reply == [yY] || $reply == [yY][eE][sS] ]] || fail "nothing was installed, and your answers are in $answers"
+  [[ $reply == [yY] || $reply == [yY][eE][sS] ]] || fail "nothing was installed. Your answers are in $answers: change them there, or delete it to be asked again"
 fi
 make_secrets
 save_answers
@@ -467,7 +508,7 @@ build_schema
 begin "Starting LMconman"
 start_service
 begin "Checking that it works"
-confirm_working "${answer[STORAGE_PATH]}"
+confirm_working "$storage"
 step=
 rm -f -- "$marker" "$answers"
 
@@ -480,7 +521,8 @@ install.config has been removed. Keep a copy of that folder somewhere safe: with
 connections.encryption_key, the keys of your model servers have to be entered again.
 
 What is left for you:
-  1. Have your reverse proxy serve ${answer[PUBLIC_URL]} from http://127.0.0.1:$port.
+  1. Have your reverse proxy serve ${answer[PUBLIC_URL]} from http://127.0.0.1:$port,
+     if it does not yet.
   2. Open ${answer[PUBLIC_URL]} and make the first account at once: it is the
      administrator's, whoever makes it.
 

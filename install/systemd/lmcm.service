@@ -30,7 +30,7 @@ TimeoutStopSec=30
 # Files: everything read-only but the storage folder; home folders hidden; new
 # files its own user's alone.
 ProtectSystem=strict
-ReadWritePaths=/var/lib/lmconman/storage
+ReadWritePaths=/var/lib/lmcm/storage
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

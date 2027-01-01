@@ -25,7 +25,17 @@ There are two ways to install it:
 - **A machine on your network** to run LMconman, which can reach your model servers. The people using LMconman reach LMconman; only LMconman needs to reach the model servers.
 - **Python 3.11 or newer**, with its `venv` module.
 - **PostgreSQL 16 or newer**, with its `psql` and `pg_dump` clients.
-- **A reverse proxy serving HTTPS**, recommended. Browsers allow the microphone only on pages served over HTTPS or from `localhost`, so without it, speaking to a model is not available; uploading a recording still works.
+- **A reverse proxy serving HTTPS**, recommended. Browsers allow the microphone only on pages served over HTTPS or from `localhost`, so without it, speaking to a model is not available; uploading a recording still works. The installer does not set it up: do it yourself first, and have it serve LMconman's address from `http://127.0.0.1:8642`.
+
+#### Install the required packages
+
+On Debian:
+
+```
+sudo apt install postgresql python3-venv gpgv curl
+```
+
+`gpgv` checks the signature of every update.
 
 #### Apache Server Example
 
@@ -125,19 +135,23 @@ The certificate is valid for a year. Before it ends, repeat the last two steps a
 
 ### Installer (Recommended)
 
-#### 1. Install the required packages
+First complete the [Prerequisites](#prerequisites): the required packages and your reverse proxy.
 
-On Debian:
+#### 1. Download LMconman
+
+Download the latest release, unpack it, and open its folder:
 
 ```
-sudo apt install postgresql python3-venv gpgv
+curl -fLO https://github.com/ozankiratli/LMconman/releases/latest/download/lmconman.tar
+tar -xf lmconman.tar
+cd lmconman-*/
 ```
 
-`gpgv` checks the signature of every update.
+The [releases page](https://github.com/ozankiratli/LMconman/releases) shows what is new, and has the earlier versions.
 
 #### 2. Run the installer
 
-Unpack LMconman in any folder, open that folder, and run:
+Run this in LMconman's folder:
 
 ```
 sudo install/install.sh
@@ -151,21 +165,26 @@ Only the first question needs an answer. For the others, press Enter to accept t
 
 | Question | What to enter | Default |
 |---|---|---|
-| Address | The address people open in the browser, such as `https://lmconman.example.lan` | none |
-| Database machine and port | Where PostgreSQL runs | `127.0.0.1`, `5432` |
+| Instance address | The address people open in the browser, such as `https://lmconman.example.lan` | none |
+| Database address and port | Where PostgreSQL runs | `127.0.0.1`, `5432` |
 | Database name | The name of the database to create | `lmcm_db` |
 | Database owner and password | The role that creates and updates the database | `lmcm_db_admin`, generated password |
-| LMconman's database role and password | The role LMconman runs with | `lmcm_db_app`, generated password |
-| Sign-in secret | Signs the sign-in cookies | generated |
-| Encryption secret | Encrypts the keys of your model servers | generated |
-| Folder for files | Where people's files are kept | `/var/lib/lmconman/storage` |
-| Folder for database dumps | Where database backups are kept | `/var/backups/lmcm` |
-| Python packages | `pypi`, an index address, or a folder | `pypi` |
-| Nextcloud address | Your Nextcloud's address, to sign in with it | `none` |
+| Database user and password | The role LMconman runs with | `lmcm_db_app`, generated password |
+| Cookies secret key | Signs the sign-in cookies | generated |
+| Model server key encryption secret | Encrypts the keys of your model servers | generated |
+| Data folder | Where LMconman keeps its data: people's files in `storage/`, and database backups in `backups/` | `/var/lib/lmcm` |
+| Python package source | `pypi`, an index address, or a folder | `pypi` |
+| Enable sign-in with Nextcloud? | `y` to let people sign in with their Nextcloud accounts | no |
 
 Passwords and secrets are not shown while you type them.
 
-If you enter a Nextcloud address, the installer displays how to register LMconman in Nextcloud. Follow those steps, then enter the client id and the client secret that Nextcloud gives you.
+Each answer is saved in `install.config`, in the same folder. If you quit midway, run the same command to go on from the question you stopped at. To change an answer, edit the file. To start over, delete it.
+
+If you answer `y` to Nextcloud:
+
+1. Enter your Nextcloud server's address, as you open it in a browser, such as `https://cloud.example.lan`.
+2. The installer displays how to register LMconman in Nextcloud, with the redirection URI to paste there. Follow those steps.
+3. Enter the client ID and the secret that Nextcloud gives you.
 
 #### 4. Confirm
 
@@ -173,9 +192,8 @@ The installer shows a summary and asks `Install LMconman?`. Type `y` to install.
 
 #### 5. Open LMconman
 
-1. Set your reverse proxy to serve the address from `http://127.0.0.1:8642`. See [Apache Server Example](#apache-server-example).
-2. Open the address in a browser and create the first account right away. **The first account is the administrator.**
-3. Copy `/opt/lmcm/config` to a safe place. It holds your settings, passwords and secrets.
+1. Open the address in a browser and create the first account right away. **The first account is the administrator.**
+2. Copy `/opt/lmcm/config` to a safe place. It holds your settings, passwords and secrets.
 
 #### Installer options
 
@@ -191,7 +209,7 @@ The installer shows a summary and asks `Install LMconman?`. Type `y` to install.
 install -m 600 install.config.template install.config
 ```
 
-The installer also saves your answers in this file, and deletes it after a successful install.
+The installer deletes this file after a successful install.
 
 #### If the installer stops
 
@@ -199,7 +217,7 @@ It displays the reason. Fix the problem and run the same command again. It conti
 
 The installer never overwrites anything it did not create. It stops if it finds:
 
-- a folder for files or dumps that is not empty;
+- a `storage/` or `backups/` in the data folder that is not empty;
 - a database that already has tables;
 - a user named `lmcm` or `lmcm-update` that can log in.
 
@@ -212,8 +230,8 @@ The installer never overwrites anything it did not create. It stops if it finds:
 | LMconman | `/opt/lmcm` |
 | Settings, passwords and secrets | `/opt/lmcm/config/config.yml` |
 | Database owner's name and password | `/opt/lmcm/config/.env` |
-| People's files | `/var/lib/lmconman/storage` |
-| Database dumps | `/var/backups/lmcm` |
+| People's files | `/var/lib/lmcm/storage` |
+| Database backups | `/var/lib/lmcm/backups` |
 | Services | `lmcm.service`, `lmcm-refresh.service` and `lmcm-refresh.timer` in `/etc/systemd/system` |
 
 LMconman runs as the system user `lmcm`. Its program files belong to the system user `lmcm-update`.
@@ -244,7 +262,7 @@ sudo journalctl -u lmcm           # shows LMconman's log
 
 ### Manual Install
 
-Run all commands from LMconman's folder, in this order.
+First complete the [Prerequisites](#prerequisites). Then [download LMconman](#1-download-lmconman) and unpack it where it will stay. Run all commands from LMconman's folder, in this order.
 
 #### 1. Install the Python packages
 
@@ -278,7 +296,7 @@ Both files hold secrets. Do not share them or commit them to git.
 **Create the folder for files,** the one set in `storage.root_path`. It must belong to the user that runs LMconman. To create it for yourself:
 
 ```
-sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /var/lib/lmconman/storage
+sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /var/lib/lmcm/storage
 ```
 
 #### 3. Making a secret
@@ -435,7 +453,7 @@ If the new version changes the database, the database is dumped first. Your conf
 Run these from LMconman's folder:
 
 1. Stop LMconman.
-2. Replace LMconman's files with the new version's. Keep the folders `config/` and `.venv/`.
+2. [Download](#1-download-lmconman) the new version, and replace LMconman's files with its files. Keep the folders `config/` and `.venv/`.
 3. Update the Python packages:
 
    ```
@@ -458,8 +476,8 @@ To list the pending database changes without applying them, run `./lmcmctl db mi
 
 A full backup has three parts:
 
-- the database: `sudo /opt/lmcm/lmcmctl db backup` dumps it into the folder for database dumps, and displays the file's name;
-- people's files: copy `/var/lib/lmconman/storage`;
+- the database: `sudo /opt/lmcm/lmcmctl db backup` dumps it into `/var/lib/lmcm/backups`, and displays the file's name;
+- people's files: copy `/var/lib/lmcm/storage`;
 - the configuration: copy `/opt/lmcm/config`. Keep it safe, since it holds your secrets.
 
 **To restore the database from a dump:**
@@ -476,7 +494,7 @@ Replace `DUMP` with the path of the dump. **Everything written since that dump i
 
 These commands use the installer's default names and folders. If you chose others, or installed manually, replace them with your own.
 
-**This deletes everyone's chats and files.** To keep them, copy `/var/lib/lmconman/storage` and `/opt/lmcm/config`, and dump the database:
+**This deletes everyone's chats and files.** To keep them, copy `/var/lib/lmcm/storage` and `/opt/lmcm/config`, and dump the database:
 
 ```
 sudo -u postgres pg_dump -Fc lmcm_db > lmcm_db.dump
@@ -498,10 +516,10 @@ sudo -u postgres dropuser lmcm_db_app
 sudo -u postgres dropuser lmcm_db_admin
 ```
 
-**3. Remove its files, and the dumps:**
+**3. Remove its files, and the database backups:**
 
 ```
-sudo rm -r /opt/lmcm /var/lib/lmconman /var/backups/lmcm
+sudo rm -r /opt/lmcm /var/lib/lmcm
 ```
 
 **4. Remove its two system users:**
@@ -720,7 +738,7 @@ The role that owns the database is set in `config/.env`, as `LMCONMAN_DB_ADMINUS
 
 | Setting | What it does | Default |
 |---|---|---|
-| `root_path` | folder for people's files. It must exist, and belong to the user that runs LMconman | `/var/lib/lmconman/storage` |
+| `root_path` | folder for people's files. It must exist, and belong to the user that runs LMconman | `/var/lib/lmcm/storage` |
 | `max_upload_mb` | largest file people can upload, in megabytes | `25` |
 
 **auth**
