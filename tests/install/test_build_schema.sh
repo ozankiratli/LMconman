@@ -143,7 +143,9 @@ check "  said what it would destroy" says "Tables there now: $tables."
 check "  the marker table is gone" no_marker
 newest=$(find "$backups" -maxdepth 1 -name '*.dump' -newer "$work" -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
 check "  one dump made" is "$(dumps)" "$((before + 1))"
-dump_has_marker() { pg_restore -l -- "$newest" | grep -q 'TABLE public test_marker'; }
+# Read whole before it is searched: with pipefail, a grep -q that stops reading early
+# makes pg_restore fail on the closed pipe, and the check with it, now and then.
+dump_has_marker() { grep -q 'TABLE public test_marker' <<< "$(pg_restore -l -- "$newest")"; }
 check "  the dump holds the schema as it was" dump_has_marker
 check "  the dump is readable by its owner only" is "$(stat -c %a -- "$newest")" 600
 check "  the backups folder too" is "$(stat -c %a -- "$backups")" 700

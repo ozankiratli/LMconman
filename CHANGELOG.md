@@ -3,6 +3,22 @@
 Each version's section here **is** its release notes: `dev/scripts/changelog-section.sh` extracts it, and the release workflows publish it as the body of the GitHub release. What is written above `### Commits` is also what `lmcmctl update` shows.
 
 `dev/scripts/bump-version.sh` opens the section and fills in the commits since the last tag under `### Commits`. Write the prose above that heading, not over it -- the commit list stays as the record of what actually landed.
+## [0.0.2] - 2027-01-01
+
+This release makes LMconman easier to install.
+
+The installer's questions are clearer. It asks whether you want sign-in with Nextcloud, and shows how to register LMconman there before it asks for the client ID and secret. Each answer is saved as you give it, so if you quit midway, you can go on from the same question.
+
+New installations keep everything in one data folder, /var/lib/lmcm, with people's files in storage and database backups in backups. If you installed 0.0.1, your folders stay where they are.
+
+The manual now says how to download LMconman, and what to set up before you run the installer.
+
+### Commits
+
+- (87c4372) Installation steps clarified, minor changes in the installer
+
+---
+
 ## [0.0.1] - 2027-01-01
 
 This is the first release of LMconman, the Language Model Connection Manager: a web interface for the language models you run on your own network. It connects to the model servers you already have, Ollama or any OpenAI-compatible server such as llama.cpp, and everyone in your household can chat with their models in a browser, each with their own account and chats.
@@ -58,4 +74,5 @@ This is an early version. If something does not work, please open an issue.
 
 ---
 
+[0.0.2]: https://github.com/ozankiratli/LMconman/releases/tag/v0.0.2
 [0.0.1]: https://github.com/ozankiratli/LMconman/releases/tag/v0.0.1
