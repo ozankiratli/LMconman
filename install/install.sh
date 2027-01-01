@@ -15,22 +15,17 @@
 # LMconman goes into /opt/lmcm. The system user lmcm-update owns it, and the
 # system user lmcm runs it. A run that stopped leaves /opt/lmcm/.installing, and
 # the next one goes on from there. An installation that is complete is left as it
-# is: this is not how LMconman is updated.
+# is: lmcmctl is what updates it.
 
 set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=install/service.sh
+. "$root/install/service.sh"
 answers=$root/install.config
-target=/opt/lmcm
 marker=$target/.installing
-units=/etc/systemd/system
-run_user=lmcm
-own_user=lmcm-update
-port=8642
-# What goes into the target, from the top of the copy.
-program=(lib db install docs config.yml.template .env.template LICENSE README.md SOURCES.md)
 
 # The answers' names, in the order they are asked for.
 names=(PUBLIC_URL DB_HOST DB_PORT DB_NAME DB_ADMINUSER DB_ADMINPW DB_USER DB_PASSWORD
@@ -59,31 +54,12 @@ declare -A question=(
   [NEXTCLOUD_CLIENT_ID]="The client id Nextcloud gave"
   [NEXTCLOUD_CLIENT_SECRET]="The client secret Nextcloud gave")
 
-step=
-fail() {
-  printf '\ninstall.sh: %s\n' "$1" >&2
-  exit 1
-}
-
-# begin TEXT: names the step that starts here.
-begin() {
-  step=$1
-  printf '%s...\n' "$step"
-}
-
 on_exit() {
   local status=$?
   (( status == 0 )) || [[ -z $step ]] ||
     printf 'install.sh: stopped while: %s\nWhat was done so far stays. Once this is put right, run the same command again.\n' "$step" >&2
 }
 trap on_exit EXIT
-
-# as USER COMMAND...: runs COMMAND as USER, with a clean environment, from /.
-as() {
-  local user=$1
-  shift
-  (cd / && env -i PATH="$PATH" LC_ALL="$LC_ALL" HOME=/nonexistent runuser -u "$user" -- "$@")
-}
 
 is_secret() { [[ $1 =~ ^(DB_ADMINPW|DB_PASSWORD|STATE_SECRET|CONNECTION_KEY|NEXTCLOUD_CLIENT_SECRET)$ ]]; }
 
@@ -149,6 +125,8 @@ problem_with() {
     NEXTCLOUD_URL)
       [[ $value == none || $value =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] ||
         echo "it has to be an http:// or https:// address, or none" ;;
+    NEXTCLOUD_CLIENT_*)
+      [[ ! $value =~ [[:space:]] ]] || echo "it has a space in it; copy it from Nextcloud again" ;;
     DB_HOST)
       [[ $value =~ ^[A-Za-z0-9.:-]+$ ]] || echo "it has to be a name or an address" ;;
     DB_PORT)
@@ -163,8 +141,7 @@ problem_with() {
         echo "LMconman's service cannot use a folder there"
       fi ;;
     PACKAGES)
-      [[ $value == pypi || $value =~ ^https?://[^[:space:]]+$ || ( $value == /* && -d $value ) ]] ||
-        echo "it has to be pypi, an http:// or https:// address, or a folder that is there" ;;
+      packages_problem "$value" ;;
   esac
 }
 
@@ -216,6 +193,22 @@ ask() {
   done
 }
 
+# nextcloud_steps: says how to register LMconman in Nextcloud, where the client id
+# and secret asked for next come from.
+nextcloud_steps() {
+  cat <<EOF
+
+To let people sign in with Nextcloud, register LMconman there first, as an
+administrator of Nextcloud:
+  1. Open ${answer[NEXTCLOUD_URL]} and go to Administration settings,
+     Security, OAuth 2.0 clients.
+  2. Add a client. Name it LMconman, and give it this redirection URI, exactly:
+       ${answer[PUBLIC_URL]}/auth/nextcloud/callback
+  3. Nextcloud shows the client's id and its secret. Paste them here.
+
+EOF
+}
+
 # fill_answers: gives every answer still empty the one typed, or, with no
 # terminal, its default.
 fill_answers() {
@@ -225,6 +218,7 @@ fill_answers() {
     [[ -z ${answer[$name]:-} ]] || continue
     needed "$name" || continue
     if [[ -t 0 && $mode != check ]]; then
+      [[ $name != NEXTCLOUD_CLIENT_ID ]] || nextcloud_steps
       ask "$name"
     elif [[ -n ${default[$name]:-} ]]; then
       answer[$name]=${default[$name]}
@@ -250,35 +244,11 @@ superuser() {
   as postgres psql -X -w -At -p "${answer[DB_PORT]}" "$@"
 }
 
-# stop_for MISSING...: stops with a list of what LMconman needs, when there is any.
-stop_for() {
-  (( $# > 0 )) || return 0
-  printf '\nLMconman needs what this machine does not have:\n' >&2
-  printf '  - %s\n' "$@" >&2
-  fail "nothing was installed"
-}
-
 # check_machine: stops with a list of everything LMconman needs and this machine
 # lacks, but for the database's server.
 check_machine() {
   local -a missing=()
-  local command version
-  [[ -d /run/systemd/system ]] || missing+=("systemd, running this machine")
-  for command in runuser useradd flock tar; do
-    command -v "$command" > /dev/null || missing+=("the command $command")
-  done
-  if ! command -v python3 > /dev/null; then
-    missing+=("Python 3.11 or newer, with its venv module (on Debian, python3 and python3-venv)")
-  elif ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
-    missing+=("Python 3.11 or newer; this machine has $(python3 -I -c 'import platform; print(platform.python_version())')")
-  elif ! python3 -I -c 'import ensurepip, venv' 2> /dev/null; then
-    missing+=("Python's venv module (on Debian, python3-venv)")
-  fi
-  for command in psql pg_dump; do
-    version=$( (LC_ALL=C "$command" --version 2> /dev/null || true) | grep -oE '[0-9]+' | head -1 || true)
-    [[ ${version:-0} -ge 16 ]] ||
-      missing+=("$command of PostgreSQL 16 or newer${version:+; this machine has $version} (on Debian, postgresql)")
-  done
+  mapfile -t missing < <(missing_programs)
   if command -v python3 > /dev/null && ! systemctl is-active --quiet lmcm.service 2> /dev/null &&
     ! python3 -I -c "import socket; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', $port))" 2> /dev/null; then
     missing+=("port $port on 127.0.0.1, which another program is using")
@@ -365,32 +335,9 @@ make_users() {
 }
 
 copy_program() {
-  local entry
-  for entry in "${program[@]}"; do
-    [[ -e $root/$entry ]] || fail "$root is not a whole copy of LMconman: $entry is missing"
-  done
   install -d -m 755 -- "$target"
   touch -- "$marker"
-  for entry in "${program[@]}"; do
-    rm -rf -- "${target:?}/$entry"
-  done
-  tar -C "$root" --exclude=__pycache__ -cf - -- "${program[@]}" | tar -C "$target" --no-same-owner --no-same-permissions -xf -
-  chmod -R u=rwX,go=rX -- "${program[@]/#/$target/}"
-  chown "$own_user:$own_user" -- "$target"
-  chown -R "$own_user:$own_user" -- "${program[@]/#/$target/}"
-}
-
-make_environment() {
-  local -a from=(--index-url https://pypi.org/simple)
-  case ${answer[PACKAGES]} in
-    pypi) ;;
-    /*) from=(--no-index --find-links "${answer[PACKAGES]}") ;;
-    *) from=(--index-url "${answer[PACKAGES]}") ;;
-  esac
-  as "$own_user" python3 -m venv "$target/.venv"
-  as "$own_user" "$target/.venv/bin/python" -m pip --isolated --disable-pip-version-check --quiet install \
-    --no-cache-dir --only-binary=:all: --require-hashes "${from[@]}" -r "$target/install/requirements-hashes.txt"
-  as "$own_user" "$target/.venv/bin/python" -m compileall -q "$target/lib"
+  lay_out "$root" "$target"
 }
 
 write_configuration() {
@@ -401,6 +348,7 @@ write_configuration() {
     given+=("INSTALL_$name=${answer[$name]:-}")
   done
   (export "${given[@]}"; "$target/.venv/bin/python" -I "$target/install/configure.py" "$target/config" "$own_user" "$run_user")
+  keep_packages "${answer[PACKAGES]}"
 }
 
 # sign_in ROLE PASSWORD QUERY: QUERY's answer, asked as ROLE the way LMconman
@@ -465,32 +413,6 @@ start_service() {
   systemctl restart lmcm.service lmcm-refresh.timer
 }
 
-# answers_at PATH: whether LMconman answers PATH with status 200.
-answers_at() {
-  python3 -I -c "import urllib.request as u
-u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:$port$1', timeout=5)" 2> /dev/null
-}
-
-confirm_working() {
-  local tries=0 trouble=
-  until answers_at /api/health; do
-    tries=$((tries + 1))
-    if (( tries >= 30 )); then
-      journalctl -u lmcm.service -n 15 -o cat --no-pager >&2 || true
-      fail "LMconman does not answer on 127.0.0.1:$port. The lines above are the last it wrote"
-    fi
-    sleep 1
-  done
-  answers_at / || trouble="its page does not load"
-  systemctl is-active --quiet lmcm.service || trouble="its service is not running"
-  systemctl start lmcm-refresh.service || trouble="its refresh fails; see journalctl -u lmcm-refresh.service"
-  systemctl is-active --quiet lmcm-refresh.timer || trouble="its refresh's timer is not running"
-  as "$run_user" test -r "$target/config/config.yml" || trouble="it may not read its configuration"
-  ! as "$run_user" test -r "$target/config/.env" || trouble="it can read the database owner's password"
-  as "$run_user" test -w "${answer[STORAGE_PATH]}" || trouble="it may not write to ${answer[STORAGE_PATH]}"
-  [[ -z $trouble ]] || fail "LMconman answers, but $trouble"
-}
-
 mode=
 yes=
 while (( $# )); do
@@ -504,10 +426,7 @@ while (( $# )); do
 done
 
 (( EUID == 0 )) || fail "run it with sudo: it makes system users and a service"
-if command -v flock > /dev/null; then
-  exec 9> /run/lmcm-install.lock
-  flock -n 9 || fail "another run of the installer is still going"
-fi
+only_run
 
 check_target
 check_machine
@@ -536,7 +455,7 @@ make_users
 begin "Copying LMconman into $target"
 copy_program
 begin "Installing its Python packages, each checked against its hash"
-make_environment
+make_environment "$target" "${answer[PACKAGES]}"
 begin "Writing its configuration"
 write_configuration
 begin "Creating the database"
@@ -548,7 +467,7 @@ build_schema
 begin "Starting LMconman"
 start_service
 begin "Checking that it works"
-confirm_working
+confirm_working "${answer[STORAGE_PATH]}"
 step=
 rm -f -- "$marker" "$answers"
 
@@ -565,5 +484,5 @@ What is left for you:
   2. Open ${answer[PUBLIC_URL]} and make the first account at once: it is the
      administrator's, whoever makes it.
 
-To see how it is doing:  systemctl status lmcm      journalctl -u lmcm
+To see how it is doing, and everything else:  sudo $target/lmcmctl status, and lmcmctl help
 EOF

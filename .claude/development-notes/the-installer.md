@@ -227,3 +227,11 @@ Z, of what was left of the deployment stage: *"Manual, X-Accel-Buffering, and Ap
 **Slip:** the agent changed two lines of `test_install.sh` with `sed`, where Z's rule is the Edit tool. It told Z of it.
 
 **Not checked:** a browser through Apache, Nextcloud sign-in through it, a certificate from a real authority, and Apache on another machine than LMconman's.
+
+## Added 2026-12-31, against `7099da4`: Nextcloud in the installer
+
+Z: *"I will set up Nextcloud from the start. Maybe we can implement steps to do this in the install script. It would be very nice."* And of the proxy: *"I think the installer should not make the Apache server. If someone uses Nginx it's fine. We will describe how to do it in Apache, and enabling the server will be a manual step."* The installer makes no server, and stays so.
+
+Once it has a Nextcloud's address, the installer says where in Nextcloud to register LMconman and gives the exact address to enter there, then asks for the client id and the secret. The secret is not shown as it is pasted, and an id or a secret with a space in it is refused.
+
+Checked in the containers, all 83 checks passing: the steps with the right address, an id with a space refused, the secret never shown, and, once installed, that *Sign in with Nextcloud* leads to that Nextcloud with that id and that address back. Not checked: a real Nextcloud, whose menus' names are from its manual, as read for the sign-in.

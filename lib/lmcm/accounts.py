@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from lmcm import passwords, sessions, storage
+from lmcm import passwords, sessions, storage, version
 from lmcm.db import Refused, call, connect
 
 log = logging.getLogger(__name__)
@@ -309,6 +309,13 @@ async def admin_delete_account(account_id: str, request: Request,
     """Deletes a member's account, its chats and its folder."""
     deleted = (await call(conn, "admin_delete_account", token_hash, account_id))[0]["admin_delete_account"]
     return {"deleted": deleted, "folder_removed": remove_folder(request, deleted)}
+
+
+@router.get("/admin/version")
+async def admin_version(token_hash: bytes = Depends(sessions.current), conn=Depends(db)) -> dict:
+    """LMconman's version, for an admin; admin_settings refuses anyone else."""
+    await call(conn, "admin_settings", token_hash)
+    return {"version": version.version()}
 
 
 @router.get("/admin/settings")

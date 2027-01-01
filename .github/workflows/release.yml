@@ -1,0 +1,97 @@
+name: Publish a release
+
+# Push a release's tag to publish it, as dev/RELEASING.md describes: v0.0.2. LMconman
+# only offers a version when the published one is later than the installed one, so this
+# is what makes it reach every installation.
+#
+# No tests run here. They run on the developer's machine, before the archive is signed
+# there, and the signature is committed with the version. This builds the archive again
+# from the tag and publishes it only if it is the one that was signed.
+#
+# Builds for testers go through prerelease.yml instead: tag them p0.0.2-beta1 and they
+# are attached to a GitHub release without being published to the update repository.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # check-migrations.sh compares with the previous tag. A shallow clone has no
+          # tags, so the gate would pass by having nothing to compare against.
+          fetch-depth: 0
+
+      # On a tag the tag decides. On workflow_dispatch there is none, and the run builds
+      # and checks everything without publishing.
+      - name: Check that this version is ready, and signed
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; fi
+          dev/scripts/check-release.sh "$tag"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # `pages` is the update repository plus the website. Both go up as one artifact
+      # because Pages serves one artifact per site: publishing the repository alone would
+      # take the site down, and pages.yml - which republishes the site when only site/
+      # changes - has the same rule from the other side.
+      - name: Build the update repository and the website
+        run: make pages
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: repo
+
+      - name: Build the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # This version's CHANGELOG section, then the standing tail. Runs on every
+          # trigger and not only on a tag, so a rehearsal proves the notes come out
+          # before the tag exists.
+          dev/scripts/changelog-section.sh "$VERSION" > dist/RELEASE_NOTES.md
+          printf '\n' >> dist/RELEASE_NOTES.md
+          sed -e "1,/^-->$/d" -e "s|@VERSION@|${VERSION}|g" \
+              dev/release-notes-tail.md >> dist/RELEASE_NOTES.md
+          echo "::group::release body"
+          cat dist/RELEASE_NOTES.md
+          echo "::endgroup::"
+
+      - name: Attach the signed archive to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar
+            dev/signatures/lmconman-${{ steps.version.outputs.version }}.tar.asc
+          body_path: dist/RELEASE_NOTES.md
+
+  deploy:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

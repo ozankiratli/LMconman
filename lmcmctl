@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# LMconman's command-line tool. It works on the LMconman it is part of.
+#
+#   lmcmctl                           displays version and available commands
+#   lmcmctl status                    shows the status
+#   lmcmctl version                   displays version
+#
+#   lmcmctl update                    checks for updates
+#   lmcmctl upgrade [--yes] [--packages FROM]
+#                                     upgrades to the latest version
+#   lmcmctl revert [--check | --yes]  reverts back to the previous version
+#   lmcmctl log                       shows the last 100 lines of the upgrade log,
+#                                     and where the logs are
+#
+#   lmcmctl account list              lists all accounts
+#   lmcmctl account reset-password USERNAME
+#                                     resets password for a given account
+#
+#   lmcmctl models refresh            checks every connection for its models
+#   lmcmctl config check              lists set config variables without values
+#
+#   lmcmctl db backup                 database backup
+#   lmcmctl db restore DUMP           database restore from a backup
+#   lmcmctl db migrate [--pending]    runs database migration
+#   lmcmctl help                      this list
+#
+# --packages FROM   sets the source of Python packages: pypi, an index address, or a
+#                   folder (default: the last one used)
+#
+# Installed with install/install.sh, it needs sudo: sudo /opt/lmcm/lmcmctl
+
+set -euo pipefail
+
+root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+
+fail() {
+  printf 'lmcmctl: %s\n' "$1" >&2
+  exit 1
+}
+
+# usage: displays the commands listed at the top of this file.
+usage() {
+  sed -n '/^#   lmcmctl /,/^$/s/^# \{0,1\}//p' "$root/lmcmctl"
+}
+
+unknown() {
+  printf 'lmcmctl: there is no such command: %s\n\n' "$1" >&2
+  usage >&2
+  exit 2
+}
+
+# run COMMAND...: runs COMMAND as the owner of LMconman's files, and ends with it.
+run() {
+  local owner
+  owner=$(stat -c %U -- "$root/lib")
+  if [[ $(id -un) == "$owner" ]]; then
+    exec "$@"
+  fi
+  (( EUID == 0 )) || fail "run it with sudo, or as $owner, whom LMconman's files belong to"
+  cd /
+  exec runuser -u "$owner" -- "$@"
+}
+
+# in_python ARGS...: runs the commands of lib/lmcm/ctl.py.
+in_python() {
+  run env PYTHONPATH="$root/lib" "$root/.venv/bin/python" -m lmcm.ctl "$@"
+}
+
+# stopped: fails if LMconman's service is running from this folder.
+stopped() {
+  if command -v systemctl > /dev/null && systemctl is-active --quiet lmcm.service &&
+    [[ $(systemctl show -P WorkingDirectory lmcm.service) == "$root" ]]; then
+    fail "LMconman is running. Stop it first: sudo systemctl stop lmcm"
+  fi
+}
+
+# full PATH: prints the full path, and fails if nothing is there.
+full() {
+  realpath -e -- "$1" 2> /dev/null || fail "$1 is not there"
+}
+
+# exchangeable: fails if LMconman is not installed in /opt/lmcm, or without sudo.
+exchangeable() {
+  [[ $root == /opt/lmcm ]] ||
+    fail "this LMconman, in $root, was not installed with install/install.sh, so lmcmctl cannot upgrade or revert it"
+  (( EUID == 0 )) || fail "run it with sudo: it stops and starts a service"
+}
+
+# show_log: shows the last 100 lines of the upgrade log, and where the logs are.
+show_log() {
+  local file=$root/updates.log
+  if [[ -e $file ]]; then
+    (run tail -n 100 -- "$file")
+    printf '\nUpgrade log, last 100 lines: %s\n' "$file"
+  else
+    printf 'No upgrades yet. Upgrade log: %s\n' "$file"
+  fi
+  echo "LMconman's own log: sudo journalctl -u lmcm"
+}
+
+# upgrade OPTIONS...: downloads the latest release into .release/, and runs its
+# install/update.sh.
+upgrade() {
+  local folder owner status=0
+  local -a how=()
+  while (( $# )); do
+    case $1 in
+      --yes) how+=(--yes) ;;
+      --packages)
+        (( $# >= 2 )) || fail "--packages needs pypi, an index's address, or a folder"
+        how+=(--packages "$2")
+        shift ;;
+      *) unknown "upgrade $1" ;;
+    esac
+    shift
+  done
+  owner=$(stat -c %U -- "$root/lib")
+  trap 'rm -rf -- "$root/.release"' EXIT
+  install -d -m 700 -o "$owner" -g "$owner" -- "$root/.release"
+  folder=$(in_python fetch "$root/.release") || exit 1
+  [[ -n $folder ]] || exit 0
+  "$folder/install/update.sh" "${how[@]}" || status=$?
+  exit "$status"
+}
+
+group=${1:-}
+command=${2:-}
+unfinished=
+[[ ! -e $root/.updating ]] || unfinished=1
+if [[ -n $unfinished && -n $group && ! $group =~ ^(upgrade|log|help|-h|--help)$ ]]; then
+  fail "an upgrade is going on, or was cut off. If it was cut off, put back the version before it: sudo $root/lmcmctl upgrade"
+fi
+case $group in
+  '')
+    [[ ! -e $root/VERSION ]] || printf 'LMconman %s\n\n' "$(cat -- "$root/VERSION")"
+    usage ;;
+  help|-h|--help) usage ;;
+  version) cat -- "$root/VERSION" ;;
+  status) in_python status ;;
+  update)
+    (( $# == 1 )) || fail "update takes nothing after it. It checks for updates; lmcmctl upgrade installs them"
+    in_python update ;;
+  upgrade)
+    exchangeable
+    exec 8> /run/lmcm-upgrade.lock
+    flock -n 8 || fail "another upgrade is still going"
+    rm -rf -- "$root/.release"
+    if [[ -n $unfinished ]]; then
+      [[ ! -s $root/.updating/phase ]] || exec "$root/.updating/install/update.sh" --put-back
+      exec "$root/install/update.sh" --put-back
+    fi
+    shift
+    upgrade "$@" ;;
+  revert)
+    exchangeable
+    shift
+    exec "$root/install/update.sh" --revert "$@" ;;
+  log)
+    (( $# == 1 )) || unknown "$*"
+    show_log ;;
+  account)
+    case $command:$# in
+      list:2) in_python accounts ;;
+      reset-password:3) in_python reset-password "$3" ;;
+      reset-password:*) fail "give one username: lmcmctl account reset-password USERNAME" ;;
+      *) unknown "$*" ;;
+    esac ;;
+  models)
+    [[ $command == refresh && $# == 2 ]] || unknown "$*"
+    run "$root/install/refresh_models.sh" ;;
+  config)
+    [[ $command == check && $# == 2 ]] || unknown "$*"
+    in_python config ;;
+  db)
+    case $command:$# in
+      backup:2) run "$root/install/dump_database.sh" ;;
+      restore:3)
+        dump=$(full "$3")
+        stopped
+        run "$root/install/restore_database.sh" "$dump" ;;
+      restore:*) fail "give one dump: lmcmctl db restore DUMP" ;;
+      migrate:2)
+        stopped
+        run "$root/install/migrate.sh" ;;
+      migrate:3)
+        [[ $3 == --pending ]] || unknown "$*"
+        run "$root/install/migrate.sh" --pending ;;
+      *) unknown "$*" ;;
+    esac ;;
+  *) unknown "$*" ;;
+esac

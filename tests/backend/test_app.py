@@ -18,6 +18,7 @@ from lmcm.db import Refused, call, connect
 
 def setUpModule():
     scratch.require()
+    scratch.rebuild()
 
 
 class AppTest(unittest.IsolatedAsyncioTestCase):

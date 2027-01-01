@@ -228,3 +228,146 @@ At Z's word, *"Next /lib reorganization."*, as settled on 2026-10-24: `lmconman/
 **Found on the way.** `.gitignore`, begun from a common template for Python, has a line `lib/`. The files moved by `git mv` stay tracked, but any new file under `lib/` would have been left out of git without a word, so `!/lib/` was added. To check it: `git check-ignore lib/lmcm/new.py` prints nothing.
 
 **Checked.** The web tests, 74; the backend's, 215; the database's; both install scripts' tests, and ShellCheck; the flows, 86; the manual's start command on 8644; `install/refresh_models.sh` from another folder; and the hashes of the vendored files. Not checked: LMconman on 8642 with Z's configuration, which was started from the old folder. The agent also ran `derive.py --help`, which that script reads as the name of a file to write, and left a file `--help` at the root; Z saw it, and it was removed.
+
+## Added 2026-12-31, against `7099da4`: one migration for each update, and releases by tag
+
+Z:
+
+> We need a database migration plan, we should prepare one database migration per update.
+>
+> Database migrations should be additive and when the app is updated from vX to vY, every migration that were not applied (if someone skipped an update or something) should be applied.
+> We can version the first version we are preparing as v0.0.1.
+
+And Z asked the agent to read the workflows of another of Z's projects, where versioning, releases and the website are automated. Nothing below is built; what is not in Z's words is the agent's proposal.
+
+**This replaces part 2** and what followed from it: the listing of the schema, the differences worked out by a tool, and the file it would write. Nobody's database is compared with anything during an update; the migrations that ship with a release say what to do.
+
+**The migrations.**
+
+- **One file for each version**, `db/migrations/0.0.2.sql` and on, written with the change that needs it. A version that leaves the database alone has a file that says so, so that a missing file is always a mistake.
+- **0.0.1 has none.** It is the schema as it stands when it is released, and every later file starts from it.
+- **The database keeps a table of the migrations applied**, one row for each version, with the time. A fresh install builds the whole schema at once, as now, and records every version up to its own.
+- **An update applies every file whose version is not in that table**, the oldest first, up to the version installed. From 0.0.1 to 0.0.4 with two skipped, it applies 0.0.2, 0.0.3 and 0.0.4. It dumps the database first, and runs them in one transaction with the rows that record them, so that an update applies whole or not at all.
+- **Additive**: new tables, columns, indexes and settings. Nothing that holds data is dropped, renamed or given another type; a column no longer used stays. A new column may be empty or has a default. **Functions are the exception**, since LMconman does everything through them and they hold no data: a migration may replace one, or drop it and make it again.
+- **LMconman checks at its start** that its own version's migration is in the table, and says which command to run when it is not.
+
+**Tests**, run before every release: a database built at the tag `v0.0.1`, with rows in it, and brought forward by every migration has the same schema as a fresh one, and its rows are all there; the same from each release between; a migration that drops, renames or retypes something that holds data is refused; and `VERSION`, the newest migration and the changelog agree. The first catches a change made in the schema's files and forgotten in the migration.
+
+**Updating by hand comes first**: `install/update.sh`, run from the unpacked copy of the new version, as `install.sh` is. It stops LMconman, dumps the database, replaces the program and its packages, applies the migrations and starts it again, and puts the old program and the dump back if the new version does not answer. `lmcmctl` and the update from Administration would then call it.
+
+**Versions and releases, taken from Z's other project:**
+
+- `VERSION`, at the root, is the only place the version is written, and Administration shows it.
+- A script opens a version: it sets `VERSION`, begins its section in `CHANGELOG.md` with the commits since the last tag, and begins its migration. It commits, tags and pushes nothing.
+- The section in the changelog is the release's text. A release stops if there is no section or its summary is not written.
+- Z pushes a tag. `v0.0.1` runs the tests, checks that the tag, `VERSION`, the changelog and the migration agree, builds the archive the installer runs from, and publishes the release. `p0.0.2-beta1` does the same as a prerelease.
+- A push to `main` that changes the website publishes it on GitHub Pages. There, unlike in that project, the website and the releases do not depend on each other.
+
+**What the workflows would also settle**: the tests can run on PostgreSQL 16, 17 and 18, and on Python 3.11 to 3.14, which nothing here has done yet.
+
+**Open, for Z:**
+
+1. **Functions as the exception** to additive, as above.
+2. **The signature.** Z decided on 2026-10-23 that a key made for this project signs every release. A release published by a workflow would need that key on GitHub, or Z signs the finished archive on Z's own machine and adds the signature to the release. The agent recommends the second: the key then never leaves Z's machine.
+3. **The website**: the manual alone, or a front page with the manual behind it.
+
+## Added 2026-12-31, against `7099da4`: Z's answers, and the first part built
+
+Z:
+
+> If we have the second [*the database records which migrations it has, and an update runs every missing one*] we don't need database migration files for the updates that don't need migrations.
+> 1. I did not mean additive in only adding but not removing, more in the sense of progressive. The changes are applied in a sequential order.
+> 2. We should sign the releases and the updater here on my machine. That should be written into prep-version.md or something.
+> 3. We should build the github-pages for this repo and we should use the [Z's other project] model. Manual behind. We can put a few screenshots from our work to the front page. It would look nice. The website should use the themes we created for the app.
+
+**What this changes in the section above.** A version that leaves the database alone has no migration file. The agent had read *additive* as adding only, and that was wrong: a migration may drop, rename or retype anything, and the test that would have refused it is not built. Signing is on Z's machine, and the website has a front page with the manual behind it.
+
+**Built, and not committed:** `VERSION`, `CHANGELOG.md` and `dev/release/version.py`, which begins a version and checks it; `dev/release/prep-version.md`, the steps; the table `migrations` and its function, in `db/migrations.sql`; `install/migrate.sh`; the check at LMconman's start; and the version under Administration's tabs. The update script, the workflows and the website are not built.
+
+**How a forgotten migration is caught.** `tests/db/test_upgrade.sh` builds the database of each released version, puts rows in it, migrates it, and compares the listing of its schema with a new database's. There is no release yet, so today it has nothing to start from and says so. To see that it works, the agent ran it from the last commit in a copy: a column added with no migration failed it, the same column with its migration passed, and a migration that deleted the messages failed it. To repeat the first run here: `LMCONMAN_CONFIG_DIR=.tmp/scratch/config tests/db/test_upgrade.sh HEAD`. It leaves out the order of a table's columns, since a column added later always goes last.
+
+**What rests on that test alone**: nothing but `test_upgrade.sh` notices that a version changed the schema and brought no file, now that a missing file is allowed. It has to run before every release.
+
+**Checked:** the backend's tests, 241; the database's; `test_migrate.sh`, `test_build_schema.sh` and the other install scripts' tests; the release script's, 9; the web tests, 74; the flows; ShellCheck; and the installer's in Debian containers, 88, where a version that changes the database keeps LMconman from starting until `migrate.sh` is run as `lmcm-update`. Not checked: PostgreSQL 16 and 17, and Z's `lmcm_db`, which has no `migrations` table yet. It does not need one until there is a migration; `migrate.sh` makes it.
+
+## Added 2026-12-31, against `7099da4`: `lmcmctl` and the update
+
+Z: *"We are not publishing anything yet. Update script and lmcmctl next. Then the workflows. Then Manual [...] Then website."* And, while it was being built: *"the user should only use lmcmctl or a button on admin panel to update the app."*
+
+The agent had been writing `install/update.sh` as a command for the admin. After Z's second message it is the machinery behind `lmcmctl`, no message sends anyone to a script in `install/`, and the button in Administration is to start the same thing.
+
+**`lmcmctl`**, at the top of `/opt/lmcm`: `status`; `version`; `update FOLDER`, `update revert` and `update log`; `account list` and `account reset-password`; `models refresh`; `config check`, which prints no value; and `db backup`, `db restore` and `db migrate`. As root it becomes `lmcm-update`, and stays root only to update.
+
+**How an update goes.** The new version is made ready in `next/`, packages and all, and tried against the configuration, while LMconman runs; a failure until then changes nothing. Then LMconman is stopped, the database dumped and changed if there is anything to change, the files exchanged, and LMconman started and checked. The version that left stays in `previous/`. When anything fails, it is put back, its database too.
+
+**A power cut.** A journal in `/opt/lmcm/.updating` says how far the exchange is, and a copy of the updater is kept in it. `lmcmctl` is replaced in one step and is there at any moment. After a cut, LMconman does not start by itself, since its files may be of two versions, and `sudo /opt/lmcm/lmcmctl update` puts back the one that was running. To check it: `tests/install/test_update.sh` cuts the exchange off at each command that changes a file, and its undoing at each of its own, 765 ways, and every one ends as it began; and in a Debian container the machine is killed while a migration runs.
+
+**Going back** restores the dump made before the update only when the older version cannot use the database as it is, and says first that everything written since is lost. A dump of the newer state is made before.
+
+**Smaller decisions, the agent's:** `config/packages` remembers where Python's packages came from, for the next update; a service file changed by hand is left as it is, and the update says so; what is installed is listed once, in `install/program.txt`; the `updates` table of the earlier design is a file for now, `/opt/lmcm/updates.log`.
+
+**Found by the tests:** the first `restore_database.sh` could not restore any dump, since `pg_dump` lists the schema `public` and leaves out the command that makes it; and a cut just after `previous/` was made would have kept the version from being put back.
+
+**A slip:** the agent changed `tests/backend/test_ctl.py`, a file it had written minutes before, with `sed`, against the rule on editing.
+
+**Checked:** the installer's test, 136 checks in six containers; the backend's, 249; `test_update.sh`, `test_restore.sh`, and the database's, the scripts' and the release's tests; ShellCheck. **Not checked:** an installation made by hand, which `lmcmctl update` does not update.
+
+**Not built:** downloading a release and checking its signature, which wait for the workflows and the key, so that today `update` takes a folder; the button in Administration; and maintenance mode, without which a reply being written when the update begins is kept as far as it got.
+
+## Added 2026-12-31, against `7099da4`: `update` checks, `upgrade` installs, and releases are made by a workflow
+
+Z, on the section above: *"update FOLDER makes no sense. [...] We should build a system to check if there is an update, download it and apply the updates. [...] We won't do automatic updates but when I run lmcmctl, I want it to check if there's an update. Maybe add lmcmctl upgrade to apply it? Following almost apt?"* The agent proposed the commands below, and building them with the release workflow; Z: *"Yes. I like this plan"*.
+
+**This replaces the commands of the section above.** `lmcmctl` alone says how LMconman is doing and whether there is a later version; `update` only checks, and says what each later version brings; `upgrade` checks by itself, downloads, and installs; `revert` and `log` stand alone. `--prerelease` counts prereleases too. No command takes a folder. What happens once the new version is on the machine is as above, and after an upgrade that was cut off it is `lmcmctl upgrade` that puts the old version back.
+
+**Finding a release** is `lib/lmcm/releases.py`, which the button in Administration is to use too. It asks GitHub for the list of this repository's releases only when one of the three commands is run, signed in to nothing, and names itself `LMconman` with no version.
+
+**Trusting one.** The archive's signature is checked with `gpgv` against `install/release-key.gpg` of the installed LMconman, before the archive is opened, and the version inside has to be the one offered. `gpgv` ends well even when the key has expired, which the agent found by running it, so the code asks for its `GOODSIG` line. `gpgv` is now among what the installer needs; plain Debian 13 does not have it.
+
+**One change from what Z was shown:** the archive, about half a megabyte, is downloaded and checked before the question, not after it, so that what the admin reads before saying yes, whether the database changes among it, comes from the signed release.
+
+**Making one.** `.github/workflows/release.yml` runs on a tag: it checks the version, runs the tests, and leaves a draft with the archive. `dev/release/archive.py` builds the archive from the tag, and on Z's machine compares the draft's with the tag, file by file, before it signs. The steps are in `dev/release/prep-version.md`.
+
+**What running the tests on other versions found.** `dev/release/tests/run.sh` runs them in containers, here as on GitHub. PostgreSQL 16 and 17 pass, which was unproven until now. On Python 3.11 to 3.13, where the machine has no list of file types, the title's font was sent as a file of no known type; fixed in `lib/lmcm/app.py`. And `tests/backend/test_app.py` passed only because another file had built the schema before it; it now builds its own.
+
+**A slip, the same again:** the agent changed `lib/lmcm/releases.py`, which it had written a moment before, with a script and not the `Edit` tool.
+
+**Not checked:** anything against GitHub itself. The names of the fields in its list of releases, and the workflow's own syntax, are from the agent's knowledge; R-043 in `dev/READING-LOG.md` asks to read the documentation, and waits for Z. The first prerelease is the real test. To repeat what was checked: `tests/install/test_install.sh failing updated`, where a made-up GitHub serves releases signed by a made-up key, and `python3 -m unittest discover -s tests/release`.
+
+**Not built:** the button in Administration, and maintenance mode.
+
+## Added 2027-01-01, against `7099da4`: releases after the model of Z's other project
+
+Z, on the section above: *"We should run tests on our end, and sign the archive before pushing the tag. Again, for the new versions, I'm not sure why don't we follow the [Z's other project] model here? I directed you there because there is a lot we can imitate. We won't use gh release create... [...] I did a lot of work before, I want to recycle that work. I feel like you are dragging me to another direction, even though I've been trying to pull this on that direction."*
+
+**What had happened.** The agent had read that project's workflows and release guide once, on 2026-12-31, taken the version file, the changelog and the tags from them, and then designed the release workflow and the way an update is found on its own, without going back to them and without saying that it was leaving them. This time it read the whole of that system first, told Z what would differ, and built it at Z's *"Yes rebuild the release."* The guide, `dev/RELEASING.md`, has the shape of the one in a third project of Z's, as Z asked.
+
+**What it replaces in the section above:** the workflow that ran the tests and left a draft; `dev/release/`, with `version.py`, `archive.py` and `prep-version.md`; the question to GitHub's list of releases; and `--prerelease`. The commands of `lmcmctl`, the signature, and everything that happens once a new version is on the machine are as they were.
+
+**How a release goes now.** `bump-version.sh` opens the version; `make test` runs every test on Z's machine; `make sign` signs the archive there; the signature is committed; the tag is pushed, and that publishes it. Z wants no tests on GitHub, as in almost all of Z's projects. The workflow runs `dev/scripts/check-release.sh`, which runs the same on Z's machine beforehand.
+
+**How an update is found.** The project's website carries a folder, `releases/`, with an index of the releases and their notes, the latest archive, and its signature, as that project's website carries the repository its program updates itself from. Website and repository are one site to GitHub Pages, so each of the workflows publishes both. A prerelease is in no index and is offered to nobody.
+
+**What differs from that project:** the signature, which it does not have; no tests on GitHub, where it runs its own; and no separate line of news, since `lmcmctl update` shows what is written in the changelog.
+
+**How the signature gets there before the tag.** Only the signature is committed, in `dev/signatures/`, and GitHub builds the archive again. That needs the same bytes from two machines, so the archive is made from git's tree, dated by the day in the changelog, and not compressed: 1.3 MB in place of 0.5. Git 2.98 here and git 2.43 on Ubuntu 24.04 gave the same file. If they ever do not, the signature does not match and nothing is published.
+
+**Found on the way.** `.gitignore`, begun from a common template, ignored a folder `site` at the top, so the website would have been left out of git without a word, and the check before a release, which looked at the disk, passed. A rehearsal of the guide in a copy, with the workflow's steps run in Ubuntu, failed on it. Git no longer ignores it, the check looks at the last commit, and a test holds both.
+
+**Checked.** `make test` once through: the four pairs of PostgreSQL and Python, ShellCheck, the service files, and the installer's cases passed, except the two that upgrade, whose made-up release the agent had broken with an edit to the test. With that put right, those two cases and one pair ran again and passed. `make test` has not been run again from its beginning. The steps of `release.yml` and `prerelease.yml` ran on tags of a copy in Ubuntu 24.04, signed with a throwaway key, and those of `pages.yml` in `tests/release/`. To repeat it: `make test`.
+
+**Not checked:** anything on GitHub itself: the actions the workflows use, the settings `dev/RELEASING.md` names, which are from the agent's knowledge until R-043 is read, and the real website. The first prerelease tests the signing and the GitHub release, but not the website or the update, which only a release publishes.
+
+**Not built:** the website, without which a release is refused; the button in Administration; and maintenance mode.
+
+## Added 2027-01-01, against `7099da4`: Z's review of the guide and of `lmcmctl`
+
+Z put the tests before the changelog in `dev/RELEASING.md`, and wrote the list of commands at the top of `lmcmctl` anew, in short phrases that begin with what the command does, to be the style for explaining things. The agent made the guide's references to its steps follow, and the rest of `lmcmctl` follow that style.
+
+**`lmcmctl` alone** displays the version and the commands. Until now it said how LMconman was doing and whether there was a later version, which `status` and `update` still do. **`lmcmctl log`** shows the last 100 lines and says where the log is, as Z asked. The agent took the log to be the upgrades', and added a line on where LMconman's own is, which systemd keeps.
+
+**The key** carries Z's name and email, as Z decided. The guide says how to add them to a key made without; the agent ran those commands on a throwaway key, whose fingerprint stayed the same.
+
+**The website by hand.** Z: *"I should be able to manually deploy the pages."* `pages.yml` could be run by hand already, but refused before the first release. It now publishes the website with an empty list of releases then. Run by hand, `release.yml` still publishes nothing from `main`.
+
+**Checked:** `tests/install/test_install.sh failing updated`, the release's tests and ShellCheck. **Not checked:** the workflow on GitHub.

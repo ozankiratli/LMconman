@@ -53,14 +53,24 @@ def locked_folder(directory: Path) -> Path:
 def rebuild() -> None:
     """Drops and builds the schema, and seeds it with self sign-up open."""
     owner = _owner()
+    migrations = ",".join(file.stem for file in (ROOT / "db" / "migrations").glob("*.sql"))
     subprocess.run(
         ["psql", "-X", "-w", "-q", "-1", "-v", "ON_ERROR_STOP=1",
          "-v", f"app_user={owner['app_user']}", "-v", "allow_auto_signup=true",
+         "-v", f"migrations={migrations}",
          "-h", owner["host"], "-p", str(owner["port"]), "-U", owner["user"], "-d", owner["dbname"],
          "-c", "SET client_min_messages = warning",
          "-f", str(ROOT / "db" / "build_schema.sql"), "-f", str(ROOT / "db" / "seed.sql")],
         env={**os.environ, "PGPASSWORD": owner["password"]}, check=True, capture_output=True,
     )
+
+
+def owner_execute(statements: str) -> None:
+    """Runs STATEMENTS, which give no rows, as the owner role."""
+    owner = _owner()
+    with psycopg.connect(host=owner["host"], port=owner["port"], dbname=owner["dbname"],
+                         user=owner["user"], password=owner["password"]) as conn:
+        conn.execute(statements)
 
 
 def owner_query(query: str, *params) -> list[tuple]:

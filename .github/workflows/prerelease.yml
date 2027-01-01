@@ -1,0 +1,61 @@
+name: Publish a prerelease
+
+# For builds that go to testers rather than to everyone.
+#
+# Two tag shapes land here: p<version> (p0.0.2-beta1) and <version>-pre. Both build the
+# archive, check it against its signature, and attach it to a GitHub prerelease. Neither
+# touches the update repository or Pages, so no installation is ever offered them - that
+# is what the v* tags in release.yml do. Testers install the archive by hand and get the
+# real release later through `lmcmctl upgrade`.
+#
+# As in release.yml, no tests run here: see dev/RELEASING.md.
+#
+# The glob is deliberately loose, and check-release.sh is what enforces the shape.
+on:
+  push:
+    tags:
+      - 'p*'
+      - '*-pre'
+
+permissions:
+  contents: write
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # check-migrations.sh compares with the previous tag.
+          fetch-depth: 0
+
+      - name: Check that this version is ready, and signed
+        id: version
+        run: |
+          set -euo pipefail
+          dev/scripts/check-release.sh "$GITHUB_REF_NAME"
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # This version's CHANGELOG section, then the standing tail for a test build.
+          dev/scripts/changelog-section.sh "$VERSION" > dist/RELEASE_NOTES.md
+          printf '\n' >> dist/RELEASE_NOTES.md
+          sed -e "1,/^-->$/d" -e "s|@VERSION@|${VERSION}|g" \
+              dev/release-notes-tail-prerelease.md >> dist/RELEASE_NOTES.md
+          echo "::group::release body"
+          cat dist/RELEASE_NOTES.md
+          echo "::endgroup::"
+
+      - name: Publish the prerelease
+        uses: softprops/action-gh-release@v3
+        with:
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar
+            dev/signatures/lmconman-${{ steps.version.outputs.version }}.tar.asc
+          body_path: dist/RELEASE_NOTES.md

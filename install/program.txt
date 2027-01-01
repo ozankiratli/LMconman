@@ -1,0 +1,12 @@
+lib
+db
+install
+docs
+lmcmctl
+config.yml.template
+.env.template
+VERSION
+CHANGELOG.md
+LICENSE
+README.md
+SOURCES.md

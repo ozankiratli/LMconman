@@ -9,6 +9,8 @@ Description=LMconman, the Language Model Connection Manager
 Wants=network-online.target
 # PostgreSQL, when it runs on this machine.
 After=network-online.target postgresql.service
+# There while an update exchanges the files, and after one that was cut off.
+ConditionPathExists=!/opt/lmcm/.stopped
 
 [Service]
 Type=exec

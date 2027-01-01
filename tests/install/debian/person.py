@@ -7,6 +7,8 @@ Python's standard library alone:
                                   server below with a key, uploads an image, and
                                   begins a chat whose reply does not end
     person.py returns             signs in, and prints as JSON what is there
+    person.py nextcloud           presses "Sign in with Nextcloud", and prints where
+                                  it leads, the client id and the address back
     person.py serves              is the made-up model server, on port 9000
 
 And, with the environment's SITE the address a proxy serves, in Python that trusts
@@ -34,6 +36,7 @@ import struct
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 
@@ -171,6 +174,14 @@ def returns() -> None:
                       "messages": [[m["role"], m.get("state")] for m in asked("GET", f"/api/conversations/{chat}/messages")]}))
 
 
+def nextcloud() -> None:
+    connection = http.client.HTTPConnection(SITE.removeprefix("http://"), timeout=20)
+    connection.request("GET", "/auth/nextcloud")
+    there = urllib.parse.urlsplit(connection.getresponse().getheader("Location"))
+    asks = urllib.parse.parse_qs(there.query)
+    print(there.hostname, *asks["client_id"], *asks["redirect_uri"])
+
+
 class Server(http.server.BaseHTTPRequestHandler):
     def answer(self, path: str, kind: str) -> bool:
         """Begins the answer to a request for PATH; whether it was one, with
@@ -209,6 +220,8 @@ if __name__ == "__main__":
             begins()
         case "returns":
             returns()
+        case "nextcloud":
+            nextcloud()
         case "arrives":
             arrives()
         case "streams":

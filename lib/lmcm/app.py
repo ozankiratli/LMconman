@@ -5,6 +5,7 @@ Run with Uvicorn, which calls create_app:
     .venv/bin/uvicorn --app-dir lib --factory lmcm.app:create_app --host 127.0.0.1 --port 8642
 """
 
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -16,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lmcm import accounts, connections, conversations, exports, files, find_out, line, nextcloud, replies, speech
 from lmcm import config as configuration
+from lmcm import version
 from lmcm.db import Refused, call, connect
 
 # The HTTP status of a refusal, by its key; any other key is 400. A key naming
@@ -40,6 +42,9 @@ STATUS = {
     "file_type_invalid": 415,
     "transcription_failed": 502,
 }
+
+# Python before 3.14 does not know the type of the font's file.
+mimetypes.add_type("font/woff2", ".woff2")
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -80,9 +85,11 @@ def create_app(config: configuration.Config | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        """Forgets the replies recorded as being written when the application
-        starts, and stops those being written when it stops."""
+        """Does not start on a database that lacks a migration. Forgets the
+        replies recorded as being written when the application starts, and stops
+        those being written when it stops."""
         async with connect(config.db) as conn:
+            await version.check_migrations(conn)
             await call(conn, "forget_pending_replies")
         yield
         await app.state.replies.stop_all()

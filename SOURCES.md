@@ -71,6 +71,12 @@ What LMconman runs with is installed into `.venv` from `install/requirements.txt
 - **Let's Encrypt's documentation**, by the Internet Security Research Group, [letsencrypt.org/docs](https://letsencrypt.org/docs/challenge-types/): *Challenge Types*, for a certificate for a machine the internet cannot reach. R-042.
 - **OpenSSL's manual pages**, by the OpenSSL project, [docs.openssl.org](https://docs.openssl.org/3.5/man1/openssl-req/): `openssl-req`, for a certificate authority of one's own. R-042.
 
+## Releases
+
+- **The GNU Privacy Guard's manual**, by the GnuPG project, [gnupg.org](https://www.gnupg.org/documentation/manuals/gnupg/): `gpgv` and OpenPGP key management, for signing a release and checking its signature. R-043.
+- **GitHub's documentation**, by GitHub, [docs.github.com](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments): managing environments, for publishing the website from a tag. R-043.
+- **action-gh-release**, by Doug Tangren, MIT license, [github.com/softprops/action-gh-release](https://github.com/softprops/action-gh-release): publishes a release on GitHub; the workflows in `.github/workflows/` run it there, and it is not part of LMconman. R-043.
+
 ## The browser
 
 - **MDN Web Docs**, [developer.mozilla.org](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts): its pages on secure contexts and on making web apps installable. R-008.

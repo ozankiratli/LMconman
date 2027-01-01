@@ -658,3 +658,24 @@ These four entries share a task and a method, given once here; each entry names 
     - **OpenSSL.** `req -x509` makes a certificate in one step, and with `-CA` and `-CAkey` signs it with an authority's key; `-addext` adds an extension, `-noenc` leaves the key without a passphrase, and `-days` is 30 unless set.
     - **Left open:** what a certificate from Let's Encrypt makes public, which the page does not say.
   - **Where it went:** `docs/manual.md`, *The certificate*, whose commands `tests/install/test_install.sh` runs.
+
+## R-043: GnuPG's signatures, and publishing to GitHub Pages from a tag
+
+- **Named:** 2026-12-31, and cut down 2027-01-01, before anything was read: LMconman no longer asks GitHub's API or runs `gh release create`, and its workflows follow those of another project of Z's.
+- **Task:** signing a release and checking its signature, and the settings `dev/RELEASING.md` tells Z to make on GitHub (`.claude/development-notes/versioning-and-updates.md`).
+- **Source:** GnuPG's manual, https://www.gnupg.org/documentation/manuals/gnupg/, its pages on `gpgv` and on `gpg`'s commands for making and exporting a key; of GitHub's documentation, https://docs.github.com/en, the page *Managing environments for deployment*, its part on which branches and tags may deploy; and the README of `softprops/action-gh-release`, https://github.com/softprops/action-gh-release; on the day of the read. If a page has moved, the new address is reported to Z before anything is read.
+- **Facts sought:**
+  - `gpgv`: the keyring it reads, its exit status, and what it does with a key that has expired or been revoked; `gpg`: making a key that only signs, and exporting its public half;
+  - how an environment lets a tag deploy as well as a branch, and what the `github-pages` environment allows from the start;
+  - the action's license, for `SOURCES.md`, and its inputs `files`, `body_path`, `prerelease` and `fail_on_unmatched_files`.
+- **Not read:** the rest of each site, the action's source, and GnuPG's.
+- **Cleared:** 2027-01-01
+- **Done:** 2027-01-01.
+  - **What was read:** GnuPG's pages `gpgv` and *OpenPGP Key Management*, GitHub's page on managing environments, at https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments, and the action's README on its `master` branch. SHA-256, in that order: `4176bbdfe34edf55dc9e327639b1b00606fb74fba10747bf2e583780c76ba8e5`, `cf239679cd9d125106efc2e9c7ef1325758778ec7bc7044aee1ce6e12c232f59`, `5a579eae4a64545ec4b1db24f45120fa59ccf054c49841ae2af9840dbc7a03a9`, `c1eb6be3a2fd042e61f12b36a6e02d43a0f3e00cffbd4fb54a1c8b5dcf9decfe`. Printed: `gpgv` whole; of the second, the commands that make a key and add a user id to it; of the third, the lines with a branch or a tag in them; of the README, its headings, the lines that name the four inputs and a few around them, on other inputs too. The README does not give the action's license; the repository's front page, which shows the README, was searched for that one line.
+  - **What was found:**
+    - **`gpgv`** takes every key in its keyring as good, and checks neither expiry nor revocation. With `--keyring`, it looks at no other keyring. It gives 0 when all is well, 1 when a signature is bad, and other codes for other errors.
+    - **`gpg --quick-gen-key`** with an algorithm and a usage makes the primary key alone, without questions; `never` leaves out the expiry. `--quick-add-uid` takes the new name as it is written, and `--quick-set-primary-uid` puts it first.
+    - **An environment** is limited under *Selected branches and tags*, where each rule has a ref type, *Branch* or *Tag*, and a pattern of its own. One made by a workflow's first run has no rules.
+    - **The action**, under the MIT license: `files` takes patterns, one on a line; `body_path` a file with the text; `fail_on_unmatched_files` is off unless set. With `prerelease: true` the prerelease is published first and its files attached after, and if that fails, a second run fails too while it is there.
+    - **Left open:** the rules the `github-pages` environment starts with when it is made by turning Pages on.
+  - **Where it went:** `dev/RELEASING.md` and `SOURCES.md`.

@@ -47,30 +47,8 @@ while (( $# )); do
 done
 [[ -n $mode ]] || usage
 
-read_settings db_host=db.host db_port=db.port db_name=db.dbname \
-  admin_user=owner.user app_user=db.user admin_password=owner.password \
-  storage_root=storage.root_path backup_path=db.backup_path \
-  allow_auto_signup=auth.allow_auto_signup
-require \
-  "db_host=db.host in $config" \
-  "db_port=db.port in $config" \
-  "db_name=db.dbname in $config" \
-  "admin_user=LMCONMAN_DB_ADMINUSER in $env_file" \
-  "app_user=db.user in $config" \
-  "admin_password=LMCONMAN_DB_ADMINPW in $env_file" \
-  "storage_root=storage.root_path in $config" \
-  "allow_auto_signup=auth.allow_auto_signup in $config"
-[[ $allow_auto_signup == true || $allow_auto_signup == false ]] ||
-  fail "auth.allow_auto_signup in $config must be true or false"
-[[ -z $backup_path || $backup_path == /* ]] ||
-  fail "db.backup_path in $config must be a full path, starting with /"
-
-connection=(-h "$db_host" -p "$db_port" -U "$admin_user" -d "$db_name")
-
-# as_owner COMMAND ARGS...: runs a PostgreSQL client with the owner's password.
-as_owner() {
-  PGPASSWORD=$admin_password "$@"
-}
+read_database
+versions=$(migration_versions) || fail "nothing was changed"
 
 # run_sql FILE...: runs the files in one transaction, stopping at the first
 # error.
@@ -81,7 +59,7 @@ run_sql() {
     files+=(-f "$root/db/$file")
   done
   as_owner psql -X -w -q -1 -v ON_ERROR_STOP=1 -v app_user="$app_user" \
-    -v allow_auto_signup="$allow_auto_signup" "${connection[@]}" \
+    -v allow_auto_signup="$allow_auto_signup" -v migrations="${versions//$'\n'/,}" "${connection[@]}" \
     -c 'SET client_min_messages = warning' "${files[@]}"
 }
 
@@ -104,21 +82,8 @@ fi
 printf 'This destroys everything in the schema public of %s on %s:%s and builds it again. Tables there now: %s.\n' \
   "$db_name" "$db_host" "$db_port" "$tables"
 
-backups=${backup_path:-$storage_root/db/backups}
-mkdir -p -- "$backups" || fail "cannot make $backups"
-dump=$(mktemp --suffix=.dump "$backups/$db_name-$(date +%Y%m%d-%H%M%S)-XXXXXX") ||
-  fail "the dump failed: cannot write into $backups, so nothing was changed"
-if ! as_owner pg_dump -w -Fc -f "$dump" "${connection[@]}"; then
-  rm -f -- "$dump"
-  fail "the dump failed, so nothing was changed"
-fi
-printf 'Dumped %s to %s\n' "$db_name" "$dump"
-
-if [[ -z $confirm ]]; then
-  [[ -t 0 ]] || fail "not run from a terminal, so give the database's name with --confirm-db; nothing was changed"
-  read -r -p "Type the database's name, $db_name, to go on: " confirm
-fi
-[[ $confirm == "$db_name" ]] || fail "'$confirm' is not $db_name, so nothing was changed"
+dump_database
+confirm_name "$confirm"
 
 run_sql build_schema.sql seed.sql
 printf 'Rebuilt and seeded the schema of %s.\n' "$db_name"

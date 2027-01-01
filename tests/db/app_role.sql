@@ -50,7 +50,9 @@ DECLARE
     'export_conversations', 'export_message', 'export_messages', 'import_conversations',
     'create_conversation', 'delete_conversation', 'delete_conversation_and_files', 'delete_file', 'file_access', 'files', 'messages',
     'rename_conversation', 'search_conversations', 'set_conversation_model', 'set_conversation_settings',
-    'start_reply', 'finish_reply', 'forget_pending_replies'];
+    'start_reply', 'finish_reply', 'forget_pending_replies',
+    -- migrations
+    'applied_migrations'];
   v_granted text[];
 BEGIN
   SELECT coalesce(array_agg(p.proname::text), '{}') INTO v_granted

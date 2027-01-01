@@ -43,8 +43,10 @@ BACKUP_PATH=/var/backups/lmcm
 # own, or the full path of a folder with the packages in it.
 PACKAGES=pypi
 
-# For signing in with Nextcloud: your Nextcloud's address, and the client id and
-# secret it gave when you registered LMconman there; or none.
+# For signing in with Nextcloud: your Nextcloud's address, or none. Register
+# LMconman there first, in Administration settings, Security, OAuth 2.0 clients,
+# with PUBLIC_URL followed by /auth/nextcloud/callback as its redirection URI.
+# Nextcloud then shows the client id and secret.
 NEXTCLOUD_URL=none
 NEXTCLOUD_CLIENT_ID=
 NEXTCLOUD_CLIENT_SECRET=

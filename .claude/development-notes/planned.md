@@ -8,9 +8,8 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
-1. **The deployment stages** (`versioning-and-updates.md`, parts 3 and 6): the installer, `install/install.sh`, with its service files, is built and tested in Debian containers, the manual covers installing with it, by hand, behind Apache, with the ways to a certificate, and removing LMconman, and `X-Accel-Buffering` is sent. All of it is built, and none is committed yet (`the-installer.md`). Z, 2026-10-22: *"1. Apache. 2. LMconman's machine. 3. Both. But I want to move slowly here."*
-2. **Versioning and the update system** (`versioning-and-updates.md`, 2026-10-23 and 2026-10-24), from 0.0.1: the schema brought to a version from whatever it was, `lmcmctl`, and a web updater with a revert. The design is still under discussion.
-3. **Deploying LMconman**, after both.
+1. **Versioning and the update system** (`versioning-and-updates.md`, 2026-12-31), from 0.0.1. The version, the migrations, `lmcmctl` with its update and upgrade, and the releases, prereleases and their update repository, rebuilt on 2027-01-01 after the model of Z's other project, are built, as are the project's key, which Z made, the manual, rewritten with Z, and the website. Nothing is published yet (Z, 2026-12-31). Left: the button in Administration with maintenance mode. People update only with `lmcmctl` or a button in Administration (Z). The summary of 0.0.1 in `CHANGELOG.md` is not written.
+2. **Deploying LMconman**, after it, on Debian 13.8, with Nextcloud sign-in from the start.
 
 ## Built
 
@@ -47,15 +46,18 @@ Z's order, 2026-12-31: *"We will complete the open items first (from planned). T
 - **The text size** (`the-frontend.md`, 2026-12-31): small, medium, large or huge, in profile settings' new *Appearance* tab, kept by the browser. Z committed it (`c82b6f1`).
 - **The custom theme** (`the-frontend.md`, 2026-12-31): one for each person, kept with the account, on or off by a switch in the *Appearance* tab, every color in it changeable, and a third choice of the light and dark button while it is on. Z committed it (`c82b6f1`). `lmcm_db` needs two columns and a function added and one replaced, by a script given to Z, not a rebuild.
 - **The code is in `lib/`** (`versioning-and-updates.md`, 2026-12-31): the Python package in `lib/lmcm/`, renamed from `lmconman` to `lmcm`, and the interface in `lib/web/`. Z committed it (`7e17a28`). Where an item above names `lmconman/`, it is now `lib/lmcm/`, and Uvicorn is started with `--app-dir lib`.
+- **The installer** (`the-installer.md`, 2026-12-31): `install/install.sh`, with the service files and the refresh's timer, tested in Debian containers; the manual's sections on installing with it, by hand, behind Apache with the ways to a certificate, and removing LMconman; and `X-Accel-Buffering`. Z committed it (`7099da4`). Its steps for registering LMconman in Nextcloud came after, and are not committed yet.
+- **The version, the changelog and the migrations** (`versioning-and-updates.md`, 2026-12-31): `VERSION`, `CHANGELOG.md`, `dev/scripts/`, `db/migrations/`, `install/migrate.sh`, the check at the start, and the version in Administration. Not committed yet.
+- **`lmcmctl`, and updating with it** (`versioning-and-updates.md`, 2026-12-31): status, `update` that checks the project's website for a later version, `upgrade` that downloads, verifies and installs it, `revert`, accounts, configuration, and the database's dump and restore. Not committed yet.
+- **Releases** (`versioning-and-updates.md`, 2027-01-01): `dev/RELEASING.md`, the `Makefile`, `dev/scripts/`, `dev/tools/`, the three workflows in `.github/workflows/`, and the tests on PostgreSQL 16 to 18 and Python 3.11 to 3.14 in `tests/versions/`, which run on Z's machine and not on GitHub (Z). Not run on GitHub yet, and not committed yet.
+- **The website** (`the-website.md`, 2027-01-01): the front page with screenshots, the manual as a page made from `docs/manual.md`, and the app's themes. Not published, and not committed yet.
 - **Nothing else of the application is built.** Building goes only as far as Z names (`CLAUDE.md`, and the agent's memory).
 
 ## Decided, and not built yet
 
 - **The gaps in what the servers' documents say** (`the-backbone.md`, 2026-10-12), after R-018 to R-021: Ollama's window is the admin's, or 4096 assumed (decided); llama.cpp's window is its slot's `n_ctx` (answered); Ollama's streams and errors (answered); the values of Ollama's `capabilities` (three known, the rest open); the OpenAI protocol's errors (fields known, shown as `error.message` or as sent, decided); and vLLM, whose documentation could not be read (open). After R-022 (`the-backbone.md`, 2026-10-12, 2026-10-13), llama-serve's smoke test settled two by data: llama.cpp takes `max_completion_tokens`, and streams reasoning in each choice's `delta.reasoning_content`, as the chat already had it; its errors outside a stream carry `error.message`, and how one comes within a stream is still open. Z decides where a fact comes from when the work needs it.
 - **A part of the manual on setting up and serving a model**, secondary to LMconman itself, possibly around a Raspberry Pi 5 with the AI HAT+ 2 (`product-brief.md`).
-- **The manual's website**, built from `docs/manual.md`, served on port 8643 while it is written.
 - **No mobile app of any kind** for now (`product-brief.md`).
-- **Migrations of the schema**, when LMconman starts versioning; until then a change of the schema is a rebuild. Z, 2026-10-16: *"We will build a migration once we are ready to start versioning. It's just too early."* Versioning is now being designed, and with it how the schema is brought to a version (`versioning-and-updates.md`, part 2).
 
 ## Raised by the agent, and not taken up
 

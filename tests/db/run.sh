@@ -32,7 +32,8 @@ as() {
     -v ON_ERROR_STOP=1 -v app_user="$app_user" "$@"
 }
 
-if ! as owner -1 -v allow_auto_signup=true -c 'SET client_min_messages = warning' \
+versions=$(migration_versions) || exit 1
+if ! as owner -1 -v allow_auto_signup=true -v migrations="${versions//$'\n'/,}" -c 'SET client_min_messages = warning' \
      -f "$root/db/build_schema.sql" -f "$root/db/seed.sql" > /dev/null; then
   echo "the schema did not build" >&2
   exit 1

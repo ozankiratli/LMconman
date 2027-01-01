@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LMconman -- a web interface for your own language models</title>
+<meta name="description" content="LMconman, the Language Model Connection Manager: a web interface for the language models you run on your own network. Accounts for everyone in your household. For a local network or a VPN only.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LMconman">
+<meta property="og:description" content="A web interface for the language models you run on your own network.">
+<meta property="og:url" content="https://ozankiratli.github.io/LMconman/">
+<meta property="og:image" content="https://ozankiratli.github.io/LMconman/images/chat-dark.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="app/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="app/apple-touch-icon.png">
+<link rel="stylesheet" href="app/themes.css">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+
+<header class="hero">
+  <h1 class="brand"><span class="brand-lm">LM</span><span class="brand-con">con</span><span class="brand-man">man</span></h1>
+  <p class="full-name">Language Model Connection Manager</p>
+  <p class="tagline">
+    A web interface for the language models you run on your own network.
+    Everyone in your household gets an account, and keeps their own chats.
+  </p>
+  <p class="badges">
+    <span>Ollama and OpenAI-compatible servers</span>
+    <span>LAN or VPN only</span>
+    <span>GPL-3.0</span>
+  </p>
+  <p class="cta">
+    <a class="button primary" href="#install">Installation</a>
+    <a class="button" href="manual/">Manual</a>
+    <a class="button" href="https://github.com/ozankiratli/LMconman">Source on GitHub</a>
+  </p>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <a href="#what">What it does</a>
+  <a href="#screens">Screenshots</a>
+  <a href="#install">Install</a>
+  <a href="#update">Update</a>
+  <a href="#built">How it is built</a>
+  <a href="manual/">Manual</a>
+  <span class="theme-buttons" hidden>
+    <button type="button" class="button icon-button" id="light-dark"><span class="icon" aria-hidden="true"></span></button>
+    <button type="button" class="button icon-button" id="contrast" aria-label="High contrast" title="High contrast"><span class="contrast-glyph" aria-hidden="true"></span></button>
+  </span>
+</nav>
+
+<main>
+
+<section id="what">
+  <h2>About</h2>
+  <p>
+    LMconman connects to the model servers you already have: Ollama, or any
+    OpenAI-compatible server, such as llama.cpp. You open it in a browser, on a computer or
+    a phone, and chat with any of their models.
+  </p>
+
+  <figure class="shot">
+    <img class="for-dark" src="images/chat-dark.webp" width="1200" height="760" alt="A chat in LMconman: the list of chats on the left, and a reply with a list and a table.">
+    <img class="for-light" src="images/chat-light.webp" width="1200" height="760" loading="lazy" alt="A chat in LMconman: the list of chats on the left, and a reply with a list and a table.">
+  </figure>
+
+  <ul class="features">
+    <li>
+      <h3>All your servers in one place</h3>
+      <p>Lists the models of every server, and shows which ones are loaded, if the server
+      reports it.</p>
+    </li>
+    <li>
+      <h3>An account for everyone</h3>
+      <p>Keeps each person's chats and files apart. Signs in with a password or through your
+      Nextcloud.</p>
+    </li>
+    <li>
+      <h3>Replies that wait for you</h3>
+      <p>Keeps writing while you open another chat or close the page. The reply is there when
+      you come back.</p>
+    </li>
+    <li>
+      <h3>Images and speech</h3>
+      <p>Sends images to models that read them, writes down what you say, and transcribes audio
+      files.</p>
+    </li>
+    <li>
+      <h3>Every version kept</h3>
+      <p>Edits a message or writes a reply again, and keeps the earlier versions. Searches all
+      of them.</p>
+    </li>
+    <li>
+      <h3>Your chats are yours</h3>
+      <p>Exports chats as JSON or Markdown, and imports them again.</p>
+    </li>
+  </ul>
+
+  <p class="note">
+    <strong>For a local network or a VPN only.</strong> Do not expose LMconman or your model
+    servers to the internet.
+  </p>
+</section>
+
+<section id="screens">
+  <h2>Screenshots</h2>
+  <p>The names and the chats in these are made up. They follow the theme of this page.</p>
+
+  <h3>Connections</h3>
+  <p>Administration adds the model servers, and sets what each model can do, and turns models on and off.</p>
+  <figure class="shot">
+    <img class="for-dark" src="images/connections-dark.webp" width="1200" height="760" loading="lazy" alt="Administration, Connections: the list of model servers, and the models of the chosen one.">
+    <img class="for-light" src="images/connections-light.webp" width="1200" height="760" loading="lazy" alt="Administration, Connections: the list of model servers, and the models of the chosen one.">
+  </figure>
+
+  <h3>Appearance</h3>
+  <p>Everyone picks a theme: dark or light, each with high contrast, or their own colors. This website uses the same four themes.</p>
+  <figure class="shot">
+    <img class="for-dark" src="images/appearance-dark.webp" width="1200" height="760" loading="lazy" alt="Profile settings, Appearance: the text sizes, and a custom theme with its colors.">
+    <img class="for-light" src="images/appearance-light.webp" width="1200" height="760" loading="lazy" alt="Profile settings, Appearance: the text sizes, and a custom theme with its colors.">
+  </figure>
+
+  <h3>On a phone</h3>
+  <p>The same account, chats and settings, on a smaller screen.</p>
+  <div class="phones">
+    <figure class="shot">
+      <img class="for-dark" src="images/phone-chat-dark.webp" width="390" height="844" loading="lazy" alt="A chat on a phone.">
+      <img class="for-light" src="images/phone-chat-light.webp" width="390" height="844" loading="lazy" alt="A chat on a phone.">
+    </figure>
+    <figure class="shot">
+      <img class="for-dark" src="images/phone-list-dark.webp" width="390" height="844" loading="lazy" alt="The list of chats on a phone.">
+      <img class="for-light" src="images/phone-list-light.webp" width="390" height="844" loading="lazy" alt="The list of chats on a phone.">
+    </figure>
+  </div>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+
+  <p class="requirements">
+    <strong>You need</strong> a model server that already works, a machine on your network
+    with Python 3.11 or newer and PostgreSQL 16 or newer, and a reverse proxy serving HTTPS.
+    The installer needs <code>systemd</code>, and is tested on Debian 13.
+  </p>
+
+  <h3>With the installer <span class="pill">recommended</span></h3>
+  <ol class="steps">
+    <li>
+      Install the required packages:
+      <pre><code>sudo apt install postgresql python3-venv gpgv</code></pre>
+    </li>
+    <li>
+      Download the latest <code>lmconman-&lt;version&gt;.tar</code> from the
+      <a href="https://github.com/ozankiratli/LMconman/releases">releases page</a> and unpack it.
+    </li>
+    <li>
+      Open the unpacked folder, run the installer, and answer its questions:
+      <pre><code>sudo install/install.sh</code></pre>
+    </li>
+    <li>
+      Set your reverse proxy to serve LMconman, open its address, and create the first account
+      right away. <strong>The first account is the administrator.</strong>
+    </li>
+  </ol>
+  <p>
+    The manual explains <a href="manual/installer-recommended.html#3-answer-the-questions">every question</a>, and has an
+    <a href="manual/prerequisites.html#apache-server-example">example for Apache</a>.
+  </p>
+
+  <h3>Manually</h3>
+  <p>
+    If you don't use <code>systemd</code>, follow the same steps yourself:
+    <a href="manual/manual-install.html">Manual Install</a>.
+  </p>
+</section>
+
+<section id="update">
+  <h2>Update</h2>
+  <p>LMconman never updates itself. You run the updater when you want to:</p>
+  <pre><code>sudo /opt/lmcm/lmcmctl update      # checks for updates
+sudo /opt/lmcm/lmcmctl upgrade     # upgrades to the latest version
+sudo /opt/lmcm/lmcmctl revert      # goes back to the previous version</code></pre>
+  <p>
+    Every release is signed, and the updater checks the signature before it changes anything.
+    See <a href="manual/updating.html">Updating</a> in the manual.
+  </p>
+</section>
+
+<section id="built">
+  <h2>How it is built</h2>
+  <p>
+    LMconman is written with an AI agent. A human drives: they make the decisions, and the
+    agent works under written rules. One of them is that no code is taken from other
+    people's projects. The record is published with the code:
+  </p>
+  <ul>
+    <li><a href="https://github.com/ozankiratli/LMconman/blob/main/CLAUDE.md">The rules</a> the agent works under.</li>
+    <li><a href="https://github.com/ozankiratli/LMconman/tree/main/.claude/development-notes">The development notes:</a> How the app was developed, how the decisions were made.</li>
+    <li><a href="https://github.com/ozankiratli/LMconman/blob/main/dev/READING-LOG.md">The reading log</a>: every outside source that was brought into this project.</li>
+    <li><a href="https://github.com/ozankiratli/LMconman/blob/main/SOURCES.md">The sources</a>: Their credits and licenses.</li>
+  </ul>
+</section>
+
+</main>
+
+<footer>
+  <p>
+    <a href="manual/">Manual</a> |
+    <a href="https://github.com/ozankiratli/LMconman">Source</a> |
+    <a href="https://github.com/ozankiratli/LMconman/releases">Releases</a> |
+    <a href="https://github.com/ozankiratli/LMconman/issues">Issues</a>
+  </p>
+  <p class="small">
+    Released under the GNU General Public License v3. The title is set in
+    <a href="app/vendor/source-serif-pro/LICENSE.md">Source Serif Pro</a>, and the icons are
+    <a href="app/vendor/tabler-icons/LICENSE">Tabler Icons</a>.
+  </p>
+</footer>
+
+</body>
+</html>

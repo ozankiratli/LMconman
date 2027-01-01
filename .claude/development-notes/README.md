@@ -62,3 +62,4 @@ One file per subject, not per source file: the reasoning crosses file boundaries
 | `platform-traps.md` | **kept current**: the shell and tooling traps that produced a wrong result once |
 | `the-installer.md` | the installer: the agent's proposal, Z's answers, how each piece was built, and what its tests in Debian containers showed |
 | `versioning-and-updates.md` | the design under discussion for versioning, the reverse proxy, a command-line tool and an updater run from Administration: Z's words, what the agent proposed and what Z changed |
+| `the-website.md` | the project's website: what it is built from, where it leaves the model Z chose, and what the agent decided for Z to confirm |

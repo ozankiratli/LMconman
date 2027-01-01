@@ -229,6 +229,12 @@ __marimo__/
 # What dev/palette/ derives and renders; the scripts are tracked, their output is not
 /dev/palette/out/
 
+# The website and the update repository, as make pages builds them
+/repo/
+
+# The website's source, which the pattern /site above would leave out
+!/site/
+
 # LMconman's own code, which the pattern lib/ above would leave out
 !/lib/
 
