@@ -62,6 +62,8 @@ start() {
   in_it mkdir /root/copy
   git -C "$root" ls-files -z --cached --others --exclude-standard |
     tar -C "$root" --null --ignore-failed-read -T - -cf - 2> /dev/null | in_it tar -C /root/copy --no-same-owner -xf -
+  # A version of the test's own, later than any released, with 9.0.2 to follow it.
+  in_it sh -c 'echo 9.0.1 > /root/copy/VERSION'
 }
 
 # booted: waits until systemd in the container has started everything.
@@ -343,7 +345,7 @@ to_update() {
   sleep 1
   in_it python3 /root/person.py begins > "$work/begins-$1" 2>&1 &
   for _ in {1..40}; do grep -q "being written\|Error" "$work/begins-$1" && break; sleep 0.5; done
-  new_copy /root/v2 0.0.2
+  new_copy /root/v2 9.0.2
 }
 
 case_failing() {
@@ -352,32 +354,32 @@ case_failing() {
   to_update failing
   run /opt/lmcm/lmcmctl status
   check "lmcmctl status: all is well" is "$status" 0
-  check "  and it says where" says "LMconman   0.0.1, in /opt/lmcm"
+  check "  and it says where" says "LMconman   9.0.1, in /opt/lmcm"
   run runuser -u lmcm -- /opt/lmcm/lmcmctl account list
   check "  lmcm itself cannot use it" says "run it with sudo, or as lmcm-update"
 
   run /opt/lmcm/lmcmctl upgrade --yes
-  check "upgrade with nothing released: nothing to do" says "LMconman 0.0.1 is the latest version."
+  check "upgrade with nothing released: nothing to do" says "LMconman 9.0.1 is the latest version."
   check "  which is not an error" is "$status" 0
-  publish /root/v2 0.0.2
+  publish /root/v2 9.0.2
   run /opt/lmcm/lmcmctl upgrade
   check "upgrade: says what comes" says "It brings a made-up file."
   check "  and that the database changes" says "The database is changed. It is dumped first."
   check "  no terminal and no --yes: stops" says "give --yes to go on"
-  check "  and changes nothing" as_it_was 0.0.1
+  check "  and changes nothing" as_it_was 9.0.1
   run runuser -u lmcm-update -- /opt/lmcm/lmcmctl upgrade --yes
   check "upgrade without sudo: says so" says "run it with sudo"
   run /root/copy/lmcmctl upgrade --yes
   check "upgrade from a copy that is not installed: refused" says "was not installed with install/install.sh"
   run /opt/lmcm/lmcmctl update /root/v2
   check "update takes no folder" says "update takes nothing"
-  in_it sh -c 'echo >> /srv/releases/lmconman-0.0.2.tar'
+  in_it sh -c 'echo >> /srv/releases/lmconman-9.0.2.tar'
   run /opt/lmcm/lmcmctl upgrade --yes
   check "an archive changed after it was signed: refused" says "is not signed by LMconman's key, or was changed since"
-  check "  all is as it was" as_it_was 0.0.1
-  in_it rm /srv/releases/lmconman-0.0.2.tar.asc
+  check "  all is as it was" as_it_was 9.0.1
+  in_it rm /srv/releases/lmconman-9.0.2.tar.asc
   run /opt/lmcm/lmcmctl upgrade --yes
-  check "  and one with no signature" says "has no lmconman-0.0.2.tar.asc"
+  check "  and one with no signature" says "has no lmconman-9.0.2.tar.asc"
   in_it systemctl stop made-up-website
   run /opt/lmcm/lmcmctl update
   check "no network: update says so" says "cannot be reached"
@@ -389,30 +391,30 @@ case_failing() {
 
   in_it cp -r /root/v2 /root/needs-more
   in_it sed -i 's/^    public_url = get(/    get("server.made_up", str)\n&/' /root/needs-more/lib/lmcm/config.py
-  publish /root/needs-more 0.0.2
+  publish /root/needs-more 9.0.2
   run /opt/lmcm/lmcmctl upgrade --yes
   check "a version that needs a setting: stops, and names it" says "server.made_up is not set"
-  check "  before stopping anything" says "nothing was changed. LMconman 0.0.1 runs as before"
-  check "  all is as it was" as_it_was 0.0.1
+  check "  before stopping anything" says "nothing was changed. LMconman 9.0.1 runs as before"
+  check "  all is as it was" as_it_was 9.0.1
 
   in_it cp -r /root/v2 /root/bad-migration
-  in_it sh -c 'echo "SELECT no_such_function();" >> /root/bad-migration/db/migrations/0.0.2.sql'
-  publish /root/bad-migration 0.0.2
+  in_it sh -c 'echo "SELECT no_such_function();" >> /root/bad-migration/db/migrations/9.0.2.sql'
+  publish /root/bad-migration 9.0.2
   run /opt/lmcm/lmcmctl upgrade --yes
-  check "a migration that fails: put back" says "LMconman 0.0.1 is back and working"
-  check "  all is as it was" as_it_was 0.0.1
+  check "a migration that fails: put back" says "LMconman 9.0.1 is back and working"
+  check "  all is as it was" as_it_was 9.0.1
 
   in_it cp -r /root/v2 /root/does-not-start
   in_it sh -c 'echo "raise RuntimeError(\"made up\")" >> /root/does-not-start/lib/lmcm/app.py'
-  publish /root/does-not-start 0.0.2
+  publish /root/does-not-start 9.0.2
   run /opt/lmcm/lmcmctl upgrade --yes
-  check "a version that does not start: put back" says "LMconman 0.0.1 is back and working"
+  check "a version that does not start: put back" says "LMconman 9.0.1 is back and working"
   check "  with the reason shown" says "RuntimeError: made up"
-  check "  all is as it was, the database too" as_it_was 0.0.1
+  check "  all is as it was, the database too" as_it_was 9.0.1
 
   in_it cp -r /root/v2 /root/slow
-  in_it sh -c 'echo "SELECT pg_sleep(120);" >> /root/slow/db/migrations/0.0.2.sql'
-  publish /root/slow 0.0.2
+  in_it sh -c 'echo "SELECT pg_sleep(120);" >> /root/slow/db/migrations/9.0.2.sql'
+  publish /root/slow 9.0.2
   in_it systemd-run -q --unit=slow-update /opt/lmcm/lmcmctl upgrade --yes
   for tries in {1..120}; do
     [[ $(sql "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(120)%' AND pid <> pg_backend_pid()") == 0 ]] || break
@@ -428,70 +430,70 @@ case_failing() {
   check "the power cut while the database is changed: it does not start by itself (seen after $tries tries)" is \
     "$(in_it systemctl is-active lmcm)" inactive
   run /opt/lmcm/lmcmctl upgrade --yes
-  check "  the next lmcmctl upgrade puts the version back" says "LMconman 0.0.1 is back and working"
-  check "  all is as it was" as_it_was 0.0.1
+  check "  the next lmcmctl upgrade puts the version back" says "LMconman 9.0.1 is back and working"
+  check "  all is as it was" as_it_was 9.0.1
   in_it sh -c 'seq 150 >> /opt/lmcm/updates.log'
   run /opt/lmcm/lmcmctl log
   check "log: says where it is" says "Upgrade log, last 100 lines: /opt/lmcm/updates.log"
   check "  and shows its last 100 lines" is \
     "$(head -n 100 <<< "$out")" "$(in_it tail -n 100 /opt/lmcm/updates.log)"
-  check "  it has the four that failed" is "$(in_it grep -c '0.0.1 -> 0.0.2 (update)$' /opt/lmcm/updates.log)" 4
+  check "  it has the four that failed" is "$(in_it grep -c '9.0.1 -> 9.0.2 (update)$' /opt/lmcm/updates.log)" 4
 }
 
 case_updated() {
   local input
   echo "Updating it with lmcmctl, and going back"
   to_update updated
-  publish /root/v2 0.0.2
+  publish /root/v2 9.0.2
   in_it rm -f /srv/asked
   run /opt/lmcm/lmcmctl
-  check "lmcmctl alone: displays the version" is "${out%%$'\n'*}" "LMconman 0.0.1"
+  check "lmcmctl alone: displays the version" is "${out%%$'\n'*}" "LMconman 9.0.1"
   check "  and the commands" says "lmcmctl account reset-password USERNAME"
   check "  and asks the website nothing" gone /srv/asked
   run /opt/lmcm/lmcmctl log
   check "log before any upgrade: says so, and where it will be" says "No upgrades yet. Upgrade log: /opt/lmcm/updates.log"
   run runuser -u lmcm-update -- /opt/lmcm/lmcmctl update
-  check "update: there is a later version" says "LMconman 0.0.2 is available; 0.0.1 is installed."
+  check "update: there is a later version" says "LMconman 9.0.2 is available; 9.0.1 is installed."
   check "  telling the website nothing of this LMconman" is \
     "$(in_it sed -n 's/^User-Agent: //p' /srv/asked) $(in_it grep -c '0\.0\.1$' /srv/asked)" "LMconman 0"
   check "  says what it brings" says "It brings a made-up file."
   check "  and how to install it" says "sudo /opt/lmcm/lmcmctl upgrade"
-  check "  nothing is changed" as_it_was 0.0.1
+  check "  nothing is changed" as_it_was 9.0.1
   echo y > "$work/yes"
   input=$work/yes
   run python3 /root/person.py types /opt/lmcm/lmcmctl upgrade
   input=
   check "upgrade, with y typed" installed
-  check "  is what runs" is "$(in_it cat /opt/lmcm/VERSION /opt/lmcm/brought /opt/lmcm/previous/VERSION | paste -sd' ')" "0.0.2 brought 0.0.1"
+  check "  is what runs" is "$(in_it cat /opt/lmcm/VERSION /opt/lmcm/brought /opt/lmcm/previous/VERSION | paste -sd' ')" "9.0.2 brought 9.0.1"
   check "  its database is changed" is "$(sql 'SELECT count(made_up) FROM accounts')" 0
   check "  the account is there" is "$(sql 'SELECT count(*) FROM accounts')" 1
-  check "  the service's file is the new one" is "$(in_it systemctl show -P Description lmcm)" "LMconman 0.0.2"
+  check "  the service's file is the new one" is "$(in_it systemctl show -P Description lmcm)" "LMconman 9.0.2"
   check "  with the storage folder of this machine" in_it grep -qx 'ReadWritePaths=/var/lib/lmconman/storage' /etc/systemd/system/lmcm.service
   check "  its files are lmcm-update's" is "$(mode_of /opt/lmcm/lib/lmcm/app.py)" "lmcm-update:lmcm-update 644"
   run /opt/lmcm/lmcmctl status
   check "  lmcmctl status: all is well" is "$status" 0
   check "  nothing is left of the download" gone /opt/lmcm/.release
   run /opt/lmcm/lmcmctl update
-  check "  lmcmctl update: nothing later" says "LMconman 0.0.2 is the latest version."
+  check "  lmcmctl update: nothing later" says "LMconman 9.0.2 is the latest version."
   run /opt/lmcm/lmcmctl log
-  check "  the log has it" is "$(grep -c '0.0.1 -> 0.0.2 (update)$' <<< "$out")" 1
+  check "  the log has it" is "$(grep -c '9.0.1 -> 9.0.2 (update)$' <<< "$out")" 1
 
   sql "INSERT INTO accounts (account_id, username, display_name) VALUES ('later001', 'later', 'Later')" > /dev/null
   run /opt/lmcm/lmcmctl revert --check
   check "revert --check: says what is lost" says "EVERYTHING WRITTEN SINCE THEN IS LOST"
   run /opt/lmcm/lmcmctl revert --yes
   check "revert" installed
-  check "  puts the version and its database back" as_it_was 0.0.1
+  check "  puts the version and its database back" as_it_was 9.0.1
   check "  without what was written since" is "$(sql "SELECT count(*) FROM accounts WHERE username = 'later'")" 0
   check "  and with what was there" is "$(sql 'SELECT count(*) FROM accounts')" 1
   check "  the service's file too" is "$(in_it systemctl show -P Description lmcm)" "LMconman, the Language Model Connection Manager"
   in_it sh -c 'echo "# mine" >> /etc/systemd/system/lmcm.service'
   run /opt/lmcm/lmcmctl revert --yes
-  check "reverting the revert: 0.0.2 again" is "$(in_it cat /opt/lmcm/VERSION) $(sql 'SELECT count(made_up) FROM accounts')" "0.0.2 0"
+  check "reverting the revert: 9.0.2 again" is "$(in_it cat /opt/lmcm/VERSION) $(sql 'SELECT count(made_up) FROM accounts')" "9.0.2 0"
   check "  a service file changed by hand is left, and it says so" says "lmcm.service was changed on this machine"
   check "  and is as it was" in_it grep -qx '# mine' /etc/systemd/system/lmcm.service
   run /root/copy/install/update.sh --yes
-  check "an earlier version: refused" says "0.0.2 is installed, which is later"
+  check "an earlier version: refused" says "9.0.2 is installed, which is later"
 
   run /opt/lmcm/lmcmctl account reset-password "$(sql 'SELECT username FROM accounts')"
   check "lmcmctl account reset-password gives one" says "It has to be changed at the next sign-in"

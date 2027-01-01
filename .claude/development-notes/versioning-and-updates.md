@@ -371,3 +371,13 @@ Z put the tests before the changelog in `dev/RELEASING.md`, and wrote the list o
 **The website by hand.** Z: *"I should be able to manually deploy the pages."* `pages.yml` could be run by hand already, but refused before the first release. It now publishes the website with an empty list of releases then. Run by hand, `release.yml` still publishes nothing from `main`.
 
 **Checked:** `tests/install/test_install.sh failing updated`, the release's tests and ShellCheck. **Not checked:** the workflow on GitHub.
+
+## Added 2027-01-01, against `269c069`: 0.0.0 until 0.0.1 is begun
+
+Z: *"we need to remove the changelog and set the version to 0.0.0 for a second before we can start preparing the version I think."* The section for 0.0.1 had been opened on 2026-12-31 to build the scripts with, and named the version as begun when it was not.
+
+`VERSION` is 0.0.0, and the section is gone from `CHANGELOG.md`. The file stays, with what it says about itself, since `bump-version.sh` writes into it. The test that the version has its section makes an exception of 0.0.0.
+
+**Found on the way.** The installer's test took the tree to be at 0.0.1 and its made-up release to be 0.0.2, so it would have failed at 0.0.0, and again when 0.0.2 was prepared. Its installation is now 9.0.1 and its release 9.0.2, whatever the tree's version.
+
+**Checked:** `tests/install/test_install.sh failing updated`, `tests/release/`, ShellCheck, and `bump-version.sh 0.0.1 --dry-run`, which lists every commit from the first.

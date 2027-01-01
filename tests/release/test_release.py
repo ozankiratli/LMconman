@@ -517,9 +517,11 @@ class ThisTreeTest(unittest.TestCase):
             self.assertEqual(ran.returncode, 1, name)
 
     def test_this_version_has_its_section_and_no_later_migration(self):
-        """All that a release asks but the notes, which may still be unwritten."""
+        """All that a release asks but the notes, which may still be unwritten. 0.0.0 is
+        what there is before the first version is begun, and has no section."""
         name = (ROOT / "VERSION").read_text().strip()
-        self.assertIn(f"## [{name}] - ", (ROOT / "CHANGELOG.md").read_text())
+        if name != "0.0.0":
+            self.assertIn(f"## [{name}] - ", (ROOT / "CHANGELOG.md").read_text())
         for file in (ROOT / "db" / "migrations").glob("*.sql"):
             self.assertLessEqual(releases.order(file.stem), releases.order(name), file.name)
 

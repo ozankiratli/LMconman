@@ -27,7 +27,7 @@ cd lmconman-@VERSION@
 sudo install/install.sh
 ```
 
-The manual, `docs/manual.md` in the same folder, has what it needs first and every other way to set it up.
+The [manual](https://ozankiratli.github.io/LMconman/manual/) explains what it needs first and how to install it in other ways. This version's own copy is `docs/manual.md`, in the same folder.
 
 LMconman is for a local network or a VPN. Do not expose it to the internet.
 

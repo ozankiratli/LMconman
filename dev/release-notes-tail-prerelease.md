@@ -15,6 +15,8 @@ cd lmconman-@VERSION@
 sudo install/install.sh
 ```
 
+The [manual](https://ozankiratli.github.io/LMconman/manual/) explains what it needs first. This version's own copy is `docs/manual.md`, in the same folder, and has what is new in it.
+
 The next release supersedes it: `sudo /opt/lmcm/lmcmctl upgrade` installs that over this one, as over any earlier version.
 
 LMconman is for a local network or a VPN. Do not expose it to the internet.

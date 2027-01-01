@@ -8,12 +8,12 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
-1. **Versioning and the update system** (`versioning-and-updates.md`, 2026-12-31), from 0.0.1. The version, the migrations, `lmcmctl` with its update and upgrade, and the releases, prereleases and their update repository, rebuilt on 2027-01-01 after the model of Z's other project, are built, as are the project's key, which Z made, the manual, rewritten with Z, and the website. Nothing is published yet (Z, 2026-12-31). Left: the button in Administration with maintenance mode. People update only with `lmcmctl` or a button in Administration (Z). The summary of 0.0.1 in `CHANGELOG.md` is not written.
+1. **Versioning and the update system** (`versioning-and-updates.md`, 2026-12-31), from 0.0.1. The version, the migrations, `lmcmctl` with its update and upgrade, and the releases, prereleases and their update repository, rebuilt on 2027-01-01 after the model of Z's other project, are built, as are the project's key, which Z made, the manual, rewritten with Z, and the website. Nothing is published yet (Z, 2026-12-31). Left: the button in Administration with maintenance mode. People update only with `lmcmctl` or a button in Administration (Z). 0.0.1 is not begun: `VERSION` is 0.0.0 and the changelog has no section until `bump-version.sh` opens it (Z, 2027-01-01).
 2. **Deploying LMconman**, after it, on Debian 13.8, with Nextcloud sign-in from the start.
 
 ## Built
 
-*As of 2026-12-31.* Everything here is committed, up to `7e17a28`, except where an item says otherwise. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
+*As of 2027-01-01.* Everything here is committed, up to `269c069`, which holds the items below marked as not committed yet, from the installer's Nextcloud steps to the website. The items the notes call fixed were checked again by the agent on 2026-12-31, by the backend's tests and the flows; that is the agent's check, not Z's.
 
 - **The design is done**: the backbone, the interface and the palette (`the-backbone.md`, `the-interface.md`, `the-palette.md`). Z committed it as *"Design is done"* (`85b56d4`).
 - **The database is built**, in four stages (`the-database.md`, 2026-10-12): the rebuild, accounts, connections and models, and conversations, messages and files. Both databases exist: `lmcm_db`, Z's, and `lmcm_scratch_db`, the agent's for tests, configured in `.tmp/scratch/config/`.

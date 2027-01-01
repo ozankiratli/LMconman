@@ -4,7 +4,7 @@ Language Model Connection Manager: a web interface for the language models you r
 
 **LMconman is for a local network or a VPN, and nothing else.** Do not expose it, or the model servers it talks to, to the internet.
 
-It is being built. The manual, [docs/manual.md](docs/manual.md), explains how to set it up, step by step, as far as LMconman goes so far.
+The [website](https://ozankiratli.github.io/LMconman/) shows what it does, and the [manual](https://ozankiratli.github.io/LMconman/manual/) explains how to install, set up and use it. The manual is also in [docs/manual.md](docs/manual.md).
 
 ## How it is built
 
