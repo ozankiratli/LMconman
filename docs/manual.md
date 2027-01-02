@@ -587,6 +587,7 @@ A connection is a model server that LMconman uses. The administrator adds connec
 |---|---|---|
 | OpenAI-compatible, such as llama.cpp | the address of its API, usually ending in `/v1` | `http://pi.example.lan:8080/v1` |
 | Ollama | its address, without `/v1` | `http://box.example.lan:11434` |
+| [hailo-gw](https://github.com/ozankiratli/hailo-gw), for a Hailo-10H | its address, ending in `/v1` | `http://pi.example.lan:8090/v1` |
 
 Ollama also works with `/v1`, but LMconman then cannot read what its models can do.
 
@@ -654,7 +655,7 @@ A server that keeps its own queue can tell LMconman how many requests are ahead.
 | `: queue-place 0` | when the request's turn comes. The reply follows as usual |
 | `: queue-error {"status": 400, "error": {"message": "..."}}` | when the request fails after its turn has come |
 
-Servers without a queue ignore the header. Two gateways in LMconman's repository use it: `utils/llama-gw`, for llama.cpp, and `utils/hailo-gw`, for the Hailo-10H. Each has its own manual.
+Servers without a queue ignore the header. Two gateways use it: [llama-gw](https://github.com/ozankiratli/LMconman/tree/main/utils/llama-gw), for llama.cpp, and [hailo-gw](https://github.com/ozankiratli/hailo-gw), for the Hailo-10H. Each has its own manual.
 
 ### Appearance
 

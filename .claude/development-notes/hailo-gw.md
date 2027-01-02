@@ -157,3 +157,11 @@ Z: *"The development of hailo-gw and llama-gw is very intertwined with LMconman.
 **What moved:** the six files, to `utils/hailo-gw`. The manual as it was is kept in `.tmp/hailo-gw-private`, untracked. In the moved manual, the Pi is *a Raspberry Pi 5*, its clients LMconman and Nextcloud's AI apps on the local network; the TLS and firewall items are kept without the names; and the lines on what else Z's machines run, and the links to Nextcloud's manual, are gone, its *Clients* section saying how a client connects. The unit's comment on its one worker now says what that worker's process keeps. The manual still has 22 characters outside ASCII, its ellipses, dashes, arrows, multiplication signs and the dot of its byline, left as Z wrote them.
 
 **Not moved:** the agent's checks of the gateway, in its scratchpad, now pointed at `utils/hailo-gw/hailo_gw.py`, where they pass, 14 of 14.
+
+## Added 2027-01-01, against `9303b60`: a repository of its own
+
+Z asked whether the two gateways should be projects within this one or have repositories of their own, and what the agent thought. The agent recommended one for hailo-gw, which has a direction, users and versions of its own, now that the line the two were built around is finished, and leaving llama-gw here, small and finished. Z made the repository, [github.com/ozankiratli/hailo-gw](https://github.com/ozankiratli/hailo-gw), the agent copied the files there, and Z committed and pushed them. The six files there were the same as here, and `utils/hailo-gw` was then removed; `git log -- utils/hailo-gw` has its history. This note goes on there, in a copy, and ends here.
+
+**The manual links to it**, as Z asked: *"We should put a link to that project in the connections portion of manual"*. It is a row of the table of base URLs under *Adding a connection*, and the line under *Queue places*.
+
+**The checks are lost.** Those kept in the agent's scratchpad, above, were gone when the agent looked for them. They were never in a repository, which was the agent's mistake.

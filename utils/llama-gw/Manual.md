@@ -211,7 +211,7 @@ It checks that the health endpoint answers without the key, that the model list 
 
 ## Files and sources
 
-The six files above are written for llama-gw; the gateway's line follows the one in hailo-gw, LMconman's gateway for a Hailo NPU. What they say about llama.cpp's server comes from its documentation, `tools/server/README.md` in [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), read at four commits:
+The six files above are written for llama-gw; the gateway's line follows the one in [hailo-gw](https://github.com/ozankiratli/hailo-gw), the gateway for a Hailo NPU. What they say about llama.cpp's server comes from its documentation, `tools/server/README.md` in [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), read at four commits:
 
 - `f072b103714dfa1eee531f80b24512faf38e3dd2`, the build named above: its table of options; and serving several models, how a request names a model, and when a model is loaded for it;
 - `5c8854fd88319125125dc4b836c98b1b215b0f23`: the health endpoint, the model list, the key, and counting tokens;

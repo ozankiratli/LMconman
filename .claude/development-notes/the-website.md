@@ -70,3 +70,5 @@ Z, installing 0.0.1 by the manual: *"I tried to go through the installation dire
 ```
 curl -s https://ozankiratli.github.io/LMconman/releases/index.json
 ```
+
+**After Z pushed it**, as `9303b60`, the list had 0.0.2 first and 0.0.1 after it. The first release whose push also changes the website or the manual will show whether the workflow holds back as it should.
