@@ -8,7 +8,7 @@ Nothing here is a commitment to build. Each item is what Z decided, with the not
 
 Z's order, 2026-12-31: *"We will complete the open items first (from planned). Then we will work on deployment stages (do we have an install script?), then we will then work on versioning. After all these are done, we will deploy."*
 
-1. **Versioning and the update system** (`versioning-and-updates.md`, 2026-12-31), from 0.0.1. The version, the migrations, `lmcmctl` with its update and upgrade, and the releases, prereleases and their update repository, rebuilt on 2027-01-01 after the model of Z's other project, are built, as are the project's key, which Z made, the manual, rewritten with Z, and the website. Z published 0.0.1 on 2027-01-01. Left: the button in Administration with maintenance mode. People update only with `lmcmctl` or a button in Administration (Z).
+1. **Versioning and the update system** (`versioning-and-updates.md`, 2026-12-31), from 0.0.1. The version, the migrations, `lmcmctl` with its update and upgrade, and the releases, prereleases and their update repository, rebuilt on 2027-01-01 after the model of Z's other project, are built, as are the project's key, which Z made, the manual, rewritten with Z, and the website. Z published 0.0.1 and 0.0.2 on 2027-01-01. Left: the website's list of releases, which lacks 0.0.2 until the change to `pages.yml` is pushed (`the-website.md`); and the button in Administration with maintenance mode. People update only with `lmcmctl` or a button in Administration (Z).
 2. **Deploying LMconman**, after it, on Debian 13.8, with Nextcloud sign-in from the start.
 
 ## Built

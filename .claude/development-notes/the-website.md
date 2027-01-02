@@ -58,3 +58,15 @@ Z, installing 0.0.1 by the manual: *"I tried to go through the installation dire
 **Built.** The manual and the front page have the commands. The agent first wrote them with the version in them; Z: *"wget make it download latest"* and *"maybe we should use curl"*. The agent then had the website carry the latest release a second time as `lmconman.tar`. Z, whom that address answered with a 404 since it was not pushed: *"it should be releases/latest/download or something."* GitHub serves that address for a file whose name is the same in every release, so `release.yml` now attaches the archive a second time as `lmconman.tar`, and the website's copy was taken out before it was committed. 0.0.1 was published before this, so its `lmconman.tar` has to be attached by hand, once.
 
 **Checked.** The directions' own commands, taken from the manual, ran as an ordinary user with `sudo` in a clean Debian 13 container, and LMconman 0.0.1 was installed and answered. The archive came from the GitHub release there, by its name with the version. `tests/release/` checks that the file the directions download is one that `release.yml` attaches. No test that is kept follows the directions yet.
+
+## Added 2027-01-01, against `44440b4`: two deployments of one commit
+
+**Found.** After Z published 0.0.2, the website's `releases/index.json` still listed 0.0.1 alone, so `lmcmctl update` offered 0.0.2 to nobody. The push of `main` had changed the manual, so `pages.yml` ran, before the tag was there, and deployed a list without 0.0.2. The tag's `release.yml` then deployed the right list and reported success, and GitHub Pages went on serving the first. Both deployments were of the same commit. That Pages ignores a second deployment of a commit is the agent's guess, not proven.
+
+**Built**, at Z's word. `pages.yml` begins with a job that asks whether the version on `main` is signed and not tagged yet. If it is, the workflow publishes nothing, and leaves the website to `release.yml`. A prerelease does not hold it back, since `prerelease.yml` does not publish the website, and neither does a run by hand.
+
+**Checked.** Two tests in `tests/release/` run the workflow's steps in a made-up repository. Six copies of the workflow with a rule broken each fail one of them. The workflow itself has not run on GitHub yet. Once it is pushed, this should list 0.0.2 first:
+
+```
+curl -s https://ozankiratli.github.io/LMconman/releases/index.json
+```

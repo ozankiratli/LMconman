@@ -16,6 +16,12 @@ name: Publish the website
 # Before the first release there is nothing to rebuild, and the page goes up with an
 # update repository that has no release in it.
 #
+# A release pushes main first and its tag after, both on one commit. This workflow leaves
+# that push to release.yml, which publishes the website too: with 0.0.2 both of them
+# deployed, and Pages went on serving the first, made before the tag and so without the
+# new release in index.json. A prerelease is not left alone, since prerelease.yml does
+# not publish the website.
+#
 # workflow_dispatch is the way to publish by hand: Actions > Publish the website > Run
 # workflow.
 on:
@@ -39,7 +45,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history: whether the version has its tag is what is asked.
+          fetch-depth: 0
+
+      - name: Leave a release that is signed and not tagged yet to release.yml
+        id: release
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          publish=yes
+          if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$version" != *-* ]] \
+              && [ -f "dev/signatures/lmconman-$version.tar.asc" ] \
+              && [ -z "$(git tag --list "v$version")" ]; then
+            echo "$version is signed and not tagged yet: its release publishes the website"
+            publish=no
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
+    if: needs.check.outputs.publish == 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

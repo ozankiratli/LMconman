@@ -340,13 +340,56 @@ class ReleaseTest(unittest.TestCase):
         self.release("0.0.2-beta1")
         self.refused("the repository never offers", "make", "repo")
 
-    def publish_the_website(self):
-        """The steps of pages.yml, run as it has them, each in a shell of its own."""
-        steps = re.findall(r"        run: \|\n((?:          .*\n|\n)+)", (ROOT / ".github/workflows/pages.yml").read_text())
-        self.assertEqual(len(steps), 1)
-        for script in (re.sub("^          ", "", steps[0], flags=re.M), "make site"):
-            ran = subprocess.run(["bash", "-e", "-c", script], cwd=self.root, capture_output=True, text=True)
+    def publish_the_website(self, event: str = "push") -> bool:
+        """The steps of pages.yml, run as it has them, each in a shell of its own, and
+        whether its first job let the others run."""
+        workflow = (ROOT / ".github/workflows/pages.yml").read_text()
+        steps = [re.sub("^          ", "", step, flags=re.M)
+                 for step in re.findall(r"        run: \|\n((?:          .*\n|\n)+)", workflow)]
+        self.assertEqual(len(steps), 2)
+        self.assertIn("  build:\n    needs: check\n    if: needs.check.outputs.publish == 'yes'\n", workflow)
+        self.assertIn("  deploy:\n    needs: build\n", workflow)
+        output = self.into / "output"
+        output.write_text("")
+
+        def run(script: str):
+            ran = subprocess.run(["bash", "-e", "-c", script], cwd=self.root, capture_output=True, text=True,
+                                 env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(output)})
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+
+        run(steps[0])
+        said = output.read_text()
+        self.assertIn(said, ("publish=yes\n", "publish=no\n"))
+        if said == "publish=no\n":
+            return False
+        run(steps[1])
+        run("make site")
+        return True
+
+    def test_the_website_is_left_to_a_release_that_is_signed_and_not_tagged_yet(self):
+        self.release("0.0.1")
+        self.commit("More")
+        self.open("0.0.2")
+        self.assertTrue(self.publish_the_website())
+        shutil.rmtree(self.root / "repo")
+        self.git("worktree", "remove", "--force", ".release")
+        self.sign("0.0.2")
+        self.assertFalse(self.publish_the_website())
+        self.assertFalse((self.root / "repo").exists())
+        self.assertTrue(self.publish_the_website("workflow_dispatch"))
+        self.assertEqual([r.version for r in self.asked("0.0.0")], ["0.0.1"])
+        shutil.rmtree(self.root / "repo")
+        self.git("worktree", "remove", "--force", ".release")
+        self.git("tag", "v0.0.2")
+        self.assertTrue(self.publish_the_website())
+        self.assertEqual([r.version for r in self.asked("0.0.0")], ["0.0.2", "0.0.1"])
+
+    def test_the_website_is_not_left_to_a_prerelease(self):
+        self.release("0.0.1")
+        self.commit("More")
+        self.open("0.0.2-beta1")
+        self.sign("0.0.2-beta1")
+        self.assertTrue(self.publish_the_website())
 
     def test_before_the_first_release_the_website_goes_up_with_no_release(self):
         self.release("0.0.2-beta1")

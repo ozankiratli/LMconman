@@ -196,6 +196,8 @@ GitHub Pages serves one site, and a deployment replaces the whole of it. Publish
 
 So `make pages` builds both, and `pages.yml`, which fires when `site/` or `docs/manual.md` changes on `main`, rebuilds the update repository from the newest `v*` tag before it publishes. Editing the website can therefore never publish an unreleased LMconman.
 
+When the version on `main` is signed and not tagged yet, `pages.yml` publishes nothing, and `release.yml` publishes the website once the tag is pushed. A prerelease does not hold it back, and neither does running it by hand.
+
 The website is built from three places:
 
 | What | From |
